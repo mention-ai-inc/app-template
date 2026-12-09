@@ -59,7 +59,7 @@ class MessageParser[DataT: EventPayload]:
 
         if not is_new:
             raise ApplicationError(
-                error_type=ApplicationErrorType.PROCESS_FAILED,
+                error_type=ApplicationErrorType.DUPLICATE_MESSAGE,
                 message=f"Duplicate message detected. Event ID: {attributes.event_id}",
                 public_message="Message already processed",
             )

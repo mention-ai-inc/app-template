@@ -6,6 +6,7 @@ class ApplicationErrorType(StrEnum):
     PROCESS_FAILED = "ProcessFailed"
     RESOURCE_NOT_FOUND = "ResourceNotFound"
     TRANSACTION_CONFLICT = "TransactionConflict"
+    DUPLICATE_MESSAGE = "DuplicateMessage"
 
 
 class ApplicationError(Exception):
