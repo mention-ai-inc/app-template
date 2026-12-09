@@ -23,6 +23,17 @@ async def test_preview_shows_the_note_without_removing_it() -> None:
     assert await note_repository.exists(note.id, organization_id=__org())
 
 
+async def test_preview_refuses_another_member() -> None:
+    note_repository = InMemoryNoteRepository()
+    note = __make_note()
+    await note_repository.seed(note, organization_id=__org())
+
+    with pytest.raises(DomainError):
+        await __build_use_case(note_repository).preview(
+            organization_id=__org(), user_id=UserID("user_2"), is_admin=False, note_id=note.id
+        )
+
+
 async def test_execute_removes_the_authors_note() -> None:
     note_repository = InMemoryNoteRepository()
     note = __make_note()
