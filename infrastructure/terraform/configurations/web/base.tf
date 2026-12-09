@@ -66,9 +66,7 @@ locals {
 
   feature_environment = module.environment.settings.feature_environment
   resource_group_name = module.environment.settings.resource_group_name
-  is_production       = terraform.workspace == "default"
 
-  key_vault_id                 = local.is_production ? local.operations.production_key_vault_id : local.operations.feature_key_vault_id
   dns_zone_name                = local.operations.dns_zone_name
   dns_zone_resource_group_name = local.operations.dns_zone_resource_group_name
 }
