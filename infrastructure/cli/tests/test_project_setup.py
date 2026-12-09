@@ -274,6 +274,11 @@ def test_demo_doctor_checks_the_health_of_every_service(
 ) -> None:
     for name in names:
         (product / "services" / name).mkdir(parents=True)
+        (product / "services" / name / "README.md").write_text(f"{name}\n")
+    with (product / ".gitignore").open("a") as ignored:
+        ignored.write(".venv/\n")
+    (product / "services/removed/.venv").mkdir(parents=True)
+    (product / "services/removed/.venv/pyvenv.cfg").write_text("home = /usr\n")
     capsys.readouterr()
     with (
         patch.object(setup, "provider_diagnostics", return_value=[]),

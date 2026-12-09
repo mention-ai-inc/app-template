@@ -5,8 +5,13 @@ set -euo pipefail
 WEB_APP=apps/web
 WALK_SCRIPT=walk
 
-if [ -z "${FEATURE_ENVIRONMENT}" ]; then
-    echo "run-walk never targets production: set FEATURE_ENVIRONMENT." >&2
+if [ -z "${FEATURE_ENVIRONMENT}" ] || [ "${FEATURE_ENVIRONMENT}" = production ]; then
+    echo "run-walk never targets production: set FEATURE_ENVIRONMENT to a feature environment." >&2
+    exit 1
+fi
+
+if [[ ! "${FEATURE_ENVIRONMENT}" =~ ^[a-z][a-z0-9]*$ ]]; then
+    echo "run-walk resolved FEATURE_ENVIRONMENT to '${FEATURE_ENVIRONMENT}', which is not an environment name (lowercase letters and digits, starting with a letter; dashes are dropped). Set FEATURE_ENVIRONMENT to the feature environment to walk." >&2
     exit 1
 fi
 
