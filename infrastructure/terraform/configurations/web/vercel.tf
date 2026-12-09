@@ -3,26 +3,31 @@ data "vercel_project_directory" "web-app" {
 }
 
 data "aws_secretsmanager_secret_version" "sentry-auth-token" {
-  count     = var.sentry_auth_token_secret_name == "" ? 0 : 1
-  secret_id = var.sentry_auth_token_secret_name
+  count     = var.enable_sentry ? 1 : 0
+  secret_id = "SENTRY_AUTH_TOKEN"
 }
 
 locals {
+  sentry_build_settings = var.enable_sentry ? {
+    VITE_SENTRY_DSN = var.sentry_dsn
+    SENTRY_ORG      = var.sentry_org
+    SENTRY_PROJECT  = var.sentry_project
+  } : {}
   sentry_environment = concat(
-    var.sentry_dsn == "" ? [] : [
-      {
-        key    = "VITE_SENTRY_DSN"
+    [
+      for key, value in local.sentry_build_settings : {
+        key    = key
         target = ["production"]
-        value  = var.sentry_dsn
-      },
+        value  = value
+      } if value != ""
     ],
-    var.sentry_auth_token_secret_name == "" ? [] : [
-      {
+    [
+      for token in data.aws_secretsmanager_secret_version.sentry-auth-token : {
         key       = "SENTRY_AUTH_TOKEN"
         target    = ["production"]
-        value     = data.aws_secretsmanager_secret_version.sentry-auth-token[0].secret_string
+        value     = token.secret_string
         sensitive = true
-      },
+      }
     ],
   )
 }

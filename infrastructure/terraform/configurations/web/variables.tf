@@ -31,12 +31,18 @@ variable "frontend_framework" {
 
 variable "sentry_dsn" {
   type        = string
-  description = "Public DSN the web app reports errors to, built in as VITE_SENTRY_DSN. Empty builds the web app without Sentry."
+  description = "Public DSN the web app reports errors to, built in as VITE_SENTRY_DSN when Sentry is enabled. Empty leaves it out."
   default     = ""
 }
 
-variable "sentry_auth_token_secret_name" {
+variable "sentry_org" {
   type        = string
-  description = "Name of the Secrets Manager secret holding the Sentry auth token the web build uploads source maps with. Empty uploads none."
+  description = "Sentry organization slug the web build uploads source maps to, as SENTRY_ORG."
+  default     = ""
+}
+
+variable "sentry_project" {
+  type        = string
+  description = "Sentry project slug the web build uploads source maps to, as SENTRY_PROJECT."
   default     = ""
 }
