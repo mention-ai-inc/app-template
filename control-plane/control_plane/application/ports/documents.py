@@ -15,6 +15,7 @@ Primitive = (
     bool | str | int | float | datetime | Sequence[str] | Sequence[int] | Sequence[float] | Sequence[datetime] | None
 )
 QueryOperator = Literal["==", "!=", ">", ">=", "<", "<=", "array_contains", "in", "not_in"]
+EXPIRY_FIELD = "ttl"
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,10 @@ class IDocumentStore[
         self, *, document_id: DocumentID, document_data: EntityT, uow: TransactionT | None = None
     ) -> None: ...
 
+    async def create(
+        self, *, document_id: DocumentID, document_data: EntityT, uow: TransactionT | None = None
+    ) -> bool: ...
+
     async def update_fields(
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: TransactionT
     ) -> None: ...
@@ -114,6 +119,10 @@ class IDocumentStore[
         uow: TransactionT | None = None,
     ) -> list[DocumentID]: ...
 
+    async def query_fields(
+        self, *, fields: list[str], filters: list[QueryFilter] | None = None
+    ) -> list[dict[str, Any]]: ...
+
     async def query_one(self, *, filters: list[QueryFilter], uow: TransactionT | None = None) -> EntityT | None: ...
 
-    async def exists(self, *, document_id: DocumentID) -> bool: ...
+    async def exists(self, *, document_id: DocumentID, uow: TransactionT | None = None) -> bool: ...

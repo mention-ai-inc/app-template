@@ -121,6 +121,19 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
         self.__write(uow, self._collection_id, document_id, {**record, SUBCOLLECTION_METADATA_FIELD: metadata})
 
+    async def create(
+        self, *, document_id: DocumentID, document_data: EntityT, uow: LocalTransaction | None = None
+    ) -> bool:
+        if self._model.get_subentity_names():
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
+                message=f"{self._model.__name__} has subentities, so it is never created in one write.",
+            )
+        if await self.exists(document_id=document_id, uow=uow):
+            return False
+        await self.set(document_id=document_id, document_data=document_data, uow=uow)
+        return True
+
     async def update_fields(
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: LocalTransaction
     ) -> None:
@@ -220,6 +233,14 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
             self.__record_read(uow, document_id=document_id)
         return selected
 
+    async def query_fields(
+        self, *, fields: list[str], filters: list[QueryFilter] | None = None
+    ) -> list[dict[str, Any]]:
+        return [
+            {field: copy.deepcopy(stored.data[field]) for field in fields if field in stored.data}
+            for _, stored in self.__matching_documents(filters=filters, cursor=None, sort_by=None)
+        ]
+
     async def query_one(self, *, filters: list[QueryFilter], uow: LocalTransaction | None = None) -> EntityT | None:
         results = await self.query(filters=filters, uow=uow)
 
@@ -235,7 +256,9 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
         return results.entities[0]
 
-    async def exists(self, *, document_id: DocumentID) -> bool:
+    async def exists(self, *, document_id: DocumentID, uow: LocalTransaction | None = None) -> bool:
+        self.__guard_read(uow)
+        self.__record_read(uow, document_id=document_id)
         return LocalDatabase.read(collection_id=self._collection_id, document_id=document_id) is not None
 
     def __subcollection_id(self, *, document_id: DocumentID, subentity_name: str) -> str:

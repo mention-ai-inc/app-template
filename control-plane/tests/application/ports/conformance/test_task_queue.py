@@ -1,7 +1,10 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 
+import pytest
+
 from control_plane.application.ports.taskqueue import ITaskQueue
+from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from tests.application.ports.conformance.providers import RecordedTask
 
 SERVICE = "notes"
@@ -58,3 +61,46 @@ class TestEnqueueing:
         await task_queue.add_task(service=SERVICE, task=TASK, body={"order": 2})
 
         assert [task.body["order"] for task in read_recorded_tasks()] == [1, 2]
+
+
+class TestNamedTasks:
+    async def test_a_name_enqueued_twice_is_delivered_once(
+        self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]
+    ) -> None:
+        first = await task_queue.add_task(service=SERVICE, task=TASK, body={"attempt": 1}, name="cmd_1")
+        second = await task_queue.add_task(service=SERVICE, task=TASK, body={"attempt": 2}, name="cmd_1")
+
+        assert first is None
+        assert second is None
+        assert [(task.name, task.body) for task in read_recorded_tasks()] == [("cmd_1", {"attempt": 1})]
+
+    async def test_different_names_are_both_delivered(
+        self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]
+    ) -> None:
+        await task_queue.add_task(service=SERVICE, task=TASK, body={}, name="cmd_1")
+        await task_queue.add_task(service=SERVICE, task=TASK, body={}, name="cmd_2")
+
+        assert [task.name for task in read_recorded_tasks()] == ["cmd_1", "cmd_2"]
+
+    async def test_unnamed_tasks_are_never_deduplicated(
+        self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]
+    ) -> None:
+        await task_queue.add_task(service=SERVICE, task=TASK, body={})
+        await task_queue.add_task(service=SERVICE, task=TASK, body={})
+
+        assert len(read_recorded_tasks()) == 2
+
+    async def test_a_name_is_scoped_to_its_service_and_task(
+        self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]
+    ) -> None:
+        await task_queue.add_task(service=SERVICE, task=TASK, body={}, name="cmd_1")
+        await task_queue.add_task(service=SERVICE, task="summarize", body={}, name="cmd_1")
+
+        assert [task.task for task in read_recorded_tasks()] == [TASK, "summarize"]
+
+    @pytest.mark.parametrize("name", ["", "cmd.1", "cmd/1", "x" * 129])
+    async def test_a_name_outside_the_portable_pattern_is_refused(self, task_queue: ITaskQueue, name: str) -> None:
+        with pytest.raises(InfrastructureError) as exc_info:
+            await task_queue.add_task(service=SERVICE, task=TASK, body={}, name=name)
+
+        assert exc_info.value.error_type == InfrastructureErrorType.VALIDATION_ERROR
