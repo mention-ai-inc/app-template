@@ -108,7 +108,7 @@ else under a slot comes from the language branch.
 | `backfills/` | The schema-change migrations and the `backfill` executable (`list --json`, `run <name> [--apply] [--organization-id <id>]`) that admin's backfill job runs. |
 | `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile` | The image recipes, each with its sibling `Dockerfile.dockerignore`. Build-arg `SERVICE` and the executables above are the contract the cloud branches build and deploy against. |
 | `infrastructure/docker/apps/Dockerfile` | The image recipe for a backend app a product adds at `apps/<name>`, with its sibling `Dockerfile.dockerignore`; build-arg `APP` names the directory. The template ships no backend app; `apps/web`, `apps/mobile` and `apps/mcp` are base files. |
-| `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
+| `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `validate-data`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
 | `.agents/rules.language.json` and the rules it names | Language-specific agent rules, including a `<rule>-python` companion for each mixed rule whose prose on `main` is language-neutral. `m sync-agent-parity` merges this manifest with `.agents/rules.json`; a rule named by two manifests is an error. |
 | `.agents/skills/<skill>/LANGUAGE.md` | The language-specific supplement a skill reads first when it exists. |
 | `docs/add-service.language.md`, `docs/remove-sample.language.md` | The language-specific sections of `docs/add-service.md` and `docs/remove-sample.md`. |
@@ -204,8 +204,18 @@ input schema built from its path and query parameters and its JSON body with eve
 with `path_params`, `query_params` and `body_fields` saying where each input goes. The generator
 refuses a duplicate tool name, a malformed `x-tool`, a header or cookie parameter, a non-JSON body
 and a schema that refers to itself. `@packages/acme-tools` validates the manifest when it loads
-and gives the MCP server `tools()`, `toolsFor(role)`, `findTool(name)` and `buildRequest(tool,
-input)`.
+and gives its readers `tools()`, `toolsFor(role)`, `findTool(name)`, `buildRequest(tool, input)`,
+`refusal(text)` and `isPreview(data)`.
+
+The MCP server (`apps/mcp`) has no tools of its own: it lists `toolsFor(role)` with each entry's
+input schema, the role read from the token's `org_role` claim (`org:admin` is `admin`, anything else
+`member`). A call to a tool the role may not call is refused without reaching the API. Otherwise
+`buildRequest` makes the request, sent with the caller's bearer token and, on anything but a GET, a
+fresh `Idempotency-Key`. A refusal comes back as the route's `detail`. An `asks_first` route's first
+answer is a preview and a confirmation token; the server returns the preview and tells the agent to
+call again with the same input and that token as `confirmation`. A web or mobile surface that calls
+a tool uses `createToolCaller` from `@packages/acme-api-client`, which reads the same manifest and
+sends the `Idempotency-Key` its caller gives.
 
 To change the contract in this template:
 
