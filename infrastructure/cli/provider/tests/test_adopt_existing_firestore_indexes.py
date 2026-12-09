@@ -35,7 +35,9 @@ def test_listed_indexes_are_imported_and_unlisted_ones_left_for_the_next_attempt
     output.write_text(APPLY_OUTPUT)
     binary = tmp_path / "bin"
     binary.mkdir()
-    listing = [{"name": "projects/example-feature/databases/(default)/collectionGroups/demonotes_notes/indexes/CICAgOjXh4EK"}]
+    listing = [
+        {"name": "projects/example-feature/databases/(default)/collectionGroups/demonotes_notes/indexes/CICAgOjXh4EK"}
+    ]
     (binary / "gcloud").write_text(f"#!/bin/bash\nprintf '%s' '{json.dumps(listing)}'\n")
     (binary / "terraform").write_text('#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$FAKE_TRACE"\n')
     for stub in binary.iterdir():
