@@ -24,8 +24,8 @@ A language branch adds:
 | `pyright.json` | Python only: a partial pyright configuration whose `executionEnvironments` are merged into the git-ignored `/pyrightconfig.json` by `infrastructure/cli/_helpers/pyright_config.py`. |
 
 Outside this directory a language branch also adds the backend itself (`library/`, `services/*`,
-`backfills/`, `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile`
-with their `Dockerfile.dockerignore`), its agent guidance (`.agents/rules.language.json` and the
+`backfills/`, `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/apps/Dockerfile`,
+`infrastructure/docker/backfills/Dockerfile` with their `Dockerfile.dockerignore`), its agent guidance (`.agents/rules.language.json` and the
 rules it names, `.agents/skills/<skill>/LANGUAGE.md`) and the language sections of the contributor
 docs (`docs/add-service.language.md`, `docs/remove-sample.language.md`). `docs/cloud-providers.md`
 lists the slots and `m check-branches` enforces them.

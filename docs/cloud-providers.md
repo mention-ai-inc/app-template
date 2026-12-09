@@ -53,7 +53,7 @@ What each branch may add is checked, not just documented:
 
 | Branch | May add |
 | --- | --- |
-| `lang/<l>` | `library/`, `services/`, `backfills/`, `infrastructure/cli/language/`, `infrastructure/docker/services/`, `infrastructure/docker/backfills/`, `.agents/rules.language.json`, rules under `.agents/rules/`, `.agents/skills/<skill>/LANGUAGE.md`, `docs/*.language.md`, and the generated `.claude/` and `.cursor/` mirrors of its guidance. |
+| `lang/<l>` | `library/`, `services/`, `backfills/`, `infrastructure/cli/language/`, `infrastructure/docker/services/`, `infrastructure/docker/apps/`, `infrastructure/docker/backfills/`, `.agents/rules.language.json`, rules under `.agents/rules/`, `.agents/skills/<skill>/LANGUAGE.md`, `docs/*.language.md`, and the generated `.claude/` and `.cursor/` mirrors of its guidance. |
 | `cloud/<c>` | `infrastructure/terraform/`, `infrastructure/cli/provider/`, `infrastructure/docker/provider/`, `control-plane/providers/`, `.github/workflows/`, `.agents/rules.provider.json`, rules and skills under `.agents/`, anything under `docs/`, a root `PROVIDER.md`, a root ignore file, and the mirrors. |
 | `<l>/<c>` | Nothing, except the language-and-cloud-specific package named in rule 3. |
 
@@ -107,6 +107,7 @@ else under a slot comes from the language branch.
 | `services/<name>/` | One deployable service per directory, `notes` being the sample. Each puts `run-server-rest`, `run-pool-<name>`, `run-job-<name>` and `run-worker-<name>` on `PATH` in its image. |
 | `backfills/` | The schema-change migrations and the `backfill` executable (`list --json`, `run <name> [--apply] [--organization-id <id>]`) that admin's backfill job runs. |
 | `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile` | The image recipes, each with its sibling `Dockerfile.dockerignore`. Build-arg `SERVICE` and the executables above are the contract the cloud branches build and deploy against. |
+| `infrastructure/docker/apps/Dockerfile` | The image recipe for a backend app a product adds at `apps/<name>`, with its sibling `Dockerfile.dockerignore`; build-arg `APP` names the directory. The template ships no backend app; `apps/web`, `apps/mobile` and `apps/mcp` are base files. |
 | `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
 | `.agents/rules.language.json` and the rules it names | Language-specific agent rules, including a `<rule>-python` companion for each mixed rule whose prose on `main` is language-neutral. `m sync-agent-parity` merges this manifest with `.agents/rules.json`; a rule named by two manifests is an error. |
 | `.agents/skills/<skill>/LANGUAGE.md` | The language-specific supplement a skill reads first when it exists. |
@@ -132,7 +133,7 @@ the API contract described below.
 | `infrastructure/cli/provider/project.json` | `{"cloud": "<c>", ...}`: nonsecret field mappings and read-only onboarding checks. |
 | `infrastructure/cli/provider/pyright.json` | A partial pyright configuration for the provider package, merged like the language one. |
 | `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |
-| `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml` and `template-release.yaml`. |
+| `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml` and `template-release.yaml`. `deployment.yaml` plans with `m deployment-settings`, whose `services` output is the space-separated names of the directories under `services/` to deploy (empty when there are none), and offers a `services` text input that takes those names on a manual run. |
 | `.agents/rules.provider.json` and the rules it names | Provider-specific agent rules, `deployment-plan.md` among them, merged by `m sync-agent-parity` like the language manifest. |
 | `.agents/skills/` | `deploy-branch/` and `investigate-systems/`. Skills are discovered by directory, so no manifest edit is needed. |
 | `docs/bootstrap.md` | Taking an empty account to a first deploy. |

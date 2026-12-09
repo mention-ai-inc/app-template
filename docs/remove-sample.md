@@ -48,7 +48,7 @@ service.
 | File | What |
 | --- | --- |
 | `infrastructure/terraform/configurations/services/terraform.tfvars` | Remove the `notes` entry from `services`. The `topics` block stays. |
-| `.github/workflows/deployment.yaml` | Remove the `notes` input and its line in the "Deploy services to production" step. |
+| `.github/workflows/deployment.yaml` | Nothing: the deployment plan lists the directories under `services/`, so `notes` leaves it with its directory. |
 
 ## 4. Shared kernel
 

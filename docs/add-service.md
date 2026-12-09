@@ -65,9 +65,10 @@ deployable components from Terraform output and refuses to run without them.
 
 ## 5. Production workflow
 
-`.github/workflows/deployment.yaml` enumerates services by hand. Add a `workflow_dispatch` input
-named after the service and a line in the "Deploy services to production" step that runs
-`make -f infrastructure/cli/Makefile deploy-<name>` when the input is true.
+Nothing to edit. `m deployment-settings` lists the directories under `services/` and emits them as
+the `services` output of `.github/workflows/deployment.yaml`'s plan: every service after a merge,
+and on a manual run the names typed into its `services` input. The workflow runs
+`m deploy-<name>` for each one, so the new service is deployable as soon as its directory exists.
 
 ## 6. Admin
 
