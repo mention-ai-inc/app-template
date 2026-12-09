@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from mention_template import deployment
-from mention_template.deployment import plan
+from mention_template.deployment import backend_apps, deployables, plan
 from mention_template.setup import services
 
 
@@ -69,7 +69,7 @@ def test_manual_selection_names_services(available: list[str], requested: str, e
 
 
 def test_unknown_service_is_rejected() -> None:
-    with pytest.raises(ValueError, match="Unknown services: billing"):
+    with pytest.raises(ValueError, match="Unknown services or apps: billing"):
         plan(
             {"surfaces": {"web": True, "mcp": False, "admin": False}},
             "workflow_dispatch",
@@ -126,3 +126,66 @@ def test_main_without_services_emits_an_empty_list(
     lines = capsys.readouterr().out.splitlines()
     assert "services=" in lines
     assert "full_demo=true" in lines
+
+
+def _app(root: Path, name: str) -> None:
+    (root / "apps" / name).mkdir(parents=True)
+    (root / "apps" / name / "pyproject.toml").write_text("[project]\n")
+
+
+def test_backend_apps_are_the_apps_with_a_python_manifest(tmp_path: Path) -> None:
+    assert backend_apps(tmp_path) == []
+    (tmp_path / "apps/web").mkdir(parents=True)
+    (tmp_path / "apps/web/package.json").write_text("{}\n")
+    assert backend_apps(tmp_path) == []
+    _app(tmp_path, "channels")
+    assert backend_apps(tmp_path) == ["channels"]
+
+
+def test_deployables_are_services_and_backend_apps(tmp_path: Path) -> None:
+    (tmp_path / "services/notes").mkdir(parents=True)
+    assert deployables(tmp_path) == ["notes"]
+    _app(tmp_path, "channels")
+    assert deployables(tmp_path) == ["channels", "notes"]
+
+
+def test_a_name_that_is_both_a_service_and_an_app_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "services/channels").mkdir(parents=True)
+    _app(tmp_path, "channels")
+    with pytest.raises(ValueError, match="Both a service and an app: channels"):
+        deployables(tmp_path)
+
+
+def test_a_manual_run_names_a_backend_app() -> None:
+    result = plan(
+        {"surfaces": {"web": True, "mcp": False, "admin": False}},
+        "workflow_dispatch",
+        {"inputs": {"environment": "production", "services": "channels"}},
+        ["channels", "notes"],
+    )
+    assert result["services"] == "channels"
+
+
+def test_main_emits_services_and_backend_apps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "services/notes").mkdir(parents=True)
+    _app(tmp_path, "channels")
+    (tmp_path / "apps/web").mkdir()
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"environment": "production", "services": "channels notes"}}))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    deployment.main(tmp_path)
+    assert "services=channels notes" in capsys.readouterr().out.splitlines()
+
+
+def test_main_refuses_a_directory_that_is_not_a_backend_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "services/notes").mkdir(parents=True)
+    (tmp_path / "apps/web").mkdir(parents=True)
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"environment": "production", "services": "web"}}))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    with pytest.raises(ValueError, match="Unknown services or apps: web"):
+        deployment.main(tmp_path)
