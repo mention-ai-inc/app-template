@@ -23,7 +23,8 @@ When review feedback states a pattern that applies beyond the line it was raised
 - Read the PRDs it depends on. Their "Objects and contracts" sections say which aggregates and fields already exist or are promised.
 - Read the smallest existing service end to end once. In the untouched scaffold that is `services/notes`, the reference implementation of every layer.
 - Decide whether the feature lives in an existing service or needs a new one. A service owns the aggregates whose invariants the feature changes. A new service is warranted when the feature owns aggregates no existing service touches and has its own pools, document collections, and deploy target. Creating one follows `docs/add-service.md`.
-- Trace every request path the feature adds and list the data each one reads. If any of it is owned by another service, resolve it per `service-communication` (command and reply, a local projection, or moving the capability) now, before modelling. A synchronous call between services is never the answer.
+- In a module-first service, decide the module too, by `service-modules`: the module that owns the aggregates the feature changes, with every reaction it adds on the right side of the module DAG. When no module fits, or the obvious one would need an upward import, settle it with the developer here. Every layer path below then sits inside that module; a layer-first service has no module segment.
+- Trace every request path the feature adds and list the data each one reads. If any of it is owned by another service, resolve it per `service-boundaries` (command and reply, a local projection, or moving the capability) now, before modelling. A synchronous call between services is never the answer.
 - For every external system the feature relies on as a record or a capability (the identity provider, a billing provider, a third-party API, a model provider), read its current documentation now, not when building infrastructure. Write down what it already enforces, what its API can and cannot do, and what it reports back (webhooks, response shapes). A rule the external system enforces is not modelled again; the aggregate records the outcome it reports. A capability the API lacks changes the feature (a link instead of an action, a webhook instead of a call), and is settled with the developer here.
 
 Write the restatement back to the developer as a short list of **terms**, **rules**, and **reactions** (when X happens, Y follows), and for each external system, what it owns and what is left to the service. That list is what the domain layer encodes; disagreement is cheapest here.
@@ -34,6 +35,7 @@ Write only the service's domain layer and the shared kernel pieces it needs, plu
 
 - One module per aggregate, with its value objects beside it. Follow `aggregate-state-vs-status`, `no-schema-defaults`, and `id-field-names`.
 - Draw each aggregate around the rules that must hold atomically; every other consequence travels as an event or command (`unit-of-work-scope`). If a rule needs two aggregates to change together, they are one aggregate.
+- Keep an aggregate that is saved often light: no vectors, payloads, progress, or settled items it does not need on every write (`hot-aggregates-stay-light`). State many aggregates depend on stays on its owner and is published whole; never copy a result derived from it onto each dependent (`publish-the-rule-not-its-result`).
 - Cross-service identifiers, events, and commands live in the shared kernel under `library/`, in its domain value objects, events, and commands. An event only one service consumes stays in that service.
 - Repository interfaces in the domain layer. External capability interfaces as domain interfaces beside them.
 - Invariants raise a domain error with a `public_message` in the user-facing words from `docs/product/glossary.md`. Side effects are events and commands added on the aggregate, never calls out. Emit nothing for a failure or a no-op, and nothing only as history.
@@ -73,7 +75,7 @@ Write the feature's application layer and its tests. No human checkpoint unless 
 - Every use case reached from an event or command is idempotent; delivery is at least once.
 - Read models as DTOs and a query service interface beside them, shaped by `read-models`: only what a screen or tool acts on. Queries never load aggregates.
 - Extract an application service only when two use cases need the same logic.
-- Cross-service work is a command through `ICommandDispatcher` or an event through `IEventPublisher`, never a call to another service. Follow `service-communication`.
+- Cross-service work is a command through `ICommandDispatcher` or an event through `IEventPublisher`, never a call to another service. Follow `service-boundaries`.
 - Log through the request-scoped log context as the `logging` rule describes.
 - One test module per use case, using the service's own stubs and the kernel's fakes. Cover each outcome branch, and run any loop over aggregates with at least two.
 - Run `m run-code-formatting`, then `m run-checks-backend`.
@@ -85,7 +87,7 @@ Proceed autonomously. Everything here implements an interface that already exist
 Start with the adapters to external systems, because they are where an assumption about another system is most likely to be wrong. When one is, stop and correct the inner layers and the PRD before writing the rest of the layer.
 
 - Persistence adapters implementing each repository. Query services implementing each query interface. A query that needs a declared index ships with it (`query-indexes`).
-- External services as infrastructure services, each with a client and its response models. LLM-backed ones return domain value objects, not primitives. These wrap third parties only; never build a client for another of our services (`service-communication`).
+- External services as infrastructure services, each with a client and its response models. LLM-backed ones return domain value objects, not primitives. These wrap third parties only; never build a client for another of our services (`service-boundaries`).
 - Dependency wiring: one factory per repository, query service, and infrastructure service, and one per use case.
 - Entry points, each delegating to exactly one use case: REST routes, listeners, executors, jobs.
 - Register every new listener, executor, and trigger in its pool module, keyed by the name Terraform routes to it: a command's `executor_name`, a listener's `terraform.tfvars` key, a trigger's name. Only servers, pools, and jobs get a command, named by the image contract: `run-server-rest`, `run-pool-<name>`, `run-job-<name>`, `run-worker-<name>`.
