@@ -8,7 +8,6 @@ from conftest import REGION
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayUnion, DocumentID
-from control_plane.application.ports.provider import ICloudProvider
 from control_plane.domain.value_objects.common import Service
 from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
 from control_plane_provider_aws.transactions import (
@@ -20,6 +19,7 @@ from control_plane_provider_aws.transactions import (
     VERSION_ATTRIBUTE,
     partition_key,
 )
+from control_plane_provider_aws.unit_of_work import aws_unit_of_work, get_current_aws_transaction
 from tests.infrastructure.persistence.mocks import MainId, MockPartitionKey, SimpleEntity
 
 type SimpleDynamoDbStore = DynamoDbDocumentStore[SimpleEntity, MockPartitionKey]
@@ -89,12 +89,12 @@ class TestTokens:
 @pytest.mark.parametrize("version", [{"N": "3"}, None], ids=["numeric", "missing"])
 class TestItemsWrittenBeforeTokens:
     async def test_a_read_then_write_commits_and_leaves_a_token(
-        self, dynamodb: Any, store: SimpleDynamoDbStore, provider: ICloudProvider, version: dict[str, str] | None
+        self, dynamodb: Any, store: SimpleDynamoDbStore, version: dict[str, str] | None
     ) -> None:
         document_id, _ = _write_item_from_before_tokens(dynamodb, store, version=version)
 
-        async with provider.unit_of_work():
-            uow = provider.current_transaction()
+        async with aws_unit_of_work():
+            uow = get_current_aws_transaction()
             read = await store.get(document_id=document_id, uow=uow)
             read.name = "mine"
             await store.set(document_id=document_id, document_data=read, uow=uow)
@@ -104,13 +104,13 @@ class TestItemsWrittenBeforeTokens:
         assert "S" in stored[VERSION_ATTRIBUTE]
 
     async def test_a_write_elsewhere_after_the_read_aborts_the_commit(
-        self, dynamodb: Any, store: SimpleDynamoDbStore, provider: ICloudProvider, version: dict[str, str] | None
+        self, dynamodb: Any, store: SimpleDynamoDbStore, version: dict[str, str] | None
     ) -> None:
         document_id, _ = _write_item_from_before_tokens(dynamodb, store, version=version)
 
         with pytest.raises(ApplicationError) as exc_info:
-            async with provider.unit_of_work():
-                uow = provider.current_transaction()
+            async with aws_unit_of_work():
+                uow = get_current_aws_transaction()
                 read = await store.get(document_id=document_id, uow=uow)
                 await store.field_set(document_id=document_id, field="name", value="elsewhere")
                 read.name = "mine"
@@ -120,13 +120,13 @@ class TestItemsWrittenBeforeTokens:
         assert (await store.get(document_id=document_id)).name == "elsewhere"
 
     async def test_a_delete_and_create_elsewhere_after_the_read_aborts_the_commit(
-        self, dynamodb: Any, store: SimpleDynamoDbStore, provider: ICloudProvider, version: dict[str, str] | None
+        self, dynamodb: Any, store: SimpleDynamoDbStore, version: dict[str, str] | None
     ) -> None:
         document_id, entity_id = _write_item_from_before_tokens(dynamodb, store, version=version)
 
         with pytest.raises(ApplicationError) as exc_info:
-            async with provider.unit_of_work():
-                uow = provider.current_transaction()
+            async with aws_unit_of_work():
+                uow = get_current_aws_transaction()
                 read = await store.get(document_id=document_id, uow=uow)
                 await store.delete(document_id=document_id)
                 await store.create(document_id=document_id, document_data=SimpleEntity(id=entity_id, name="again"))
