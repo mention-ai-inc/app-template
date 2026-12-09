@@ -1,5 +1,5 @@
 ---
-globs: "docs/product/glossary.md","docs/product/prds/**","library/library/domain/**/*.py","services/*/*/domain/**/*.py"
+globs: "docs/product/glossary.md","docs/product/prds/**","library/library/domain/**/*.py","services/*/*/**/domain/**/*.py"
 alwaysApply: false
 ---
 

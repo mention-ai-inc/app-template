@@ -1,5 +1,5 @@
 ---
-globs: "apps/mcp/src/**","apps/mobile/**","apps/web/src/**","packages/acme-api-client/src/**","services/*/*/application/**/dtos.py","services/*/*/infrastructure/queries/**/*.py","services/*/*/presentation/servers/rest/routers/**/*.py"
+globs: "apps/mcp/src/**","apps/mobile/**","apps/web/src/**","packages/acme-api-client/src/**","services/*/*/**/application/**/dtos.py","services/*/*/**/infrastructure/queries/**/*.py","services/*/*/**/presentation/servers/rest/routers/**/*.py"
 alwaysApply: false
 ---
 

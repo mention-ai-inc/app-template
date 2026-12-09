@@ -1,7 +1,7 @@
 ---
 paths:
-  - "services/*/*/application/**/*.py"
-  - "services/*/tests/application/**/*.py"
+  - "services/*/*/**/application/**/*.py"
+  - "services/*/tests/**/application/**/*.py"
 ---
 
 ## A unit of work holds one aggregate, briefly
