@@ -52,6 +52,40 @@ run_app_checks() {
     echo "App checks passed!"
 }
 
+has_script() {
+    node -e "process.exit(require('./package.json').scripts?.['$1'] ? 0 : 1)"
+}
+
+run_package_script() {
+    local package=$1
+    local script=$2
+    local label=$3
+    if ! has_script "$script"; then
+        return
+    fi
+    echo "$label $package..."
+    pnpm run "$script"
+    if [ $? -ne 0 ]; then
+        echo "$label $package failed."
+        exit 1
+    fi
+}
+
+run_package_checks() {
+    echo "Running package checks..."
+    local repo_root
+    repo_root=$(pwd)
+    for package in packages/*/; do
+        package=${package%/}
+        cd "$repo_root/$package" || exit 1
+        run_package_script "$package" type-check "Type checking"
+        run_package_script "$package" lint "Linting"
+        run_package_script "$package" test "Testing"
+    done
+    cd "$repo_root" || exit 1
+    echo "Package checks passed!"
+}
+
 run_mcp_tests() {
     echo "Testing @acme/mcp..."
     pnpm --filter @acme/mcp test
@@ -66,6 +100,7 @@ main() {
     install_frontend_environment
     run_mcp_tests
     run_app_checks
+    run_package_checks
 }
 
 main

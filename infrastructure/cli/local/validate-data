@@ -1,0 +1,11 @@
+#!/bin/bash
+source infrastructure/cli/_helpers/set-feature-environment
+
+LANGUAGE_HOOK=infrastructure/cli/language/validate-data
+
+if [ ! -x "$LANGUAGE_HOOK" ]; then
+    echo "No backend language installed, so there are no stored aggregates to validate."
+    exit 0
+fi
+
+"$LANGUAGE_HOOK" "$@"
