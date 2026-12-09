@@ -92,12 +92,12 @@ model of their own and need none of this.
 ## 7. Surfaces
 
 Routes appear in the generated client after `m compile-api`. Query hooks and keys live in
-`packages/acme-api-client/src/`, web routes under `apps/web/src/routes/`, mobile screens under
-`apps/mobile/app/`, and MCP tools under `apps/mcp/src/tools/` registered in `tools/index.ts`. The
-`build-feature`, `web-frontend`, and `mobile-frontend` skills cover these.
+`packages/acme-api-client/src/`, web routes under `apps/web/src/routes/`, and mobile screens under
+`apps/mobile/app/`. The `build-feature`, `web-frontend`, and `mobile-frontend` skills cover these.
 
-A route declared with `openapi_extra=tool(...)` also lands in `packages/acme-tools/manifest.json`
-after `m compile-api`; `docs/cloud-providers.md` (The API contract) describes the entry.
+MCP tools are never written by hand. A route declared with `openapi_extra=tool(...)` lands in
+`packages/acme-tools/manifest.json` after `m compile-api`, and the MCP server offers it from there;
+`docs/cloud-providers.md` (The API contract) describes the entry and how the server calls it.
 
 ## 8. Verify
 

@@ -204,8 +204,19 @@ input schema built from its path and query parameters and its JSON body with eve
 with `path_params`, `query_params` and `body_fields` saying where each input goes. The generator
 refuses a duplicate tool name, a malformed `x-tool`, a header or cookie parameter, a non-JSON body
 and a schema that refers to itself. `@packages/acme-tools` validates the manifest when it loads
-and gives the MCP server `tools()`, `toolsFor(role)`, `findTool(name)` and `buildRequest(tool,
-input)`.
+and gives its readers `tools()`, `toolsFor(role)`, `findTool(name)`, `buildRequest(tool, input)`,
+`refusal(text)` and `isPreview(data)`.
+
+The MCP server (`apps/mcp`) has no tools of its own: it lists `toolsFor(role)` with each entry's
+input schema, the role read from the token's `org_role` claim (`org:admin` is `admin`, anything else
+`member`). A call to a tool the role may not call is refused without reaching the API. Otherwise
+`buildRequest` makes the request, sent with the caller's bearer token and, on anything but a GET, a
+fresh `Idempotency-Key`. A refusal comes back as the route's `detail`. An `asks_first` route's first
+answer is a preview and a confirmation token; the server returns the preview and tells the agent to
+call again with the same input and that token as `confirmation`. Each call is logged with its tool,
+status and arguments, and a `withheld_words` tool's arguments are logged as `[withheld]`. A web or
+mobile surface that calls a tool uses `createToolCaller` from `@packages/acme-api-client`, which
+reads the same manifest and sends the `Idempotency-Key` its caller gives.
 
 To change the contract in this template:
 
