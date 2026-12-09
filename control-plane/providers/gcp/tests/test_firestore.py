@@ -477,7 +477,7 @@ class TestCreateIfAbsent:
 
 
 class TestExistsInAUnitOfWork:
-    async def test_the_read_joins_the_transaction(self, mocker: MockerFixture) -> None:
+    async def test_the_read_is_guarded_and_recorded_on_the_transaction(self, mocker: MockerFixture) -> None:
         patch_firestore_client(mocker)
         transaction = MagicMock()
         document = transaction._client.collection.return_value.document.return_value
@@ -486,7 +486,8 @@ class TestExistsInAUnitOfWork:
         exists = await _make_simple_firestore().exists(document_id=DocumentID("main_absent"), uow=transaction)
 
         assert exists is False
-        document.get.assert_awaited_once_with(transaction=transaction)
+        transaction.guard_read.assert_called_once_with()
+        transaction.record_read.assert_called_once_with(document.get.return_value)
 
 
 class TestQueryTranslation:
