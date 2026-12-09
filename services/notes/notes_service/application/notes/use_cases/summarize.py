@@ -22,7 +22,11 @@ class SummarizeNoteUseCase:
     async def execute(self, *, organization_id: OrganizationID, note_id: NoteID) -> None:
         add_log_context(note_id=note_id)
 
-        note = await self._note_repository.quick_get(note_id, organization_id=organization_id)
+        found = await self._note_repository.quick_get_many_existing([note_id], organization_id=organization_id)
+        if not found:
+            add_log_context(early_return_reason="note_removed")
+            return
+        note = found[0]
         if note.status == NoteStatus.SUMMARIZED:
             add_log_context(early_return_reason="already_summarized")
             return
@@ -30,7 +34,11 @@ class SummarizeNoteUseCase:
         summary = await self._summarizer.summarize(organization_id=organization_id, title=note.title, body=note.body)
 
         async with self._unit_of_work():
-            note = await self._note_repository.get(note_id, organization_id=organization_id)
+            stored = await self._note_repository.get_many_existing([note_id], organization_id=organization_id)
+            if not stored:
+                add_log_context(outcome="note_removed")
+                return
+            note = stored[0]
             note.record_summary(summary=summary)
             await self._note_repository.save(note)
 
