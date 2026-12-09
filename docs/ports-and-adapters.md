@@ -154,7 +154,7 @@ already provider-neutral and do not change.
 | `IDocumentChangeFeed` | `FirestoreDocument` in `application/triggers.py` | Parses the after-image out of whatever the provider delivers, and hosts the pump. |
 | `IBlobStore` | `Storage` | `ServiceBucket` in `persistence/storage.py` is already close to the port. Presigned URLs go through `IIdentity`. |
 | `ISecretStore` | `SecretManager` | Small and uncontroversial. |
-| `IIdentity` | `AuthenticatedClient`, `IAM` | Access token for an audience, sign a JWT, resolve a service's identity, verify another deployable's identity token. Feeds `presentation/auth/impersonation.py`, `presentation/auth/client.py` and blob presigning. |
+| `IIdentity` | `AuthenticatedClient`, `IAM` | Access token for an audience, sign a JWT, resolve a service's identity. Feeds `presentation/auth/impersonation.py`, `presentation/auth/client.py` and blob presigning. |
 | `IRuntimeContext` | `get_project_id()`, `REGION`, `PROJECT_NUMBERS_BY_ID`, `scope_resource_name` | Unblocks `presentation/auth/direct.py`, whose `JWK_DOMAINS_BY_PROJECT` is keyed by GCP project id. |
 
 Two renames fall out of this and touch files outside `library/`:
@@ -443,7 +443,7 @@ What each cloud provider must now implement, and the conformance classes that ch
 ## 10. Commands handled by apps, and calls between deployables
 
 A deployable that owns no aggregates is an app (`apps/<name>`, the `App` enum beside `Service`), and
-it can handle commands. Two port changes follow.
+it can handle commands. One port change follows.
 
 ### The task queue addresses a handler
 
@@ -454,24 +454,22 @@ names an app's resources differently from a service's, it tells them apart with 
 never by a list of its own. The `submit_command` trigger passes the command's `handled_by`, the
 command id as the task name, and an `x-organization-id` header the executor's error handling reads.
 
-### Verifying a caller's identity token
+### Calls between deployables
 
-`IIdentity.verify_id_token(*, token, audience) -> str | None` answers the identity a token minted by
-`id_token(identity=..., audience=...)` was issued to, or `None` when the token is not one: a bad
-signature, an expired token, another audience, or not a token at all. It never raises for a token it
-refuses. `presentation/auth/client.py` builds on it: `client_of(called, callers=[...])` is a
-dependency that admits a request only from one of the named deployables, comparing the verified
-identity with `service_identity(service=caller)`, and `client_token(caller=, called=)` mints the
-token the caller presents. The audience is `audience_of(called)`.
+`presentation/auth/client.py` authenticates a request from another of our deployables with the
+mechanism impersonation already uses, and adds nothing to the port. `client_token(caller=, called=)`
+signs a short-lived JWT with the caller's own identity (`IIdentity.sign_jwt`, `iss` its
+`service_identity`, `aud` `audience_of(called)`). `client_of(called, callers=[...])` refuses any
+issuer that is not the `service_identity` of one of `callers` before fetching keys, then verifies
+the signature against that issuer's `verifying_keys`, the audience and the expiry.
+`presentation/auth/tokens.verified_identity_claims` is the one verification both it and
+`get_impersonated_user` go through.
 
 ### Adapter checklist
 
 1. `ITaskQueue`: rename the `service` parameter of `get_url` and `add_task` to `handled_by`, and the
    `RecordedTask` field the provider fills to `handled_by`. A handler that `App.includes` is routed
    to the app's queue, URL and invoker identity. `TestTaskUrls`, `TestEnqueueing`, `TestNamedTasks`.
-2. `IIdentity.verify_id_token`: GCP verifies a Google-signed ID token (`google.oauth2.id_token`
-   against the audience) and answers its `email` once `email_verified`; AWS verifies the KMS-signed
-   token `id_token` mints against the key's public half, and Azure the Entra-issued token against the
-   tenant's keys, each checking `aud` and expiry and answering the identity `service_identity` would
-   name. `service_identity(service=...)` must also name an app's identity when given an `App` value.
-   `TestVerifyingIdTokens`.
+2. `IIdentity`: no new method. `service_identity(service=...)` takes any deployable name, an `App`
+   value included, and `sign_jwt` and `verifying_keys` must work for that identity as they do for a
+   service's; an adapter that derives identities differently for apps does so here.

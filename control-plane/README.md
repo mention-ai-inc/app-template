@@ -21,7 +21,8 @@ services are written in:
 - **API scaffolding** — `presentation/api/` builds the FastAPI applications, pools and runners that
   services and `admin` serve from, and `presentation/auth/impersonation.py` mints
   service-to-service tokens. `presentation/auth/client.py` admits a request from another of our
-  deployables by its identity token, `presentation/auth/confirmation.py` issues and redeems the
+  deployables by a token it signed; both verify through `presentation/auth/tokens.py`.
+  `presentation/auth/confirmation.py` issues and redeems the
   confirmation tokens a destructive tool call must present, `presentation/auth/caller.py` records
   who a request acts for, and `presentation/tools.py` declares a route as an agent tool (`x-tool`).
 - **Test utilities** — `_testutils/` holds the cache and users-client fakes, the Sentry capturing
