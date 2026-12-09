@@ -371,6 +371,12 @@ def render(root: Path, config: dict[str, Any], files: dict[str, str]) -> dict[st
                 app["expo"]["ios"]["bundleIdentifier"] = identifier
             if "android" in app["expo"]:
                 app["expo"]["android"]["package"] = identifier
+            if not config["monitoring"]["sentry"] and "plugins" in app["expo"]:
+                app["expo"]["plugins"] = [
+                    plugin
+                    for plugin in app["expo"]["plugins"]
+                    if (plugin[0] if isinstance(plugin, list) else plugin) != "@sentry/react-native"
+                ]
             content = json.dumps(app, indent=2) + "\n"
         target = product_package(relative, config["slug"])
         if content != original or target != relative:

@@ -3,6 +3,7 @@ import "../global.css";
 import { RootErrorBoundary } from "@/components/error-boundary";
 import { queryClient, useApiContext } from "@/lib/api";
 import { CLERK_PUBLISHABLE_KEY } from "@/lib/clerk";
+import { sentryNavigation, useSentryIdentity } from "@/lib/sentry";
 import { darkColors, lightColors, themeColors } from "@/lib/theme";
 import {
   ClerkLoaded,
@@ -18,8 +19,9 @@ import {
 import { tokenCache } from "@clerk/clerk-expo/token-cache";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { ApiProvider } from "@packages/acme-api-client";
+import * as Sentry from "@sentry/react-native";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Slot } from "expo-router";
+import { Slot, useNavigationContainerRef } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
@@ -105,6 +107,7 @@ function useCacheResetOnIdentityChange() {
 function AppShell() {
   const apiContext = useApiContext();
   useCacheResetOnIdentityChange();
+  useSentryIdentity();
   return (
     <ApiProvider value={apiContext}>
       <Slot />
@@ -112,8 +115,13 @@ function AppShell() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   const isDark = useColorScheme() === "dark";
+  const navigationRef = useNavigationContainerRef();
+
+  useEffect(() => {
+    sentryNavigation.registerNavigationContainer(navigationRef);
+  }, [navigationRef]);
 
   useEffect(() => {
     void SplashScreen.hideAsync();
@@ -156,3 +164,5 @@ export default function RootLayout() {
     </RootErrorBoundary>
   );
 }
+
+export default Sentry.wrap(RootLayout);

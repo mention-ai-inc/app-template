@@ -1,0 +1,34 @@
+name: Mobile Version
+run-name: ${{ github.head_ref }} Mobile Version
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+      - unlabeled
+jobs:
+  mobile-version-raised:
+    name: Mobile Version
+    if: contains(github.event.pull_request.labels.*.name, 'mobile')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check mobile is enabled
+        id: project
+        run: ./infrastructure/cli/_bin/m project-settings -- --github >> "$GITHUB_OUTPUT"
+
+      - name: Require a higher app version than main
+        if: steps.project.outputs.mobile == 'true'
+        run: |
+          git show "origin/${{ github.base_ref }}:apps/mobile/app.json" > "$RUNNER_TEMP/main-app.json"
+          node .github/scripts/mobile-version-raised.js "$RUNNER_TEMP/main-app.json" apps/mobile/app.json
