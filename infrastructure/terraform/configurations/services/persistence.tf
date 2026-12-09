@@ -75,10 +75,6 @@ resource "google_firestore_index" "service-index" {
 }
 
 # cache
-data "google_secret_manager_secret_version_access" "redis_password" {
-  secret = data.terraform_remote_state.operations.outputs.redis-password-secret-id
-}
-
 module "redis" {
   source = "../../modules/compute-engine-redis"
 
@@ -89,10 +85,12 @@ module "redis" {
   environment_prefix    = local.feature_environment
   service_account_email = module.persistence-service-account.email
 
-  max_memory     = var.redis_max_memory
-  disk_size_gb   = var.redis_disk_size_gb
-  machine_type   = local.redis_machine_type
-  disk_image     = var.redis_disk_image
-  is_production  = local.is_production
-  redis_password = data.google_secret_manager_secret_version_access.redis_password.secret_data
+  max_memory            = var.redis_max_memory
+  disk_size_gb          = var.redis_disk_size_gb
+  machine_type          = local.redis_machine_type
+  disk_image            = var.redis_disk_image
+  is_production         = local.is_production
+  redis_password_secret = data.terraform_remote_state.operations.outputs.redis-password-secret-id
+
+  depends_on = [google_secret_manager_secret_iam_member.persistence-secret-accessor]
 }

@@ -1,18 +1,21 @@
 locals {
   env_variables = {
-    "CLERK_JWKS_URL" = module.environment.settings.tokens.clerk_jwks_url
-    # config
+    "CLERK_JWKS_URL"       = module.environment.settings.tokens.clerk_jwks_url
     "GOOGLE_CLOUD_PROJECT" = local.project
     "FEATURE_ENVIRONMENT"  = local.feature_environment
     "PYTHONWARNINGS"       = var.python_warnings
     "REDIS_HOST"           = module.redis.internal_ip
-    # secrets
-    "REDIS_PASSWORD"      = data.google_secret_manager_secret_version_access.redis_password.secret_data
-    "CLERK_SECRET_KEY"    = data.google_secret_manager_secret_version_access.clerk-secret-key.secret_data
-    "GEMINI_API_KEY"      = data.google_secret_manager_secret_version_access.gemini-api-key.secret_data
-    "SENTRY_DSN"          = var.enable_sentry ? data.google_secret_manager_secret_version_access.sentry-dsn[0].secret_data : ""
-    "LOGFIRE_WRITE_TOKEN" = var.enable_logfire ? data.google_secret_manager_secret_version_access.logfire-write-token[0].secret_data : ""
   }
+  secrets = merge(
+    {
+      REDIS_PASSWORD            = data.terraform_remote_state.operations.outputs.redis-password-secret-id
+      CLERK_SECRET_KEY          = "CLERK_SECRET_KEY"
+      GEMINI_API_KEY            = "GEMINI_API_KEY"
+      CONFIRMATION_TOKEN_SECRET = google_secret_manager_secret_version.confirmation-token-secret-version.secret
+    },
+    var.enable_sentry ? { SENTRY_DSN = "projects/${var.operations_project_id}/secrets/SENTRY_DSN" } : {},
+    var.enable_logfire ? { LOGFIRE_WRITE_TOKEN = "LOGFIRE_WRITE_TOKEN" } : {},
+  )
   servers = merge([
     for service_name, components in var.services : {
       for server_name, server_config in lookup(components, "servers", {}) : "${service_name}-${server_name}" => {
@@ -154,6 +157,7 @@ module "cloud-run-service-server" {
   maximum_instances     = each.value.maximum_instances
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
+  secrets               = local.secrets
   env = merge(
     local.env_variables,
     local.routing_env,
@@ -162,6 +166,8 @@ module "cloud-run-service-server" {
       "GUNICORN_WORKERS" = each.value.gunicorn_workers,
     }
   )
+
+  depends_on = [module.service-service-account, google_project_iam_member.service-operations-permissions]
 }
 
 module "cloud-run-pool" {
@@ -184,6 +190,7 @@ module "cloud-run-pool" {
   memory                = each.value.memory
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
+  secrets               = local.secrets
   env = merge(
     local.env_variables,
     local.routing_env,
@@ -192,6 +199,8 @@ module "cloud-run-pool" {
       "GUNICORN_WORKERS" = each.value.gunicorn_workers,
     }
   )
+
+  depends_on = [module.service-service-account, google_project_iam_member.service-operations-permissions]
 }
 
 module "cloud-tasks-queue" {
@@ -251,7 +260,10 @@ module "cloud-run-service-job" {
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
   schedule              = each.value.schedule
+  secrets               = local.secrets
   env                   = merge(local.env_variables, local.routing_env)
+
+  depends_on = [module.service-service-account, google_project_iam_member.service-operations-permissions]
 }
 
 module "eventarc-trigger" {

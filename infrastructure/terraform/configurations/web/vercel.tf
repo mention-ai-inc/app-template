@@ -17,11 +17,6 @@ resource "vercel_project" "web-app" {
 
   environment = [
     {
-      key    = "CLERK_SECRET_KEY"
-      target = ["production"]
-      value  = data.google_secret_manager_secret_version_access.clerk-secret-key.secret_data
-    },
-    {
       key    = "VITE_CLERK_PUBLISHABLE_KEY"
       target = ["production"]
       value  = module.environment.settings.tokens.clerk_publishable_key
@@ -38,11 +33,6 @@ resource "vercel_project_domain" "web-app" {
   project_id = vercel_project.web-app.id
   team_id    = var.vercel_team_id
   domain     = "${local.feature_environment}${var.app_domain}"
-}
-
-data "google_secret_manager_secret_version_access" "clerk-secret-key" {
-  project = local.project
-  secret  = "CLERK_SECRET_KEY"
 }
 
 resource "vercel_deployment" "web-app" {

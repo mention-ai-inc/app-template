@@ -69,6 +69,16 @@ module "persistence-service-account" {
   ]
 }
 
+resource "google_secret_manager_secret_iam_member" "persistence-secret-accessor" {
+  for_each = toset([
+    data.terraform_remote_state.operations.outputs.redis-password-secret-id,
+  ])
+
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${module.persistence-service-account.email}"
+}
+
 resource "google_project_iam_member" "persistence-operations-permissions" {
   project = var.operations_project_id
   role    = "roles/artifactregistry.reader"

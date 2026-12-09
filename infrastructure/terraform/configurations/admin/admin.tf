@@ -7,13 +7,17 @@ locals {
     "FEATURE_ENVIRONMENT"  = local.feature_environment
     "PYTHONWARNINGS"       = var.python_warnings
     "REDIS_HOST"           = data.terraform_remote_state.services.outputs.redis_internal_ip
-
-    "REDIS_PASSWORD"      = data.google_secret_manager_secret_version_access.redis-password.secret_data
-    "CLERK_SECRET_KEY"    = data.google_secret_manager_secret_version_access.clerk-secret-key.secret_data
-    "GEMINI_API_KEY"      = data.google_secret_manager_secret_version_access.gemini-api-key.secret_data
-    "SENTRY_DSN"          = var.enable_sentry ? data.google_secret_manager_secret_version_access.sentry-dsn[0].secret_data : ""
-    "LOGFIRE_WRITE_TOKEN" = var.enable_logfire ? data.google_secret_manager_secret_version_access.logfire-write-token[0].secret_data : ""
   }
+
+  secrets = merge(
+    {
+      REDIS_PASSWORD   = data.terraform_remote_state.operations.outputs.redis-password-secret-id
+      CLERK_SECRET_KEY = "CLERK_SECRET_KEY"
+      GEMINI_API_KEY   = "GEMINI_API_KEY"
+    },
+    var.enable_sentry ? { SENTRY_DSN = "projects/${var.operations_project_id}/secrets/SENTRY_DSN" } : {},
+    var.enable_logfire ? { LOGFIRE_WRITE_TOKEN = "LOGFIRE_WRITE_TOKEN" } : {},
+  )
 
   staff_allowlist = concat(
     module.permissions.engineers_members,
@@ -48,9 +52,16 @@ module "admin-service-account" {
     "roles/pubsub.publisher",
     "roles/run.developer",
     "roles/run.invoker",
+    "roles/secretmanager.secretAccessor",
     "roles/storage.objectAdmin",
   ]
   user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
+}
+
+resource "google_project_iam_member" "admin-operations-secret-accessor" {
+  project = var.operations_project_id
+  role    = "roles/secretmanager.secretAccessor"
+  member  = "serviceAccount:${module.admin-service-account.email}"
 }
 
 # jobs
@@ -75,6 +86,9 @@ module "admin-backfill-job" {
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
   env                   = local.env_variables
+  secrets               = local.secrets
+
+  depends_on = [module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
 }
 
 module "admin-seed-job" {
@@ -98,6 +112,9 @@ module "admin-seed-job" {
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
   env                   = local.env_variables
+  secrets               = local.secrets
+
+  depends_on = [module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
 }
 
 # cloud run service
@@ -111,7 +128,7 @@ resource "google_project_service_identity" "iap" {
 module "admin-server" {
   source = "../../modules/cloud-run-server"
 
-  depends_on = [google_project_service_identity.iap]
+  depends_on = [google_project_service_identity.iap, module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
 
   project_id            = local.project
   project_number        = local.project_number
@@ -137,6 +154,7 @@ module "admin-server" {
   vpc_network               = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork            = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
 
+  secrets = local.secrets
   env = merge(local.env_variables, {
     "SERVICE"                  = "admin"
     "IAP_BACKEND_SERVICE_NAME" = "${local.feature_environment}admin-backend-service"
@@ -160,9 +178,12 @@ module "admin-trigger-pool" {
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
 
+  secrets = local.secrets
   env = merge(local.env_variables, {
     "SERVICE" = "admin"
   })
+
+  depends_on = [module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
 }
 
 module "admin-audit-trigger" {
