@@ -14,12 +14,6 @@ import { FlatList, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 
-const STATUS_LABELS: Record<components["schemas"]["NoteStatus"], string> = {
-  pending: "Waiting to be summarized",
-  summarizing: "Being summarized",
-  summarized: "Summarized",
-};
-
 export default function NotesScreen() {
   const notesQuery = useNotes();
 
@@ -116,9 +110,11 @@ function NoteCard({ note }: { note: components["schemas"]["NoteRead"] }) {
       <Text className="font-semibold text-lg text-foreground dark:text-foreground-dark">
         {note.title}
       </Text>
-      <Text className="text-sm text-muted-foreground dark:text-muted-foreground-dark">
-        {STATUS_LABELS[note.status]}
-      </Text>
+      {note.is_summarizing ? (
+        <Text className="text-sm text-muted-foreground dark:text-muted-foreground-dark">
+          Being summarized
+        </Text>
+      ) : null}
       {note.summary !== null ? (
         <Text className="text-base leading-6 text-foreground dark:text-foreground-dark">
           {note.summary}

@@ -28,8 +28,8 @@ from control_plane.presentation.idempotency import (
     declared_idempotency,
     idempotent,
 )
-from control_plane.presentation.tools import tool
-from control_plane.presentation.withheld_words import withheld_words
+from control_plane.presentation.tools import TOOL_EXTENSION, tool
+from control_plane.presentation.withheld_words import WITHHELD_WORDS_EXTENSION, withheld_words
 
 SPOKEN = "the quarterly churn number is seventeen percent"
 
@@ -329,7 +329,40 @@ async def test_a_withheld_route_replays_without_logging_its_words(
     assert all(entry["request_body"] == WITHHELD_WORDS for entry in logged)
 
 
+async def test_one_router_serves_its_idempotent_tools_in_every_app_built_from_it(
+    keys: InMemoryIdempotencyKeys, calls: Calls
+) -> None:
+    router = __router(calls)
+    declared = list(router.routes)
+
+    first_app, second_app = __served(keys, router), __served(keys, router)
+
+    for app, key in ((first_app, "toolu_1"), (second_app, "toolu_2")):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            first = await client.post("/rest/notes/lines", headers=__headers(key=key), json={"text": SPOKEN})
+            second = await client.post("/rest/notes/lines", headers=__headers(key=key), json={"text": SPOKEN})
+        assert first.status_code == second.status_code == 200
+        assert second.headers["Idempotent-Replayed"] == "true"
+    assert calls.count == 2
+    assert router.routes == declared
+    assert first_app.openapi()["paths"] == second_app.openapi()["paths"]
+    lines = first_app.openapi()["paths"]["/rest/notes/lines"]["post"]
+    assert lines[TOOL_EXTENSION]["name"] == "note_line"
+    assert lines[WITHHELD_WORDS_EXTENSION] is True
+    assert first_app.openapi()["paths"]["/rest/notes/messages"]["post"][IDEMPOTENCY_EXTENSION] == {"at_most_once": True}
+
+
 def __app(keys: InMemoryIdempotencyKeys, calls: Calls) -> FastAPI:
+    return __served(keys, __router(calls))
+
+
+def __served(keys: InMemoryIdempotencyKeys, router: APIRouter) -> FastAPI:
+    app: FastAPI = create_server_app(description="", routers=[router])
+    app.dependency_overrides[get_idempotency_keys] = lambda: keys
+    return app
+
+
+def __router(calls: Calls) -> APIRouter:
     async def signed_in(
         request: Request,
         x_signed_in: Annotated[str, Header()] = "yes",
@@ -379,9 +412,7 @@ def __app(keys: InMemoryIdempotencyKeys, calls: Calls) -> FastAPI:
         await run()
         return line
 
-    app: FastAPI = create_server_app(description="", routers=[router])
-    app.dependency_overrides[get_idempotency_keys] = lambda: keys
-    return app
+    return router
 
 
 def __client(keys: InMemoryIdempotencyKeys, calls: Calls) -> httpx.AsyncClient:

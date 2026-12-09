@@ -95,10 +95,24 @@ run_mcp_tests() {
     fi
 }
 
+run_workflow_script_tests() {
+    local tests=(.github/scripts/*.test.js)
+    if [ ! -e "${tests[0]}" ]; then
+        return
+    fi
+    echo "Testing workflow scripts..."
+    node --test "${tests[@]}"
+    if [ $? -ne 0 ]; then
+        echo "Tests for workflow scripts failed."
+        exit 1
+    fi
+}
+
 main() {
     echo "Preparing frontend environment..."
     install_frontend_environment
     run_mcp_tests
+    run_workflow_script_tests
     run_app_checks
     run_package_checks
 }
