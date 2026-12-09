@@ -56,12 +56,13 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | `control-plane/providers/aws/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
+| `apps/<name>/**` for a backend app (`apps/<name>/pyproject.toml`) | that app; demo deploys it on merge. The production dispatch's `services` input rejects app names, so a production app deploy has no workflow path yet: say so in the plan and ask |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
-Read the backfill names out of the migration modules themselves. The `m admin` CLI cannot list them
-on AWS (see section 7), so there is no deployed source of truth to cross-check against.
+Read the backfill names out of the migration modules themselves, and cross-check them against
+`m admin -- backfill list` once admin is deployed (see section 7).
 
 Then decide **order**, which is branch-specific and is the part worth thinking hardest about:
 
@@ -91,7 +92,7 @@ contract — keep the headings verbatim.
 ```markdown
 ## Production deployment
 
-Backfills (in order, run as an ECS task against `admin-j-backfill` by an engineer):
+Backfills (in order, run with `m admin -- backfill run` by an engineer):
 
 1. `<backfill-name>` — <one line: what it migrates, and any `--organization-id` narrowing>
 
@@ -188,9 +189,10 @@ demo broken — new code reading unmigrated documents. Ask whether to run them t
 FEATURE_ENVIRONMENT=demo m deploy-admin
 ```
 
-Then run the backfill as an ECS task, exactly as in section 7 but against the `demo`-prefixed family
-(`demoadmin-j-backfill`). Dry-run first (drop `--apply`) and read the CloudWatch log stream it
-prints — for an LLM-backed backfill that output is your only review of what it will write.
+Then run the backfill exactly as in section 7, with `FEATURE_ENVIRONMENT=demo` on both
+`m environment-settings` and `m admin` so they address `demoadmin-j-backfill`. Dry-run first (drop
+`--apply`) and read the log it prints — for an LLM-backed backfill that output is your only review of
+what it will write.
 
 Confirm demo is up: `https://demoapi.<domain>/rest/<service>/openapi` should serve the spec, and
 new routes should appear in it. Browser-level verification needs a signed-in human (see the `verify`
@@ -210,42 +212,26 @@ blanks it only on `main`, so a `workflow_dispatch` on any other ref silently bec
 deploy: images build into `<branch>services` and `<branch>admin` ECR repositories that do not exist,
 while the terraform steps still apply against production. Pass `--ref main` explicitly.
 
-**`m admin` cannot launch the job from a laptop on AWS.** It resolves the aws provider's
-`EcsJobRunner`, which reads `ECS_CLUSTER_ARN`, `ECS_SUBNET_IDS` and `ECS_SECURITY_GROUP_IDS` from
-the environment. Only the deployed admin task carries them: the subnets and the job's security group
-are ids AWS assigned when Terraform created them, so no `m` target exports them, and every
-`m admin -- backfill` subcommand stops before it reaches ECS. Run the job directly.
-
-**Run the backfill as an ECS task.** That is what the admin API would do once it had authenticated,
-minus the audit event, and it runs as the caller's own AWS identity. The task definition family is
-`admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere). The network configuration must
-match what Terraform gave the job: the operations configuration's private subnets (tagged
-`private-<zone>`) and the job's own security group, `<env>admin-j-backfill-tasks`. An ECS task
-started without that security group cannot reach DynamoDB's VPC endpoint or the cache.
+**Run the backfill with `m admin`, after exporting the environment's settings.** On AWS the CLI
+resolves the provider's `EcsJobRunner`, which needs `ECS_CLUSTER_ARN`, `ECS_SUBNET_IDS` and
+`ECS_SECURITY_GROUP_IDS`, and the document table and topic names the deployed admin carries. They
+are ids AWS assigned when Terraform created them, so `m environment-settings` reads them from the
+services and admin configurations' `local_environment` outputs and prints them as `export` lines.
+It reads Terraform state, so it needs credentials that can assume the `terraform` role. From a
+`main` checkout (production):
 
 ```bash
-CLUSTER=acme
-SUBNETS=$(aws ec2 describe-subnets --filters 'Name=tag:Name,Values=private-*' \
-  --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
-SECURITY_GROUP=$(aws ec2 describe-security-groups --filters Name=group-name,Values=admin-j-backfill-tasks \
-  --query 'SecurityGroups[0].GroupId' --output text)
-
-aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
-  --task-definition admin-j-backfill \
-  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
-  --overrides '{"containerOverrides":[{"name":"app","command":["backfill","run","<backfill-name>"]}]}' \
-  --query 'tasks[0].taskArn' --output text
+eval "$(m environment-settings)"
+m admin -- backfill list
+m admin -- backfill run <backfill-name>
+m admin -- backfill run <backfill-name> --apply
 ```
 
-The container command is the bare `backfill` CLI — `run <name> [--apply] [--organization-id <id>]`.
-There is no `--confirm production`; that flag was a client-side guard in `m admin`. Dry run first,
-read its output, then re-run with `--apply` appended — unless the user waives the dry run.
-`run-task` returns as soon as the task is accepted, so wait for it and then read the log:
-
-```bash
-aws ecs wait tasks-stopped --cluster acme --tasks <task arn>
-aws logs tail /ecs/admin-j-backfill --since 30m --format short
-```
+The CLI launches `admin-j-backfill` (`<env>admin-j-backfill` elsewhere) as your own AWS identity,
+with the network configuration Terraform gave the job, polls it and prints its CloudWatch log. There
+is no `--confirm production`. Dry run first, read its output, then re-run with `--apply` — unless the
+user waives the dry run. An engineer may pass only the admin task roles to ECS, which is all this
+needs.
 
 The task runs the **deployed** `backfills` image, which the admin deploy ships, so admin must have
 deployed first — see the two-dispatch ordering below. Add `--organization-id` when the plan narrows

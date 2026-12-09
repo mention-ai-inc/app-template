@@ -1,16 +1,23 @@
 locals {
   env_variables = {
-    "CLERK_JWKS_URL"        = module.environment.settings.tokens.clerk_jwks_url
-    "AWS_REGION"            = var.preferred_region
-    "AWS_ACCOUNT_ID"        = local.account_id
-    "FEATURE_ENVIRONMENT"   = local.feature_environment
-    "PYTHONWARNINGS"        = var.python_warnings
-    "REDIS_HOST"            = data.terraform_remote_state.services.outputs.redis_internal_ip
-    "REDIS_PORT"            = tostring(data.terraform_remote_state.services.outputs.redis_port)
-    "REDIS_TLS"             = "true"
-    "DYNAMODB_TABLE_NAME"   = data.terraform_remote_state.services.outputs.dynamodb_table_name
-    "EVENT_TOPIC_ARNS_JSON" = jsonencode(data.terraform_remote_state.services.outputs.topic_arns)
-    "SERVICE"               = "admin"
+    "CLERK_JWKS_URL"            = module.environment.settings.tokens.clerk_jwks_url
+    "AWS_REGION"                = var.preferred_region
+    "AWS_ACCOUNT_ID"            = local.account_id
+    "FEATURE_ENVIRONMENT"       = local.feature_environment
+    "PYTHONWARNINGS"            = var.python_warnings
+    "REDIS_HOST"                = data.terraform_remote_state.services.outputs.redis_internal_ip
+    "REDIS_PORT"                = tostring(data.terraform_remote_state.services.outputs.redis_port)
+    "REDIS_TLS"                 = "true"
+    "DYNAMODB_TABLE_NAME"       = data.terraform_remote_state.services.outputs.dynamodb_table_name
+    "DYNAMODB_COLLECTION_INDEX" = data.terraform_remote_state.services.outputs.dynamodb_collection_index_name
+    "S3_BUCKET_PREFIX"          = data.terraform_remote_state.operations.outputs.bucket_name_prefix
+    "EVENT_TOPIC_ARNS_JSON"     = jsonencode(data.terraform_remote_state.services.outputs.topic_arns)
+    "SERVICE"                   = "admin"
+  }
+  job_launch_env_variables = {
+    "ECS_CLUSTER_ARN"        = local.cluster_arn
+    "ECS_SUBNET_IDS"         = join(",", local.private_subnet_ids)
+    "ECS_SECURITY_GROUP_IDS" = module.admin-backfill-job.security_group_id
   }
 
   staff_allowlist = module.permissions.engineers_members
@@ -152,11 +159,8 @@ module "admin-server" {
   load_balancer_security_group_id = module.admin-load-balancer.security_group_id
   target_group_arn                = module.admin-load-balancer.default_target_group_arn
 
-  env = merge(local.env_variables, {
-    "STAFF_ALLOWLIST"        = join(",", local.staff_allowlist)
-    "ECS_CLUSTER_ARN"        = local.cluster_arn
-    "ECS_SUBNET_IDS"         = join(",", local.private_subnet_ids)
-    "ECS_SECURITY_GROUP_IDS" = module.admin-backfill-job.security_group_id
+  env = merge(local.env_variables, local.job_launch_env_variables, {
+    "STAFF_ALLOWLIST" = join(",", local.staff_allowlist)
   })
   secrets = local.secret_variables
 }
@@ -201,6 +205,11 @@ module "admin-load-balancer" {
 output "admin_fqdn" {
   description = "Hostname the admin API is served on."
   value       = module.admin-load-balancer.fqdn
+}
+
+output "local_environment" {
+  description = "The nonsecret settings `m admin` needs on a laptop to launch admin's jobs as the deployed admin would; `m environment-settings` exports them."
+  value       = merge(local.env_variables, local.job_launch_env_variables)
 }
 
 output "deployable_components" {

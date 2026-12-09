@@ -5,9 +5,15 @@ export OPERATIONS_BUCKET_PREFIX := acme-operations-0000
 export ECS_CLUSTER_NAME := acme
 export AWS_REGION ?= us-east-1
 
+PYTHON_APPS := $(patsubst apps/%/pyproject.toml,%,$(wildcard apps/*/pyproject.toml))
+
 # provider local
 build-service-%:
 	@infrastructure/cli/provider/deployment/build-service $*
+build-app-%:
+	@infrastructure/cli/provider/deployment/build-app $*
+environment-settings:
+	@infrastructure/cli/provider/deployment/environment-settings
 build-admin:
 	@infrastructure/cli/provider/deployment/build-admin
 build-backfills:
@@ -18,6 +24,8 @@ list-cache-keys:
 # deployment
 deploy-admin:
 	@infrastructure/cli/provider/deployment/deploy-admin
+$(addprefix deploy-,$(PYTHON_APPS)):
+	@infrastructure/cli/provider/deployment/deploy $(@:deploy-%=%)
 deploy-%:
 	@SERVICE=$$(echo $* | awk -F'-' '{print $$1}')
 	@NUM_PARTS=$$(echo $* | awk -F'-' '{print NF}')

@@ -1,0 +1,17 @@
+#!/bin/bash
+source infrastructure/cli/_helpers/set-feature-environment
+source infrastructure/cli/provider/helpers/terraform-output
+
+SERVICES_ENVIRONMENT=$(terraform_output services local_environment)
+if [ -z "$SERVICES_ENVIRONMENT" ]; then
+    echo "Terraform has published no settings for '${FEATURE_ENVIRONMENT:-production}'. Run 'm terraform-services' first." >&2
+    exit 2
+fi
+
+ADMIN_ENVIRONMENT=$(terraform_output admin local_environment)
+if [ -z "$ADMIN_ENVIRONMENT" ]; then
+    ADMIN_ENVIRONMENT="{}"
+fi
+
+printf '%s\n%s\n' "$SERVICES_ENVIRONMENT" "$ADMIN_ENVIRONMENT" \
+    | jq -r -s 'add | to_entries[] | "export \(.key)=\(.value | @sh)"'
