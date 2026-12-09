@@ -9,7 +9,7 @@ manifest and lockfile, and the components the cloud branches deploy without read
 | Component | Executable on `PATH` in the services image | Deploy target |
 | --- | --- | --- |
 | REST server | `run-server-rest` | `m deploy-<service>-server-rest` |
-| Pool | `run-pool-<name>` | `m deploy-<service>-pool-<name>` |
+| Pool | `run-pool-<type>s` | `m deploy-<service>-pool-<name>` |
 | Job | `run-job-<name>` | `m deploy-<service>-job-<name>` |
 
 `infrastructure/docker/services/Dockerfile` (also from the language branch) builds that image from

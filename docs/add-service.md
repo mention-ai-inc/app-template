@@ -15,7 +15,7 @@ Section 1 of `docs/add-service.language.md`: the package layout, its dependency 
 lockfile, its tests, and the executables it puts on `PATH` in the services image.
 
 Whatever the language, the contract is the one in `services/README.md`: `run-server-rest`,
-`run-pool-<name>` and `run-job-<name>` for every component the service
+`run-pool-<type>s` (`executors`, `listeners`, `triggers`) and `run-job-<name>` for every component the service
 declares, a `README.md` the image copies, and exactly three pools — `executors`, `listeners`,
 `triggers` — where the listener pool includes the shared `acknowledge_command_result` listener and
 the trigger pool is the kernel's, run unchanged.
