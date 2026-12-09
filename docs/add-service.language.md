@@ -24,7 +24,18 @@ Create `services/<name>/` with `pyproject.toml`, `README.md`, `<name>_service/`,
 - `tests/` mirrors the package, with `conftest.py` (which sets `SERVICE` to the directory name)
   and `stubs/`. Follow `python-service-tests`.
 - Every REST route declares an explicit `summary` and `tags`; `m compile-api` refuses a route
-  without them.
+  without them. A route a person or agent calls is a tool: `openapi_extra=tool(name=...,
+  description=..., who_may_call=(...), asks_first=...)` from `control_plane.presentation.tools`,
+  with `who_may_call` matching the route's auth dependency, as `list_notes` in
+  `notes_service/presentation/servers/rest/routers/notes/routes.py` does. A route that removes or
+  sends something declares `asks_first=True` and answers through `ConfirmationTokens.ask_first`:
+  `remove_note` takes `{"confirmation": null}` and answers a preview and a token, then acts when
+  called again with that token. A non-GET tool route honours `Idempotency-Key` without declaring
+  it; declare `idempotent(at_most_once=True)` only on a route whose effect reaches outside.
+- `<name>_service/domain/aggregates/__init__.py` lists every stored aggregate in `AGGREGATES`, and
+  `tests/domain/test_aggregates_registry.py` asserts it equals
+  `defined_aggregates(<name>_service)` from `library._testutils.aggregates`, as the notes service
+  does.
 
 `m init` loops over `services/*/pyproject.toml`, creates the virtual environment, installs every
 cloud provider under `control-plane/providers/*` into it, and writes `uv.lock`.

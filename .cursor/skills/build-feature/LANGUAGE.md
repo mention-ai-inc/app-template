@@ -5,6 +5,7 @@ The backend is Python. `library/` is the kernel distribution (import root `libra
 ## Domain
 
 - Aggregates at `services/<svc>/<svc>_service/domain/aggregates/<name>/aggregate.py`, extending `Aggregate` from `library.domain.aggregates`, with `value_objects.py` beside them. Follow `aggregate-public-api`.
+- Every stored aggregate is listed in `AGGREGATES` in `domain/aggregates/__init__.py`; `tests/domain/test_aggregates_registry.py` asserts it equals `defined_aggregates(<svc>_service)` from `library._testutils.aggregates`.
 - Cross-service identifiers, events, and commands in `library/library/domain/value_objects/`, `events/`, and `commands/`.
 - Domain services (stateless logic over several aggregates) in `domain/services/`; projections of another service's data in `domain/projections/`.
 - `DomainError` comes from `control_plane.domain.errors`.
@@ -26,7 +27,7 @@ The backend is Python. `library/` is the kernel distribution (import root `libra
 - Persistence at `infrastructure/persistence/<name>.py`. Query services at `infrastructure/queries/<name>.py`.
 - External services at `infrastructure/services/<name>/` with `service.py` and `models.py`. LLM-backed ones follow `llm-value-objects`.
 - Dependency wiring in `presentation/dependencies/`: `repositories.py`, `queries.py`, `infrastructure_services.py`, and `use_cases/<feature>.py` with one `get_<verb>_use_case` per use case. Every factory returns the interface, never the class (`presentation-dependency-factories`).
-- REST routes in `presentation/servers/rest/routers/<feature>/routes.py` with their models beside them, listeners in `presentation/listeners/`, executors in `presentation/executors/`, jobs in `presentation/jobs/`, pool modules under `presentation/pools/`.
+- REST routes in `presentation/servers/rest/routers/<feature>/routes.py` with their models beside them; a route a person or agent calls declares `openapi_extra=tool(...)` from `control_plane.presentation.tools`, with `who_may_call` matching its auth dependency, as `list_notes` does, and `asks_first=True` with `ConfirmationTokens.ask_first` when it removes or sends something, as `remove_note` does; listeners in `presentation/listeners/`, executors in `presentation/executors/`, jobs in `presentation/jobs/`, pool modules under `presentation/pools/`.
 - Commands are `[project.scripts]` entries in `services/<svc>/pyproject.toml`: `run-server-rest`, `run-pool-<name>`, `run-job-<name>`, `run-worker-<name>`.
 - Route tests at `tests/presentation/servers/rest/routers/<feature>/test_routes.py`.
 
