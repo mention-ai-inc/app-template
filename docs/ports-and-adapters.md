@@ -82,13 +82,18 @@ Optimistic concurrency is the contract all four stores can honour:
 It also preserves the read-before-write discipline the codebase already enforces, so
 `read-after-write.md` stays true as written and `FakeTransactionState` keeps catching the same bug.
 
-A version token never repeats for a document id. A document read in a transaction, then deleted (or
-expired and purged) and created again by someone else before the commit, fails the commit with
-`TRANSACTION_CONFLICT` exactly as an overwrite would: a counter that restarts when the document is
-created again would let the stale commit through. Firestore's update time and Cosmos DB's ETag never
-repeat; the local provider keeps a version per collection and document id that survives removal and
-expiry; a DynamoDB adapter whose version attribute starts again at 1 on create must not.
-`TestOptimisticConcurrency` holds every provider to it.
+A stale transaction never commits over a document created again since it read it. When a block has
+read a document and someone else deletes (or expiry purges) and re-creates it before the commit, one
+of two things happens: the re-creation lands and the block's commit fails with `TRANSACTION_CONFLICT`
+exactly as an overwrite would, or the outside write is refused (`TRANSACTION_CONFLICT` or an
+`InfrastructureError`) and the block commits. Both landing is never allowed. On an optimistic store
+(local, DynamoDB, Cosmos DB) the re-creation lands and the block conflicts, so the version token must
+never repeat for a document id: a counter that restarts at re-creation would let the stale commit
+through. Cosmos DB's ETag never repeats; the local provider keeps a version per collection and
+document id that survives removal and expiry; a DynamoDB adapter whose version attribute starts again
+at 1 on create must not. Firestore is lock-based: the block's read locks the document, so the outside
+delete waits for the lock, times out, and the block commits. `TestOptimisticConcurrency` holds every
+provider to it.
 
 The cost is one schema change on GCP: repartition the `commands` collection by `OrganizationID` so a
 unit of work stays within one partition. That is free in a template and a data migration in a live
@@ -366,6 +371,14 @@ waits and then answers `False`, or fails — and two blocks holding read locks c
 both fail with `TRANSACTION_CONFLICT` and nobody has written yet. A block that loses always fails with
 `TRANSACTION_CONFLICT`; an outside `create` that loses answers `False` or fails. Retrying the
 conflicted contenders, as the request-level retry does, settles on exactly one writer.
+
+### Field updates
+
+`update_fields` calls on one document inside one unit of work compose in call order: a field a later
+call names takes its value, and the fields only an earlier call names are kept. An adapter whose
+transactional batch allows one operation per item merges them. `mutate_fields` applies each
+`Increment` atomically at the store, so concurrent increments lose no update. `TestUpdateFields` and
+`TestFieldWrites`.
 
 ### Field queries
 
