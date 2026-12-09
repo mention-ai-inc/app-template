@@ -79,11 +79,11 @@ deployable components from Terraform output and refuses to run without them.
 
 ## 5. Production workflow
 
-Nothing to edit. `m deployment-settings` lists the directories under `services/`, with the backend
+Nothing to edit. `m deployment-settings` lists the services (`services/README.md`), with the backend
 apps under `apps/` (`docs/add-app.md`), and emits them as the `services` output of
 `.github/workflows/deployment.yaml`'s plan: every one after a merge, and on a manual run the names
 typed into its `services` input. The workflow runs `m deploy-<name>` for each one, so the new service
-is deployable as soon as its directory exists.
+is deployable as soon as its directory holds a file git sees.
 
 ## 6. Admin
 
