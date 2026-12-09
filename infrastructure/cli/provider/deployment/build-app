@@ -1,0 +1,17 @@
+#!/bin/bash
+
+build_app_image() {
+    APP_NAME=$1
+
+    source infrastructure/cli/_helpers/set-feature-environment
+    source infrastructure/cli/provider/helpers/ecr-login
+
+    ecr_login
+
+    TAG="${ECR_REGISTRY}/${FEATURE_ENVIRONMENT}apps:${APP_NAME}-main"
+    CACHE_TAG="${ECR_REGISTRY}/docker-cache:app-${APP_NAME}-main"
+
+    infrastructure/docker/provider/apps/build "$APP_NAME" "$TAG" "$CACHE_TAG"
+}
+
+build_app_image $@
