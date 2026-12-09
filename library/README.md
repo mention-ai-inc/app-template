@@ -49,8 +49,3 @@ the fixtures deliberately, never by regenerating them to make a test pass.
 `library/domain/`; shared infrastructure under `library/infrastructure/` and `library/presentation/`;
 the golden-document test is `tests/test_golden_documents.py`. Its dependants install it as an
 editable path dependency, so an edit is live in their environments with no sync step.
-
-The document converter (`library/infrastructure/services/document_converter.py`) needs the
-`documents` extra; a service that converts documents depends on `library[documents]`.
-`tests/test_dependency_parity.py` asserts every package on the kernel locks the FastAPI and
-Starlette versions the library is tested on.
