@@ -18,19 +18,19 @@ resource "aws_dynamodb_table" "table" {
   }
 
   attribute {
-    name = "gsi1pk"
+    name = "_collection"
     type = "S"
   }
 
   attribute {
-    name = "gsi1sk"
+    name = "_document_id"
     type = "S"
   }
 
   global_secondary_index {
     name            = "gsi1"
-    hash_key        = "gsi1pk"
-    range_key       = "gsi1sk"
+    hash_key        = "_collection"
+    range_key       = "_document_id"
     projection_type = "ALL"
   }
 

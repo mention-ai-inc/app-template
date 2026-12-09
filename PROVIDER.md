@@ -42,8 +42,12 @@ never edit the shared file here.
   `modules/dynamodb-stream-trigger` runs the stream through an EventBridge Pipe into SQS, and the
   pool reads it like any other source.
 - **One table, one index.** Every collection shares a single DynamoDB table partitioned by the port's
-  partition key, and queries that the key cannot answer go through `gsi1`. `DYNAMODB_COLLECTION_INDEX`
-  names it so the adapter never hardcodes the Terraform's choice.
+  partition key, and queries that the key cannot answer go through `gsi1`, keyed on the adapter's
+  `_collection` and `_document_id` attributes. `DYNAMODB_COLLECTION_INDEX` names it so the adapter
+  never hardcodes the Terraform's choice. TTL is on the `ttl` attribute, which the adapter writes as
+  epoch seconds, and the same table holds the claims that de-duplicate named tasks.
+- **Delayed tasks are re-sent.** `DelaySeconds` stops at 15 minutes, so the pool driver puts back a
+  command that arrives before its scheduled time with the remaining delay.
 - **The load balancer owns its target groups.** `modules/application-load-balancer` creates them and
   `modules/ecs-server` is handed an ARN. The other way round deadlocks: ECS refuses a service whose
   target group has no load balancer, and a listener rule derived from the failed module can never
