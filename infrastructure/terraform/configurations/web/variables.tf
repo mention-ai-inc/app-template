@@ -44,14 +44,25 @@ variable "frontend_framework" {
   default     = "vite"
 }
 
-variable "web_sentry_dsn" {
+variable "enable_sentry" {
+  type    = bool
+  default = true
+}
+
+variable "sentry_dsn" {
   type        = string
-  description = "The web app's Sentry DSN, which the browser bundle sends events to and is therefore public. Empty leaves Sentry out of the web build."
+  description = "The web project's Sentry DSN. The browser bundle sends events to it, so it is public configuration rather than a secret."
   default     = ""
 }
 
-variable "web_sentry_auth_token_secret_name" {
+variable "sentry_org" {
   type        = string
-  description = "Name of the operations Key Vault secret holding a Sentry auth token the web build uploads source maps with. Empty builds without source maps and uploads nothing."
+  description = "The Sentry organization slug the web build uploads source maps to."
+  default     = ""
+}
+
+variable "sentry_project" {
+  type        = string
+  description = "The Sentry project slug the web build uploads source maps to."
   default     = ""
 }

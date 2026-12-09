@@ -389,6 +389,30 @@
       "remedy": "Create the secret required by enabled sentry; no secret value is printed"
     },
     {
+      "name": "SENTRY_AUTH_TOKEN",
+      "stage": "demo",
+      "integration": "sentry",
+      "command": [
+        "az",
+        "keyvault",
+        "secret",
+        "list-versions",
+        "--vault-name",
+        "{operations_name}-kv",
+        "--name",
+        "SENTRY-AUTH-TOKEN",
+        "--query",
+        "[0].id",
+        "--output",
+        "tsv"
+      ],
+      "requires": [
+        "operations_name"
+      ],
+      "nonempty": true,
+      "remedy": "Create the secret required by enabled sentry; no secret value is printed"
+    },
+    {
       "name": "LOGFIRE_WRITE_TOKEN",
       "stage": "demo",
       "integration": "logfire",

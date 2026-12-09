@@ -1,7 +1,7 @@
 data "azurerm_key_vault_secret" "sentry-auth-token" {
-  count = var.web_sentry_auth_token_secret_name == "" ? 0 : 1
+  count = var.enable_sentry ? 1 : 0
 
-  name         = var.web_sentry_auth_token_secret_name
+  name         = "SENTRY-AUTH-TOKEN"
   key_vault_id = local.operations.operations_key_vault_id
 }
 
@@ -37,14 +37,18 @@ resource "vercel_project" "web-app" {
         sensitive = false
       },
     ],
-    var.web_sentry_dsn == "" ? [] : [
-      {
-        key       = "VITE_SENTRY_DSN"
+    var.enable_sentry ? [
+      for key, value in {
+        VITE_SENTRY_DSN = var.sentry_dsn
+        SENTRY_ORG      = var.sentry_org
+        SENTRY_PROJECT  = var.sentry_project
+        } : {
+        key       = key
         target    = ["production"]
-        value     = var.web_sentry_dsn
+        value     = value
         sensitive = false
-      },
-    ],
+      }
+    ] : [],
     [
       for token in data.azurerm_key_vault_secret.sentry-auth-token : {
         key       = "SENTRY_AUTH_TOKEN"
@@ -54,6 +58,13 @@ resource "vercel_project" "web-app" {
       }
     ],
   )
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_sentry || (var.sentry_dsn != "" && var.sentry_org != "" && var.sentry_project != "")
+      error_message = "enable_sentry needs sentry_dsn, sentry_org and sentry_project in the web terraform.tfvars."
+    }
+  }
 }
 
 resource "vercel_project_domain" "web-app" {
