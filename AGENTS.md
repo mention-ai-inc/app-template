@@ -8,6 +8,8 @@ In a generated product (root `project.json` exists), `main` includes the selecte
 
 Deployment targets (`m deploy-*`, `m terraform-*`, the feature-environment targets) exist when provider files are installed, including on a generated product’s main branch. The backend language packages (`library`, `services/*`, `backfills`) and the OpenAPI generator behind `m compile-api` exist when a `lang/*` branch's files are installed. Everything else — checks, tests, `m check-api-contract`, `m run-web`, `m run-mobile` — works on `main`.
 
+Staff-only deployables live under `internal/` (`internal/admin`, the operations API that launches backfills and seeds feature environments); products live under `apps/`.
+
 ## Starting a new project
 
 This scaffold was derived from Mention. `docs/bootstrap.md`, on the cloud branch, takes an empty account to a first deploy; `docs/rename.md` lists every place the `acme` placeholder, the project ids, and the domain live. `docs/add-service.md` lists every place a new service must be registered, and `docs/remove-sample.md` retires the `notes` sample once a real service replaces it.
@@ -53,7 +55,7 @@ Before checks, run `m run-code-formatting`, then the narrowest matching validato
 | --- | --- |
 | `apps/web`, `apps/mobile`, `apps/mcp` | `m run-checks-frontend` |
 | `library`, `services/*`, `backfills` (the backend language packages) | `m run-checks-backend` |
-| `control-plane`, `admin` | `m run-checks-backend` |
+| `control-plane`, `internal/admin` | `m run-checks-backend` |
 | Cross-cutting or pre-merge | `m run-checks` |
 | `docs/product/prds` | `m sync-prd-links`, then `m check-prd-links` |
 

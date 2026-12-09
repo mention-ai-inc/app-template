@@ -34,7 +34,7 @@ Write only the service's domain layer and the shared kernel pieces it needs, plu
 
 - One module per aggregate, with its value objects beside it. Follow `aggregate-state-vs-status`, `no-schema-defaults`, and `id-field-names`.
 - Draw each aggregate around the rules that must hold atomically; every other consequence travels as an event or command (`unit-of-work-scope`). If a rule needs two aggregates to change together, they are one aggregate.
-- Cross-service identifiers, events, and commands live in the shared kernel under `library/`, in its domain value objects, events, and commands. Follow `library-dependency-sync`. An event only one service consumes stays in that service.
+- Cross-service identifiers, events, and commands live in the shared kernel under `library/`, in its domain value objects, events, and commands. An event only one service consumes stays in that service.
 - Repository interfaces in the domain layer. External capability interfaces as domain interfaces beside them.
 - Invariants raise a domain error with a `public_message` in the user-facing words from `docs/product/glossary.md`. Side effects are events and commands added on the aggregate, never calls out. Emit nothing for a failure or a no-op, and nothing only as history.
 - A reaction that loops over many aggregates is a command the aggregate adds, run by an executor, not a listener (`unit-of-work-scope`).

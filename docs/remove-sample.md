@@ -14,7 +14,7 @@ Two things below are decisions, not deletions. Decide them first.
 - **The membership-role cache key.** The kernel namespaces the organization membership cache under
   `Service.NOTES` (the file is named in `docs/remove-sample.language.md`). Point it at the service
   that owns users, or at whichever service every deployment includes.
-- **The seed helpers.** `admin/admin/seed/clients.py` and `admin/admin/seed/auth.py` call the notes
+- **The seed helpers.** `internal/admin/admin/seed/clients.py` and `internal/admin/admin/seed/auth.py` call the notes
   REST server as the seeded service. Point them at the new service's REST server.
 
 Find every remaining reference as you go:
@@ -36,8 +36,8 @@ git grep -n -i -E "notes?_service|services/notes|\bnotes?\b|NoteID|NoteCreated|N
 
 | File | What |
 | --- | --- |
-| `admin/admin/seed/phases/notes.py` | Delete. Remove the phase from `seed/runner.py` and fix the docstrings in `seed/commands.py` and `cli.py`. |
-| `admin/tests/server/test_jobs.py` | Uses a notes job name as a fixture string. Rename. |
+| `internal/admin/admin/seed/phases/notes.py` | Delete. Remove the phase from `seed/runner.py` and fix the docstrings in `seed/commands.py` and `cli.py`. |
+| `internal/admin/tests/server/test_jobs.py` | Uses a notes job name as a fixture string. Rename. |
 | `backfills/` | The example backfill is the note word count; section 6 of `docs/remove-sample.language.md` names its files. Write the first real backfill following its shape before removing it. |
 
 Admin depends on `control-plane` alone, so no dependency manifest or image recipe names the
@@ -48,7 +48,7 @@ service.
 | File | What |
 | --- | --- |
 | `infrastructure/terraform/configurations/services/terraform.tfvars` | Remove the `notes` entry from `services`. The `topics` block stays. |
-| `.github/workflows/deployment.yaml` | Remove the `notes` input and its line in the "Deploy services to production" step. |
+| `.github/workflows/deployment.yaml` | Nothing: the deployment plan lists the directories under `services/`, so `notes` leaves it with its directory. |
 
 ## 4. Shared kernel
 
@@ -60,8 +60,6 @@ service.
 
 Section 4 of `docs/remove-sample.language.md`: the notes value objects, events and commands in the
 backend's kernel, and the kernel tests that use `notes` as the service under test.
-
-Follow `library-dependency-sync` after the change.
 
 ## 5. Repository tooling
 
