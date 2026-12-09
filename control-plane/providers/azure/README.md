@@ -37,6 +37,41 @@ and the writes that follow carry it as `if_match_etag`, so a document that chang
 block aborts the commit with `ApplicationError(TRANSACTION_CONFLICT)`. A unit of work that spans
 two logical partitions raises rather than writing non-atomically.
 
+An absent read is recorded too. A document that `get`, `get_many` or `exists` found missing inside
+the block is written as a batch `create` rather than an `upsert`, so if another writer created it in
+the meantime the batch fails with 409 and the commit raises `TRANSACTION_CONFLICT` instead of
+overwriting it. As with present reads, the condition rides on the write: a read the block never
+writes back is not re-checked at commit.
+
+**Create if absent is `create_item`.** `create` sends one `create_item` and answers `False` on the
+409 Cosmos returns when the item id already exists in its logical partition. It never joins a unit
+of work.
+
+**Expiry is Cosmos's own `ttl`, plus the instant.** Cosmos reads an integer `ttl` on an item as
+seconds after its last write (`_ts`), and only when the container has a default TTL; every container
+the Terraform creates sets `default_ttl = -1`, which turns per-item expiry on without expiring
+anything by default. The port's `ttl` is an absolute `datetime`, so the adapter stores both: `ttl` as
+whole seconds from now to that instant (at least 1; `-1`, never, for `None`) and `expiresAt` as the
+instant in UTC ISO form. Every read path gives back `expiresAt` as the `ttl` the caller wrote. Because
+any write restarts the clock, every write path recomputes the seconds from `expiresAt`: an upsert
+rebuilds the item, and a patch (`update_fields`, `field_set`, `mutate_fields`) reads the item first
+and adds `/ttl` and `/expiresAt` to its operations. A filter, sort or cursor on `ttl` is translated to
+`expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
+is converted to the native form the next time it is written; until then Cosmos does not expire it.
+
+**Field queries are projections.** `query_fields` runs `SELECT c.a, c.b` over the collection's
+`documentType`, mapping `id` to `entityId` and `ttl` to `expiresAt`, and leaves a field out of a
+record when the item lacks it.
+
+**Named tasks are Service Bus duplicate detection.** Every task queue has
+`requires_duplicate_detection` on, with a ten-minute window (`duplicate_detection_window` on the
+`service-bus-queue` module). A named task is sent with its name as the `MessageId`; unnamed tasks get
+a random one. Each queue belongs to one service and one command, so the name alone de-duplicates per
+`(service, task, name)`. Service Bus applies duplicate detection to scheduled messages as well, so a
+named, delayed task keeps its `scheduled_enqueue_time_utc` and is still sent once. A name outside
+`TASK_NAME_PATTERN` is refused before anything is sent. Duplicate detection can only be set when a
+queue is created, so turning it on replaces every existing queue.
+
 **Pools consume instead of being pushed.** Service Bus has no push delivery, so `pool_driver()`
 returns a driver that receives from the queue or subscription, then replays the push that never
 arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handlers, dependencies,
@@ -72,6 +107,12 @@ estate disables local authentication, so in a real environment neither is set an
 authenticate as the container's managed identity. A user-delegation SAS needs Entra ID, which
 Azurite does not have, so the presigned-URL tests declare themselves unsupported and skip.
 
-Service Bus and Key Vault have no emulator. `test_event_bus.py`, `test_task_queue.py`,
-`test_identity.py` and `test_secret_store.py` skip unless `SERVICE_BUS_NAMESPACE` and
-`AZURE_KEY_VAULT_URI` point at a real namespace and vault.
+The vNext Cosmos emulator expires an item for point reads once its `ttl` has passed, but its
+queries keep returning the item; a real account hides it from both.
+
+Key Vault has no emulator. Service Bus has one (`mcr.microsoft.com/azure-messaging/servicebus-emulator`,
+which needs a SQL container beside it and acceptance of Microsoft's licence), but the suite is not
+wired to it. `test_event_bus.py`, `test_task_queue.py`, `test_identity.py` and `test_secret_store.py`
+skip unless `SERVICE_BUS_NAMESPACE` and `AZURE_KEY_VAULT_URI` point at a real namespace and vault, and
+the delivery half of `TestNamedTasks` skips even then, because the provider cannot read back what a
+queue delivered; `test_messaging.py` covers the message the adapter builds.
