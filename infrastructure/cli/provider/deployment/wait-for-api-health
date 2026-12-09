@@ -1,0 +1,27 @@
+#!/bin/bash
+set -e
+HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-600}
+HEALTH_POLL_SECONDS=${HEALTH_POLL_SECONDS:-10}
+pushd infrastructure/terraform/configurations/services >/dev/null
+COMPONENTS=$(TF_WORKSPACE="${FEATURE_ENVIRONMENT:-default}" terraform output -json deployable_components)
+popd >/dev/null
+HEALTH_PATHS=()
+while IFS= read -r health_path; do
+    [ -n "$health_path" ] && HEALTH_PATHS+=("$health_path")
+done < <(jq -r '[.[] | select(.path_prefix != null) | .path_prefix + "health"] | unique | .[]' <<< "$COMPONENTS")
+if [ "${#HEALTH_PATHS[@]}" -eq 0 ]; then
+    echo "No deployable has a REST server, so there is no API health to wait for."
+    exit 0
+fi
+for health_path in "${HEALTH_PATHS[@]}"; do
+    START_TIME=$SECONDS
+    URL="https://${FEATURE_ENVIRONMENT}api.acme.example.com${health_path}"
+    until [ "$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' "$URL" || true)" = 200 ]; do
+        if [ $((SECONDS-START_TIME)) -ge "$HEALTH_TIMEOUT_SECONDS" ]; then
+            echo "API did not become healthy within $HEALTH_TIMEOUT_SECONDS seconds: $URL. Inspect service logs and retry."
+            exit 1
+        fi
+        sleep "$HEALTH_POLL_SECONDS"
+    done
+    echo "API is healthy: $URL"
+done
