@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ COPIED = (
     "infrastructure/cli/provider/deployment/build-app",
     "infrastructure/cli/provider/deployment/build-service",
 )
-NOTHING_CHANGED = {
+NOTHING_CHANGED: dict[str, object] = {
     "services": [],
     "python_apps": [],
     "internal": [],
@@ -28,7 +29,7 @@ NOTHING_CHANGED = {
 }
 
 
-def deploy(tmp_path: Path, *arguments: str, changed: dict[str, object], apps: list[str]) -> tuple[str, str]:
+def deploy(tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps: list[str]) -> tuple[str, str]:
     for relative in COPIED:
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
