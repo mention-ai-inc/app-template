@@ -40,10 +40,10 @@ jobs:
           service_account: ${{ vars.TERRAFORM_SERVICE_ACCOUNT }}
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Run backend tests
-        run: make -f infrastructure/cli/Makefile run-tests-backend
+        run: ./infrastructure/cli/_bin/m run-tests-backend
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
@@ -82,11 +82,94 @@ jobs:
       - name: Ensure feature environment exists
         id: ensure-env
         continue-on-error: true
-        run: make -f infrastructure/cli/Makefile ensure-feature-environment
+        run: ./infrastructure/cli/_bin/m ensure-feature-environment
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Update feature environment
         if: steps.ensure-env.outcome == 'success'
-        run: make -f infrastructure/cli/Makefile create-feature-environment
+        run: ./infrastructure/cli/_bin/m create-feature-environment
+
+  validate-schemas:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [production, demo]
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Find the language hook
+        id: hook
+        run: |
+          if [ -x infrastructure/cli/language/validate-data ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No backend language is installed, so there are no stored aggregates to validate."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python
+        if: steps.hook.outputs.present == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+
+      - name: Install uv
+        if: steps.hook.outputs.present == 'true'
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install pnpm
+        if: steps.hook.outputs.present == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Authenticate to Google Cloud
+        if: steps.hook.outputs.present == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.TERRAFORM_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.TERRAFORM_SERVICE_ACCOUNT }}
+
+      - name: Initialize environment
+        if: steps.hook.outputs.present == 'true'
+        run: ./infrastructure/cli/_bin/m init
+
+      - name: Validate stored data
+        id: validate
+        if: steps.hook.outputs.present == 'true'
+        env:
+          FEATURE_ENVIRONMENT: ${{ matrix.environment == 'demo' && 'demo' || '' }}
+        run: |
+          set +e
+          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log
+          EXIT_CODE=$?
+          cat validation-report.jsonl
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            cat validation-diagnostics.log
+            echo "::warning::Could not validate ${{ matrix.environment }}: the environment is unreachable or not created yet."
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: Post validation report as PR comment
+        if: failure() && steps.validate.outputs.exit_code == '1'
+        uses: actions/github-script@v9
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('validation-report.jsonl', 'utf8');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `## Stored data does not parse (${process.env.ENVIRONMENT})\n\n\`\`\`json\n${report}\n\`\`\`\n`,
+            });
