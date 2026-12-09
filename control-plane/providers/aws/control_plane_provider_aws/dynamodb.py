@@ -13,7 +13,6 @@ from control_plane.application.ports.documents import (
     ArrayUnion,
     DocumentID,
     FieldUpdate,
-    Increment,
     Primitive,
     QueryFilter,
     QueryResult,
@@ -40,7 +39,6 @@ from control_plane_provider_aws.serialization import (
     AttributeValue,
     from_item,
     to_attribute_value,
-    to_field_attribute_value,
     to_item,
 )
 from control_plane_provider_aws.transactions import (
@@ -59,6 +57,7 @@ from control_plane_provider_aws.transactions import (
     observed_version,
     partition_key,
     subdocument_sort_key,
+    update_expression,
     version_condition,
 )
 
@@ -220,14 +219,12 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: AwsTransaction
     ) -> None:
         resolved = await self.__resolve_array_updates(document_id=document_id, field_updates=field_updates, uow=uow)
-        expression, names, values = self.__update_expression(resolved)
         uow.buffer(
             BufferedWrite(
                 key=(self.__partition_key(document_id), ROOT_SORT_KEY),
                 operation="update",
-                update_expression=expression,
-                attribute_names=names,
-                attribute_values=values,
+                field_updates=resolved,
+                document_attributes={COLLECTION_ATTRIBUTE: self._collection_id, DOCUMENT_ID_ATTRIBUTE: document_id},
             )
         )
 
@@ -606,33 +603,12 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         if not self.__needs_read_modify_write(field_updates):
             return field_updates
 
+        key = (self.__partition_key(document_id), ROOT_SORT_KEY)
         committed = await self.__read_root(document_id)
-        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), observed_version(committed))
-        return self.__materialise_array_updates(document=committed or {}, field_updates=field_updates)
-
-    def __update_expression(
-        self, field_updates: dict[str, FieldUpdate], /
-    ) -> tuple[str, dict[str, str], dict[str, AttributeValue]]:
-        names: dict[str, str] = {"#version_name": VERSION_ATTRIBUTE}
-        values: dict[str, AttributeValue] = {":next_version": to_attribute_value(new_version_token())}
-        set_clauses: list[str] = ["#version_name = :next_version"]
-        add_clauses: list[str] = []
-
-        for position, (name, update) in enumerate(field_updates.items()):
-            placeholder_name = f"#field_{position}"
-            placeholder_value = f":value_{position}"
-            names[placeholder_name] = name
-            if isinstance(update, Increment):
-                values[placeholder_value] = to_attribute_value(update.value)
-                add_clauses.append(f"{placeholder_name} {placeholder_value}")
-            else:
-                values[placeholder_value] = to_field_attribute_value(name, update)
-                set_clauses.append(f"{placeholder_name} = {placeholder_value}")
-
-        expression = f"SET {', '.join(set_clauses)}"
-        if len(add_clauses) > 0:
-            expression = f"{expression} ADD {', '.join(add_clauses)}"
-        return (expression, names, values)
+        uow.record_read(key, observed_version(committed))
+        return self.__materialise_array_updates(
+            document=uow.pending_document(key, committed) or {}, field_updates=field_updates
+        )
 
     async def __update_root(
         self,
@@ -642,7 +618,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         expected_version: ObservedVersion | None,
         upsert: bool = False,
     ) -> bool:
-        expression, names, values = self.__update_expression(field_updates)
+        expression, names, values = update_expression(field_updates)
         request: dict[str, Any] = {
             "TableName": get_document_table_name(),
             "Key": self.__root_key_attributes(document_id),

@@ -44,6 +44,14 @@ _version = <the token that was read>`, and a document that was only read gets a 
 DynamoDB cancels the transaction if any condition fails, and the adapter turns that into
 `ApplicationError(TRANSACTION_CONFLICT)`.
 
+`TransactWriteItems` allows one operation per item, so the writes a block makes to one document
+compose into one as they are buffered, in call order: two `update_fields` keep every field either
+names, the later value of a field both name, and the sum of two `Increment`s; an `update_fields`
+after a `set` is applied to the item being put; a `delete` replaces whatever came before it; an
+`update_fields` after a `delete` puts a document holding only its fields. `ArrayUnion` and
+`ArrayRemove` are resolved against the document as the earlier writes leave it. The composed write
+carries the one version condition for that document.
+
 Every write (`set`, `create`, `set_merge`, `field_set`, `mutate_fields`, `update_fields`) stores a new
 random token rather than incrementing the old one. A counter would start again when a document is
 deleted and created again, so a block that read the first life of a document could commit over the

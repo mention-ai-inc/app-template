@@ -18,6 +18,7 @@ from control_plane_provider_aws.transactions import (
     Condition,
     DocumentKey,
     ObservedVersion,
+    update_expression,
     version_condition,
 )
 
@@ -92,19 +93,17 @@ def is_contention(error: ClientError, /) -> bool:
 
 def __transact_items(transaction: AwsTransaction, /) -> list[dict[str, Any]]:
     table_name = get_document_table_name()
-    latest_by_key: dict[DocumentKey, BufferedWrite] = {}
-    for write in transaction.writes:
-        latest_by_key[write.key] = write
+    writes = transaction.writes
 
     transact_items = [
         __transact_item(write, table_name=table_name, expected_version=transaction.read_versions.get(write.key))
-        for write in latest_by_key.values()
+        for write in writes.values()
     ]
 
     transact_items.extend(
         __condition_check(key, table_name=table_name, expected_version=expected_version)
         for key, expected_version in transaction.read_versions.items()
-        if key not in latest_by_key
+        if key not in writes
     )
 
     return transact_items
@@ -123,12 +122,13 @@ def __transact_item(
         request = {"TableName": table_name, "Key": __key_attributes(write.key)}
         return {"Delete": __with_condition(request, condition)}
 
+    expression, names, values = update_expression(write.field_updates or {})
     request = {
         "TableName": table_name,
         "Key": __key_attributes(write.key),
-        "UpdateExpression": write.update_expression or "",
-        "ExpressionAttributeNames": dict(write.attribute_names or {}),
-        "ExpressionAttributeValues": dict(write.attribute_values or {}),
+        "UpdateExpression": expression,
+        "ExpressionAttributeNames": names,
+        "ExpressionAttributeValues": values,
     }
     return {"Update": __with_condition(request, condition)}
 
