@@ -29,7 +29,8 @@ git grep -n -i -E "notes?_service|services/notes|\bnotes?\b|NoteID|NoteCreated|N
 | --- | --- |
 | `apps/mobile/app/(member)/notes.tsx` | Delete. Remove the tab from `(member)/_layout.tsx` and change the redirect in `app/index.tsx`. |
 | `apps/web/src/routes/notes.tsx`, `apps/web/src/pages/notes/` | Delete. Change the redirect in `routes/index.tsx`. `routeTree.gen.ts` regenerates on the next build. |
-| `apps/mcp/` | Nothing. It offers the tools in `packages/acme-tools/manifest.json`, which loses any notes tool when it is regenerated (section 5). The notes in its test fixtures read no route. |
+| `apps/web/e2e/notes.spec.ts` | Delete: it holds walk path `W-001`, the notes path, and the id is never reused. Remove the `notes` helper from `e2e/support/walk.ts`, and the notes examples from `apps/web/README.md` and the `walk-paths` skill. The first real path takes the next free id. |
+| `apps/mcp/` | Nothing. It offers the tools in `packages/acme-tools/manifest.json`, which loses every notes tool when it is regenerated (section 5) and is empty until a real route declares one. The notes in its test fixtures read no route. |
 | `packages/acme-api-client/src/queries/notes.ts`, `hooks/use-notes.ts` | Delete. Remove the exports from `index.ts` and the `notes` entry from `queries/keys.ts`. |
 
 ## 2. Admin
@@ -54,9 +55,10 @@ service.
 
 | File | What |
 | --- | --- |
-| `control-plane/control_plane/domain/value_objects/common.py` | Remove `NOTES` from the `Service` enum. |
+| `control-plane/control_plane/domain/value_objects/common.py` | Remove `NOTES` from the `Service` enum, which then holds the real services. `App` holds the backend apps, if any (`docs/add-app.md`). |
 | `control-plane/control_plane/infrastructure/persistence/storage.py` | Remove the notes entry from `SERVICE_BUCKETS`. |
 | `control-plane/tests/fixtures/documents/note.json` | The golden stored-document shape of a note. Replace it with the first real aggregate's shape; the test that asserts it lives with the service that owns the aggregate (section 6 of `docs/remove-sample.language.md`). |
+| `control-plane/tests/fixtures/documents/{audit_event,command,event,outbound_message,task}.json` | The other golden documents name the sample: `command.json` and `task.json` carry `notes` as `handled_by` (and the task as its invoking service), and the rest carry a note's ids and payloads. Once `NOTES` leaves the `Service` enum a kernel cannot parse a `notes` handler, so change them to the real service in the same commit, with every kernel's golden-document test. |
 
 Section 4 of `docs/remove-sample.language.md`: the notes value objects, events and commands in the
 backend's kernel, and the kernel tests that use `notes` as the service under test.
@@ -66,7 +68,7 @@ backend's kernel, and the kernel tests that use `notes` as the service under tes
 | File | What |
 | --- | --- |
 | `pyproject.toml` (root) | Nothing: the ruff `src` globs are generic. The type-checker environment for `services/notes` is section 5 of `docs/remove-sample.language.md`. |
-| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts`, `packages/acme-tools/manifest.json` | Regenerate with `m compile-api` once the service is gone and commit the three; `m check-api-contract` fails until they match. |
+| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts`, `packages/acme-tools/manifest.json` | Regenerate with `m compile-api` once the service is gone and commit the three; `m check-api-contract` fails until they match. The manifest loses the notes tools; with no other tool route it lists none, and the MCP server offers nothing until one is declared. |
 | `README.md` | Rewrite the "What is here" paragraph. |
 
 ## 6. Delete the service

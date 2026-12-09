@@ -15,10 +15,19 @@ Section 1 of `docs/add-service.language.md`: the package layout, its dependency 
 lockfile, its tests, and the executables it puts on `PATH` in the services image.
 
 Whatever the language, the contract is the one in `services/README.md`: `run-server-rest`,
-`run-pool-<name>`, `run-job-<name>` and `run-worker-<name>` for every component the service
+`run-pool-<name>` and `run-job-<name>` for every component the service
 declares, a `README.md` the image copies, and exactly three pools — `executors`, `listeners`,
 `triggers` — where the listener pool includes the shared `acknowledge_command_result` listener and
 the trigger pool is the kernel's, run unchanged.
+
+The package starts layer-first, as `notes` is. A service expected to grow past about ten
+aggregates, or whose use cases fall into subdomains that rarely touch, is laid out module-first
+instead, with import contracts that keep its modules a DAG; `.agents/rules/service-modules.md` says
+how, and where each kind of code goes.
+
+Either way the service lists every aggregate it defines in one registry, `AGGREGATES`, and a test
+holds that list equal to the aggregates the package actually defines, so nothing that walks a
+service's stored aggregates can miss one.
 
 ## 2. The shared kernel
 
@@ -70,10 +79,11 @@ deployable components from Terraform output and refuses to run without them.
 
 ## 5. Production workflow
 
-Nothing to edit. `m deployment-settings` lists the directories under `services/` and emits them as
-the `services` output of `.github/workflows/deployment.yaml`'s plan: every service after a merge,
-and on a manual run the names typed into its `services` input. The workflow runs
-`m deploy-<name>` for each one, so the new service is deployable as soon as its directory exists.
+Nothing to edit. `m deployment-settings` lists the directories under `services/`, with the backend
+apps under `apps/` (`docs/add-app.md`), and emits them as the `services` output of
+`.github/workflows/deployment.yaml`'s plan: every one after a merge, and on a manual run the names
+typed into its `services` input. The workflow runs `m deploy-<name>` for each one, so the new service
+is deployable as soon as its directory exists.
 
 ## 6. Admin
 
@@ -95,9 +105,13 @@ Routes appear in the generated client after `m compile-api`. Query hooks and key
 `packages/acme-api-client/src/`, web routes under `apps/web/src/routes/`, and mobile screens under
 `apps/mobile/app/`. The `build-feature`, `web-frontend`, and `mobile-frontend` skills cover these.
 
-MCP tools are never written by hand. A route declared with `openapi_extra=tool(...)` lands in
-`packages/acme-tools/manifest.json` after `m compile-api`, and the MCP server offers it from there;
-`docs/cloud-providers.md` (The API contract) describes the entry and how the server calls it.
+MCP tools are never written by hand. A route an agent may call declares itself with
+`openapi_extra=tool(name=..., description=..., who_may_call=(...), asks_first=...)` from
+`control_plane.presentation.tools`; `asks_first` marks a route that changes something a person must
+confirm, which answers a preview and a confirmation token until it is called again with that token.
+The route lands in `packages/acme-tools/manifest.json` after `m compile-api`, and the MCP server
+offers it from there; `docs/cloud-providers.md` (The API contract) describes the entry and how the
+server calls it.
 
 ## 8. Verify
 

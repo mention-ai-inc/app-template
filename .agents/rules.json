@@ -47,6 +47,14 @@
     "apps/web/**",
     "apps/mobile/**"
   ],
+  "product-docs": [
+    "apps/**",
+    "backfills/**",
+    "control-plane/**",
+    "internal/**",
+    "library/**",
+    "services/**"
+  ],
   "publish-the-rule-not-its-result": [
     "control-plane/control_plane/**/*.py",
     "library/library/**/*.py",
@@ -77,7 +85,6 @@
     "services/*/tests/**/application/**/*.py"
   ],
   "read-models": [
-    "apps/mcp/src/**",
     "apps/mobile/**",
     "apps/web/src/**",
     "packages/acme-api-client/src/**",

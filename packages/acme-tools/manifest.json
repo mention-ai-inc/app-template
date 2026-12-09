@@ -1,3 +1,101 @@
 {
-  "tools": []
+  "tools": [
+    {
+      "name": "create_note",
+      "description": "Record a new note in the organization with a title and a body, both required. It returns the note at once, without a summary; the summary is written shortly afterwards and appears in list_notes.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ]
+      },
+      "who_may_call": [
+        "admin",
+        "member"
+      ],
+      "asks_first": false,
+      "withheld_words": false,
+      "service": "notes",
+      "method": "POST",
+      "path": "/rest/notes/notes",
+      "path_params": [],
+      "query_params": [],
+      "body_fields": [
+        "title",
+        "body"
+      ]
+    },
+    {
+      "name": "list_notes",
+      "description": "List every note in the organization, newest first, with its id, title, when it was created and its summary; a note whose summary is still being written has no summary yet. Use it to read what the notes say or to find the id of a note the caller names.",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "who_may_call": [
+        "admin",
+        "member"
+      ],
+      "asks_first": false,
+      "withheld_words": false,
+      "service": "notes",
+      "method": "GET",
+      "path": "/rest/notes/notes",
+      "path_params": [],
+      "query_params": [],
+      "body_fields": []
+    },
+    {
+      "name": "remove_note",
+      "description": "Remove a note from the organization, for every member; an admin may remove any note, and a member only the notes they wrote. It first shows the note; once the caller confirms, it removes the note, which cannot be undone, and returns its id.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "note_id": {
+            "type": "string"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "note_id",
+          "confirmation"
+        ]
+      },
+      "who_may_call": [
+        "admin",
+        "member"
+      ],
+      "asks_first": true,
+      "withheld_words": false,
+      "service": "notes",
+      "method": "POST",
+      "path": "/rest/notes/notes/{note_id}/remove",
+      "path_params": [
+        "note_id"
+      ],
+      "query_params": [],
+      "body_fields": [
+        "confirmation"
+      ]
+    }
+  ]
 }
