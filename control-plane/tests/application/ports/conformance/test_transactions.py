@@ -117,6 +117,25 @@ class TestOptimisticConcurrency:
 
         assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
 
+    async def test_a_document_deleted_and_created_again_since_it_was_read_aborts_the_commit(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _store_document(simple_store, name="original")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with provider.unit_of_work():
+                uow = provider.current_transaction()
+                read = await simple_store.get(document_id=document_id, uow=uow)
+                await simple_store.delete(document_id=document_id)
+                await simple_store.set(
+                    document_id=document_id, document_data=SimpleEntity(id=read.id, name="created again")
+                )
+                read.name = "mine"
+                await simple_store.set(document_id=document_id, document_data=read, uow=uow)
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert (await simple_store.get(document_id=document_id)).name == "created again"
+
     async def test_an_uncontended_read_then_write_commits(
         self, provider: ICloudProvider, simple_store: SimpleStore
     ) -> None:

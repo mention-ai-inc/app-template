@@ -17,7 +17,7 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- notes -g W-001     # one file, some ids
 FEATURE_ENVIRONMENT=<env> m run-walk -- --list             # the inventory
 ```
 
-- It refuses to run without a feature environment and never targets production. It starts `pnpm dev` on port 3000, or reuses whatever already serves that port, so stop another worktree's dev server first; `WALK_BASE_URL` points it at a deployed site instead. `apps/web/README.md` lists the variables it reads.
+- It walks one feature environment: it takes `FEATURE_ENVIRONMENT`, or without it the branch name with dashes dropped (`issue-12` walks `issue12`), and refuses production (an empty value, the `main` branch, or `production`) and any name that is not lowercase letters and digits starting with a letter, such as the `wip/x` a branch named `wip/x` would give. It starts `pnpm dev` on port 3000, or reuses whatever already serves that port, so stop another worktree's dev server first; `WALK_BASE_URL` points it at a deployed site instead. `apps/web/README.md` lists the variables it reads.
 - It signs in through Clerk's testing helpers as the walk users of that environment; a role whose user does not exist is skipped, not failed.
 - One run at a time: every path uses the same users. Never start a second run while one is going.
 - Results: the JSON report `apps/web/e2e/.results/report.json`, the HTML report in `apps/web/e2e/.report`, and per failure a screenshot and a trace under `apps/web/e2e/.results`.

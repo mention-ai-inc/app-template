@@ -46,6 +46,7 @@ def apply_field_updates(document: dict[str, Any], field_updates: dict[str, Field
 
 class LocalDatabase:
     _collections: dict[str, dict[str, StoredDocument]] = {}
+    _last_versions: dict[tuple[str, str], int] = {}
 
     @classmethod
     def read(cls, *, collection_id: str, document_id: str) -> StoredDocument | None:
@@ -64,10 +65,10 @@ class LocalDatabase:
 
     @classmethod
     def write(cls, *, collection_id: str, document_id: str, data: dict[str, Any]) -> None:
-        collection = cls._collections.setdefault(collection_id, {})
-        previous = collection.get(document_id)
-        collection[document_id] = StoredDocument(
-            data=copy.deepcopy(data), version=1 if previous is None else previous.version + 1
+        version = cls._last_versions.get((collection_id, document_id), 0) + 1
+        cls._last_versions[(collection_id, document_id)] = version
+        cls._collections.setdefault(collection_id, {})[document_id] = StoredDocument(
+            data=copy.deepcopy(data), version=version
         )
 
     @classmethod
@@ -109,6 +110,7 @@ class LocalDatabase:
     @classmethod
     def clear(cls) -> None:
         cls._collections = {}
+        cls._last_versions = {}
 
 
 def _has_expired(data: dict[str, Any], /) -> bool:

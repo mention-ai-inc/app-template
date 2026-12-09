@@ -70,7 +70,7 @@ One suite at a time: `m test-control-plane`, `m test-admin`, `m test-internal-<n
 | Task | Target |
 | --- | --- |
 | Walk the web app's user paths against a feature environment (`walk-paths`) | `FEATURE_ENVIRONMENT=<env> m run-walk` |
-| Parse every stored document against the current schemas, read-only | `FEATURE_ENVIRONMENT=<env> m validate-data` |
+| Parse every stored document against the current schemas, read-only; the last stdout line's `outcome` is `valid`, `invalid` or `could_not_run` (`infrastructure/cli/language/README.md`) | `FEATURE_ENVIRONMENT=<env> m validate-data` |
 | Remove merged, idle agent worktrees | `m clean-worktrees` |
 
 When backend API contracts change, run `m compile-api` on a branch that has the backend language installed; never hand-edit `packages/acme-api/openapi.json`, `packages/acme-tools/manifest.json` or the generated clients. `m check-api-contract` fails when any of them is out of date; `docs/cloud-providers.md` describes how the regenerated files reach `main` in this template.
