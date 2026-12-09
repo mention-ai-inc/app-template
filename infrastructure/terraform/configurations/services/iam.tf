@@ -1,3 +1,9 @@
+module "deployable-names" {
+  source = "../../modules/deployable-names"
+
+  names = concat(keys(var.services), keys(var.apps))
+}
+
 # permissions
 module "permissions" {
   source = "../../modules/permissions"

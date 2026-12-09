@@ -110,8 +110,12 @@ A command's handler (`handled_by`) and a token's issuer are a service or an app,
 | Queue | `<env><name>-<task>-<random hex>`, found through `CLOUD_TASKS_QUEUES_JSON["<name>:<task>"]` | the same |
 | Pool of a command | `EXECUTOR_POOLS_JSON["<name>:<task>"]` | the same |
 
-Underscores become hyphens in the URL and queue name. `cloud/project.py`'s
-`deployable_service_account` is the one place the suffix is chosen.
+`<name>` is used verbatim everywhere: in the service account id, the Cloud Run names, the queue name
+and the hostname. So a `services` or `apps` key is lowercase letters, digits and hyphens, starts with
+a letter and does not end with a hyphen; `modules/deployable-names` refuses any other at plan time,
+so `push_deliverer` must be `push-deliverer` (and so must its `Service` or `App` value). Underscores
+in a pool, job or command name do become hyphens in the URL, the Cloud Run name and the queue name.
+`cloud/project.py`'s `deployable_service_account` is the one place the suffix is chosen.
 
 The services configuration creates both from `terraform.tfvars`: `services` and `apps` are merged
 into one map of deployables, so an app's servers, pools, listeners, executors and jobs, and the
