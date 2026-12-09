@@ -11,10 +11,10 @@ from control_plane.infrastructure.users import ClerkRole
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.presentation.auth.caller import remember_caller
 from control_plane.presentation.auth.impersonation import get_impersonated_user
-from control_plane.presentation.auth.types import AuthenticatedUser
+from control_plane.presentation.auth.types import AuthenticatedUser, SignedInPerson
 from control_plane.presentation.dependencies import get_cache, get_users_client
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
-from library.presentation.auth.direct import get_direct_user
+from library.presentation.auth.direct import get_direct_user, get_person_from_token
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -52,6 +52,20 @@ async def get_admin_user(
             error_type=PresentationErrorType.AUTHORIZATION_ERROR, message="This action is admin-only."
         )
     return user
+
+
+async def get_signed_in_person(token: HTTPAuthorizationCredentials = Depends(HTTPBearer())) -> SignedInPerson:
+    person = get_person_from_token(token.credentials)
+    set_actor(
+        AuditActor(
+            actor_type=AuditActorType.USER,
+            actor_id=person.person_id,
+            actor_email=None,
+            actor_role=None,
+            impersonated_by=None,
+        )
+    )
+    return person
 
 
 def _to_audit_actor(user: AuthenticatedUser) -> AuditActor:
