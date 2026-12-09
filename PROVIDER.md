@@ -46,6 +46,10 @@ never edit the shared file here.
   `_collection` and `_document_id` attributes. `DYNAMODB_COLLECTION_INDEX` names it so the adapter
   never hardcodes the Terraform's choice. TTL is on the `ttl` attribute, which the adapter writes as
   epoch seconds, and the same table holds the claims that de-duplicate named tasks.
+  **An existing table's first apply rebuilds `gsi1`.** Tables created while the index was keyed on
+  `gsi1pk`/`gsi1sk` get it deleted and created again in place, and every collection read (`query`,
+  `count`, `query_ids`, `query_fields`) fails until DynamoDB has backfilled it; schedule that apply
+  (see `deploy-branch`, section 7).
 - **Delayed tasks are re-sent.** `DelaySeconds` stops at 15 minutes, so the pool driver puts back a
   command that arrives before its scheduled time with the remaining delay.
 - **The load balancer owns its target groups.** `modules/application-load-balancer` creates them and

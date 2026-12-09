@@ -59,6 +59,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | `apps/<name>/**` for a backend app (`apps/<name>/pyproject.toml`) | that app; demo deploys it on merge, and production takes its name in the `services` input beside the services |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
+| `infrastructure/terraform/modules/dynamodb-table/**` | the services terraform apply may rebuild an index in place; see the `gsi1` warning in section 7 and schedule the apply |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
 Read the backfill names out of the migration modules themselves, and cross-check them against
@@ -200,6 +201,17 @@ new routes should appear in it. Browser-level verification needs a signed-in hum
 skill).
 
 ## 7. Production
+
+> **The first apply that re-keys `gsi1` takes collection reads down until DynamoDB has rebuilt it.**
+> An environment whose table was created before `gsi1` was keyed on `_collection` and
+> `_document_id` (it was keyed on `gsi1pk`/`gsi1sk`) has its index deleted and created again in place
+> by the next services terraform apply — and that apply runs on **every** dispatch, demo's on merge
+> included. Until DynamoDB finishes backfilling the new index, `query`, `count`, `query_ids`,
+> `query_one` and `query_fields` fail with an `InfrastructureError`; `get`, `get_many`, `exists` and
+> every write keep working. The rebuild takes minutes to hours with the table's size. Schedule that
+> apply for a quiet window, say so in the PR's production plan, and watch
+> `aws dynamodb describe-table --table-name <env>acme --query 'Table.GlobalSecondaryIndexes[0].IndexStatus'`
+> until it reads `ACTIVE`. Environments created after the re-key are unaffected.
 
 Continue here directly once demo is verified; do not ask first. Before dispatching, check the clock
 against anything the plan calls out (a cron slot the old code still fires on, such as the
