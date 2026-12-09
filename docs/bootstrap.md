@@ -242,7 +242,10 @@ into the checkpoint.
 ## Updating an environment deployed before secrets became references
 
 An environment applied before `operations/secrets.tf` existed has hand-made secrets and secret values
-in Terraform state. Bring it over in this order; nothing here replaces a stateful resource.
+in Terraform state. Bring it over in this order. Done this way, no stateful resource is destroyed or
+replaced: secrets are imported, Cloud Run services, jobs and the cache VM change in place, and the
+Firestore TTL policies move to their new addresses. Only stateless worker instance groups are
+destroyed (below).
 
 1. List the secrets that already exist: `gcloud secrets list --project=<operations, feature and
    production project ids>`. Put each one `secrets.tf` declares into
@@ -252,13 +255,20 @@ in Terraform state. Bring it over in this order; nothing here replaces a statefu
 2. `m terraform-plan-operations` must show those secrets as imports and the rest as creates, then
    `m terraform-operations`. Empty the list again afterwards.
 3. Add a value to every secret the enabled surfaces reference that has none (the table in section 6).
-4. `FEATURE_ENVIRONMENT=<env> m terraform-services` (then `terraform-admin` and `terraform-mcp` for
+4. The TTL policies on each service's `events`, `commands` and `audit` collection groups were
+   `google_firestore_field.event-ttl`, `command-ttl` and `audit-ttl`, keyed by service; they are now
+   `google_firestore_field.ttl["<service>_<collection>"]`. `services/moved.tf` moves them for
+   `notes`. Add the same three `moved` blocks for every other service in `services` before the
+   apply. A service left out has its old policy destroyed and a new one created on the same field
+   in no fixed order, which can leave the field with no TTL; the plan must show those fields as
+   moved, never as destroyed. The `idempotency_keys` policies are new and are created.
+5. `FEATURE_ENVIRONMENT=<env> m terraform-services` (then `terraform-admin` and `terraform-mcp` for
    enabled surfaces). It creates the environment's `CONFIRMATION_TOKEN_SECRET` and the `apps`
    artifact registry, and updates each Cloud Run service and job in place to read secrets by
    reference; the old values leave Terraform state. The cache VM's startup script changes in place
    to read `REDIS_PASSWORD` from Secret Manager at boot. The VM is not restarted and the password
    is the same, so Redis keeps running.
-5. `m deploy-web` drops `CLERK_SECRET_KEY` from the Vercel project, which the web app never read.
+6. `m deploy-web` drops `CLERK_SECRET_KEY` from the Vercel project, which the web app never read.
 
 Compute Engine workers are gone. A product whose `services` entries in `services/terraform.tfvars`
 declared `workers` must first move each worker's loop into a pool, a job, or a backend app and
