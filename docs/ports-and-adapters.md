@@ -226,6 +226,12 @@ to tell whether they are implementable; with it, `main` is runnable rather than 
 conformance suite in section 6 has a reference implementation, and every future port change is
 proved against two adapters before it is merged.
 
+Its state lives in the process. `LocalIdentity` generates an RSA key per identity the first time it
+signs for or is asked about that identity and signs `RS256` with it, so impersonation and calls
+between deployables authenticate locally as they do in the cloud; but a token it signs is verifiable
+only in the process that signed it, and none survives a restart. The same holds for its documents,
+messages and blobs.
+
 `control-plane/tests/providers/local/` covers it directly, and
 `control-plane/tests/application/ports/test_conformance.py` holds both adapter sets to the same
 protocols at type-check time; `control-plane/tests/application/ports/conformance/` is the
@@ -486,9 +492,26 @@ mechanism impersonation already uses, and adds nothing to the port. `client_toke
 signs a short-lived JWT with the caller's own identity (`IIdentity.sign_jwt`, `iss` its
 `service_identity`, `aud` `audience_of(called)`). `client_of(called, callers=[...])` refuses any
 issuer that is not the `service_identity` of one of `callers` before fetching keys, then verifies
-the signature against that issuer's `verifying_keys`, the audience and the expiry.
-`presentation/auth/tokens.verified_identity_claims` is the one verification both it and
-`get_impersonated_user` go through.
+the signature against that issuer's `verifying_keys`, the audience and the expiry, and remembers the
+caller on the request (`remember_deployable_caller`) so caller-scoped mechanisms such as idempotency
+keys tell deployables apart.
+
+`presentation/auth/tokens.verified_identity_claims(token, issuers=, audience=)` is the one
+verification both it and `get_impersonated_user` go through, and both arguments are required:
+
+- the issuer must be one of `issuers`, checked before any key is fetched. `client_of` passes its
+  `callers`; `get_impersonated_user` passes every deployable of this deployment (`Service` and `App`,
+  through `client.deployables_by_identity`), so no other identity that can sign on the cloud — any
+  other service account, role or key in the project — can mint a token for a person;
+- the `alg` header must be in `SIGNING_ALGORITHMS` (`RS256` only, what all three clouds' identity
+  adapters sign with: GCP IAM `signJwt`, AWS KMS `RSASSA_PKCS1_V1_5_SHA_256`, Key Vault `RS256`), so
+  `none` and HMAC algorithms are refused before any key is fetched;
+- the token must carry `iss`, `aud`, `iat` and `exp`, name `audience`, and not have expired.
+
+An impersonation token (`generate_impersonation_token`) is signed for `IMPERSONATION_AUDIENCE`
+(`{DOMAIN}/impersonation`) and lives `IMPERSONATION_TOKEN_LIFETIME` (15 minutes); a client token is
+signed for `audience_of(called)` and lives an hour. Neither is accepted as the other.
+`get_impersonated_user(request=, token=)` remembers the impersonated person as the request's caller.
 
 ### Adapter checklist
 
@@ -498,6 +521,11 @@ the signature against that issuer's `verifying_keys`, the audience and the expir
 2. `IIdentity`: no new method. `service_identity(service=...)` takes any deployable name, an `App`
    value included, and `sign_jwt` and `verifying_keys` must work for that identity as they do for a
    service's; an adapter that derives identities differently for apps does so here.
+3. `IIdentity.sign_jwt` signs with `RS256`, puts a `kid` header that is a key of
+   `verifying_keys(identity=...)` for the same identity, and keeps the payload's `aud`, `iat` and
+   `exp` as given. `TestVerifyingKeys` signs a token and verifies it with `verified_identity_claims`
+   against the provider's own `verifying_keys`, so a provider whose keys cannot verify its own
+   signatures fails rather than being mocked around.
 
 ## 11. Idempotency keys
 
@@ -514,8 +542,11 @@ declaring it, as `at_most_once: false`. A client sends the header on every non-r
 manifest needs nothing from `x-idempotency`. `ExceptionHandlingRoute` wraps a declaring route's
 endpoint, so services do nothing else.
 
-A key identifies a request by `sha256` of the path, the caller's organization and user
-(`caller_of(request)`, else the unverified token's claims) and the key: the same key from another
+A key identifies a request by `sha256` of the path, the caller and the key. The caller is the
+person `caller_of(request)` remembers (organization and user; `get_impersonated_user` and the
+library's `get_user` remember one), else the deployable `client_of` remembered, else the unverified
+token's organization (`organization_id` or `org_id`) and subject (`sub`, `uid` or `iss`, so every
+authenticated caller has one): the same key from another
 member, organization or route is a different request. The body is not part of it. A first request
 claims the key, and a 2xx answer of at most `IdempotencyKeyPolicy.MAX_KEPT_BYTES` (280 000, so its
 base64 fits a DynamoDB item) is kept; a repeat is answered with it and `Idempotent-Replayed: true`

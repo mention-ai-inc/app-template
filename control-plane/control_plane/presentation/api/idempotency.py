@@ -20,7 +20,7 @@ from control_plane.application.idempotency import ClaimStatus, IIdempotencyKeys,
 from control_plane.domain.errors import DomainError
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane.logs import SIMPLE_LOGGER_NAME, add_log_context
-from control_plane.presentation.auth.caller import caller_of
+from control_plane.presentation.auth.caller import caller_of, deployable_caller_of
 from control_plane.presentation.dependencies import get_idempotency_keys
 from control_plane.presentation.errors import PresentationError
 from control_plane.presentation.idempotency import (
@@ -192,8 +192,12 @@ def _caller_identity(request: Request, /) -> tuple[str, str]:
     caller = caller_of(request)
     if caller is not None:
         return caller.organization_id, caller.user_id
+    deployable = deployable_caller_of(request)
+    if deployable is not None:
+        return "", f"deployable:{deployable}"
     claims = _token_claims(request)
-    return claims.get("organization_id") or claims.get("org_id") or "", claims.get("sub") or ""
+    organization_id = claims.get("organization_id") or claims.get("org_id") or ""
+    return organization_id, claims.get("sub") or claims.get("uid") or claims.get("iss") or ""
 
 
 def _token_claims(request: Request, /) -> dict[str, Any]:
