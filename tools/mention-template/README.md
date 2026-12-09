@@ -7,13 +7,13 @@ the launcher does not collect credentials or run its own agent service.
 The initial beta command, once published, is:
 
 ```sh
-uvx --from mention-template==0.1.0b1 mention-template
+uvx --from mention-template==0.1.0b2 mention-template
 ```
 
 Equivalent:
 
 ```sh
-uv run --no-project --with mention-template==0.1.0b1 mention-template
+uv run --no-project --with mention-template==0.1.0b2 mention-template
 ```
 
 Install uv, Git, and either Claude Code or Codex first. Run in a macOS, Linux,
