@@ -66,7 +66,7 @@ backend's kernel, and the kernel tests that use `notes` as the service under tes
 | File | What |
 | --- | --- |
 | `pyproject.toml` (root) | Nothing: the ruff `src` globs are generic. The type-checker environment for `services/notes` is section 5 of `docs/remove-sample.language.md`. |
-| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts` | Regenerate with `m compile-api` once the service is gone and commit both; `m check-api-contract` fails until they match. |
+| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts`, `packages/acme-tools/manifest.json` | Regenerate with `m compile-api` once the service is gone and commit the three; `m check-api-contract` fails until they match. |
 | `README.md` | Rewrite the "What is here" paragraph. |
 
 ## 6. Delete the service
