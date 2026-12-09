@@ -75,9 +75,7 @@ Actions, and the DNS zone. The workload identity pools bind to `github_repo` in 
 that to the new repository first. If a configuration was ever initialised with `-backend=false`
 (the validation gate does that), delete its `.terraform` directory before the first real apply.
 
-The apply prints the new project ids and numbers. Enter them in `project.json`, then run `m configure-project -- --apply` and
-`m update-local-dependencies`: the admin and service virtualenvs vendor a copy of the library and
-keep the old constants until they are reinstalled.
+The apply prints the new project ids and numbers. Enter them in `project.json`, then run `m configure-project -- --apply`.
 `m operations-outputs` reads these nonsecret outputs again after the apply; `m inspect-cloud-projects`
 checks the projects currently present in the configured folder.
 

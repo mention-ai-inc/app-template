@@ -34,8 +34,6 @@ A partial manual demo run does not advance the full demo deployment baseline.
 
 - Confirm the branch is not `main` and `git status` is understood. Show the user the diff summary
   (`git diff --stat origin/main...HEAD` plus uncommitted work) before committing anything.
-- If the branch touched `library/`, run `m update-local-dependencies` — checks otherwise fail with
-  spurious "partially unknown" errors.
 - If it touched `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, or `.cursor/`, run
   `m sync-agent-parity` then `m check-agent-parity`.
 - Run `m run-code-formatting`, then the narrowest validator from `AGENTS.md` (`m run-checks-frontend`,
@@ -50,7 +48,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library checkbox, so tick each service by hand) |
+| `library/**` | **every** service deploys (demo does this automatically; production has no library input, so name every service in `services`) |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
@@ -95,7 +93,8 @@ Backfills (in order, `m admin -- backfill run <name>` from a `main` checkout, ru
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] notes
+Services: <names from `services/`, space separated, or "none">
+
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -106,8 +105,9 @@ Order: <e.g. "backfill `foo` (apply) → deploy notes + web", or "deploy web →
 Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, platform=ios">
 ```
 
-Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
-`deployment.yaml`, so check that file rather than trusting this list. Tick `admin` whenever the
+Name only the services and tick only the boxes the diff requires — they are exactly the
+`workflow_dispatch` inputs in `deployment.yaml` (`services`, then the booleans), so check that file
+rather than trusting this list. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -215,7 +215,7 @@ credential juggling makes it. `iap.tf` builds `iap_accessors` as engineers plus 
 account *only when not production* (`local.is_production ? [] : [...]`), so impersonation returns
 `403`; and a personal ADC mints its ID token against Google's shared gcloud OAuth client, whose
 `aud` is not in `programmatic_clients`, so it returns a `401` saying the token's `aud` does not match.
-`mint_identity_token` (`admin/admin/client/api.py`) refuses an empty `FEATURE_ENVIRONMENT` up front
+`mint_identity_token` (`internal/admin/admin/client/api.py`) refuses an empty `FEATURE_ENVIRONMENT` up front
 for this reason. Do not try these in turn; go straight to the job.
 
 **Execute the Cloud Run job directly.** That is exactly what the admin API does once it has
@@ -248,10 +248,10 @@ terraform service account *is* an `iap_accessors` member. Use the impersonation 
 and note the job name carries the environment prefix there (`demoadmin-j-backfill`, in the
 feature project).
 
-**Deployment.** One dispatch with the ticked boxes:
+**Deployment.** One dispatch with the named services and ticked boxes:
 
 ```bash
-gh workflow run deployment.yaml --ref main -f notes=true -f web=true
+gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
@@ -262,7 +262,7 @@ migration *after* the code that depends on it, which is backwards. Split it:
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
    latter carrying the migration. This also applies services terraform, which is usually what you want first anyway.
 2. Run the backfill (see above).
-3. `gh workflow run deployment.yaml --ref main -f <services> -f web=true`.
+3. `gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true`.
 
 Keep the gap between 2 and 3 short, and say plainly in the plan what can happen inside it: the old
 code is still live and can write documents back in the old shape, undoing part of the backfill. Note
@@ -281,7 +281,7 @@ Notes that bite:
   `admin=true`.
 - `terraform_operations=true` applies operations terraform — shared infrastructure. Confirm with the
   user before including it even if the diff implies it.
-- There is no library checkbox. Library changes mean ticking every service explicitly.
+- There is no library input. Library changes mean naming every service in `services`.
 
 Watch the run. If it fails partway, report exactly which steps succeeded before re-dispatching —
 re-running a full dispatch re-applies terraform.
