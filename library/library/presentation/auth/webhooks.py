@@ -58,16 +58,6 @@ class ClientStateIdentity(NamedTuple):
 
 
 def mint_client_state(*, secret: str, organization_id: OrganizationID, user_id: UserID) -> str:
-    """The value a provider echoes back on every delivery, for providers that sign nothing.
-
-    Some providers (Google Drive channel tokens, Microsoft Graph `clientState`) carry no signature, so this value is
-    the only authentication a delivery has: it says who the delivery belongs to and proves we minted it. It carries the
-    pair so the receiving route can resolve the integration without a lookup, and the signature stops anyone who
-    learns the notification URL from naming an organization.
-
-    Graph rejects a `clientState` longer than 128 characters, so only the first `CLIENT_STATE_DIGEST_CHARACTERS` of the
-    digest travel.
-    """
     payload = f"{organization_id}{CLIENT_STATE_SEPARATOR}{user_id}"
     signature = __client_state_signature(secret=secret, payload=payload)
     return f"{payload}{CLIENT_STATE_SEPARATOR}{signature}"
