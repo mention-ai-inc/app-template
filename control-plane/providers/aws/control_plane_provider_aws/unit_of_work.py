@@ -13,10 +13,12 @@ from control_plane_provider_aws.transactions import (
     COMMIT_ITEM_LIMIT,
     PARTITION_KEY_ATTRIBUTE,
     SORT_KEY_ATTRIBUTE,
-    VERSION_ATTRIBUTE,
     AwsTransaction,
     BufferedWrite,
+    Condition,
     DocumentKey,
+    ObservedVersion,
+    version_condition,
 )
 
 CONFLICT_PUBLIC_MESSAGE = "Error connecting to the database. Probably temporary! Please try again."
@@ -99,8 +101,10 @@ def __transact_items(transaction: AwsTransaction, /) -> list[dict[str, Any]]:
     return transact_items
 
 
-def __transact_item(write: BufferedWrite, /, *, table_name: str, expected_version: int | None) -> dict[str, Any]:
-    condition = __version_condition(expected_version)
+def __transact_item(
+    write: BufferedWrite, /, *, table_name: str, expected_version: ObservedVersion | None
+) -> dict[str, Any]:
+    condition = None if expected_version is None else version_condition(expected_version)
 
     if write.operation == "put":
         request: dict[str, Any] = {"TableName": table_name, "Item": write.item or {}}
@@ -120,28 +124,12 @@ def __transact_item(write: BufferedWrite, /, *, table_name: str, expected_versio
     return {"Update": __with_condition(request, condition)}
 
 
-def __condition_check(key: DocumentKey, /, *, table_name: str, expected_version: int) -> dict[str, Any]:
+def __condition_check(key: DocumentKey, /, *, table_name: str, expected_version: ObservedVersion) -> dict[str, Any]:
     request: dict[str, Any] = {"TableName": table_name, "Key": __key_attributes(key)}
-    return {"ConditionCheck": __with_condition(request, __version_condition(expected_version))}
+    return {"ConditionCheck": __with_condition(request, version_condition(expected_version))}
 
 
-def __version_condition(
-    expected_version: int | None, /
-) -> tuple[str, dict[str, str], dict[str, AttributeValue]] | None:
-    if expected_version is None:
-        return None
-    if expected_version == 0:
-        return (f"attribute_not_exists({PARTITION_KEY_ATTRIBUTE})", {}, {})
-    return (
-        "#expected_version_name = :expected_version",
-        {"#expected_version_name": VERSION_ATTRIBUTE},
-        {":expected_version": to_attribute_value(expected_version)},
-    )
-
-
-def __with_condition(
-    request: dict[str, Any], condition: tuple[str, dict[str, str], dict[str, AttributeValue]] | None, /
-) -> dict[str, Any]:
+def __with_condition(request: dict[str, Any], condition: Condition | None, /) -> dict[str, Any]:
     if condition is None:
         return request
 

@@ -48,8 +48,12 @@ from control_plane_provider_aws.transactions import (
     AwsTransaction,
     BufferedWrite,
     DocumentKey,
+    ObservedVersion,
+    new_version_token,
+    observed_version,
     partition_key,
     subdocument_sort_key,
+    version_condition,
 )
 
 BATCH_GET_LIMIT = 100
@@ -150,7 +154,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         record = document_data.model_dump(exclude=set(subentity_names))
         committed = await self.__read_root(document_id)
         previous_metadata = (committed or {}).get(SUBCOLLECTION_METADATA_ATTRIBUTE, {})
-        next_version = self.__version_of(committed) + 1
+        next_version = new_version_token()
 
         metadata: dict[str, list[str]] = {}
         for subentity_name in subentity_names:
@@ -187,7 +191,9 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
                 ),
             )
 
-        document = self.__root_document(document_id, record=document_data.model_dump(), metadata={}, version=1)
+        document = self.__root_document(
+            document_id, record=document_data.model_dump(), metadata={}, version=new_version_token()
+        )
         item = to_item(
             {**document, PARTITION_KEY_ATTRIBUTE: self.__partition_key(document_id), SORT_KEY_ATTRIBUTE: ROOT_SORT_KEY}
         )
@@ -234,7 +240,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
 
             resolved = self.__materialise_array_updates(document=committed, field_updates=field_updates)
             if await self.__update_root(
-                document_id=document_id, field_updates=resolved, expected_version=self.__version_of(committed)
+                document_id=document_id, field_updates=resolved, expected_version=observed_version(committed)
             ):
                 return
 
@@ -356,7 +362,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         return root is not None
 
     def __root_document(
-        self, document_id: DocumentID, /, *, record: dict[str, Any], metadata: dict[str, list[str]], version: int
+        self, document_id: DocumentID, /, *, record: dict[str, Any], metadata: dict[str, list[str]], version: str
     ) -> dict[str, Any]:
         return {
             **record,
@@ -390,12 +396,6 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
             public_message="The requested resource was not found",
         )
 
-    def __version_of(self, document: dict[str, Any] | None, /) -> int:
-        if document is None:
-            return 0
-        version = document.get(VERSION_ATTRIBUTE, 0)
-        return version if isinstance(version, int) else 0
-
     def __guard_read(self, uow: AwsTransaction | None, /) -> None:
         if uow is not None and uow.has_written:
             raise InfrastructureError(
@@ -411,7 +411,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
     ) -> None:
         if uow is None:
             return
-        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), self.__version_of(root))
+        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), observed_version(root))
 
     def __hydrate(self, *, root: dict[str, Any], subdocuments: dict[str, dict[str, Any]], deep: bool) -> dict[str, Any]:
         hydrated = {name: value for name, value in root.items() if name not in INTERNAL_ATTRIBUTES}
@@ -595,16 +595,16 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
             return field_updates
 
         committed = await self.__read_root(document_id)
-        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), self.__version_of(committed))
+        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), observed_version(committed))
         return self.__materialise_array_updates(document=committed or {}, field_updates=field_updates)
 
     def __update_expression(
         self, field_updates: dict[str, FieldUpdate], /
     ) -> tuple[str, dict[str, str], dict[str, AttributeValue]]:
         names: dict[str, str] = {"#version_name": VERSION_ATTRIBUTE}
-        values: dict[str, AttributeValue] = {":version_step": to_attribute_value(1)}
-        set_clauses: list[str] = []
-        add_clauses: list[str] = ["#version_name :version_step"]
+        values: dict[str, AttributeValue] = {":next_version": to_attribute_value(new_version_token())}
+        set_clauses: list[str] = ["#version_name = :next_version"]
+        add_clauses: list[str] = []
 
         for position, (name, update) in enumerate(field_updates.items()):
             placeholder_name = f"#field_{position}"
@@ -617,9 +617,9 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
                 values[placeholder_value] = to_field_attribute_value(name, update)
                 set_clauses.append(f"{placeholder_name} = {placeholder_value}")
 
-        expression = f"ADD {', '.join(add_clauses)}"
-        if len(set_clauses) > 0:
-            expression = f"SET {', '.join(set_clauses)} {expression}"
+        expression = f"SET {', '.join(set_clauses)}"
+        if len(add_clauses) > 0:
+            expression = f"{expression} ADD {', '.join(add_clauses)}"
         return (expression, names, values)
 
     async def __update_root(
@@ -627,7 +627,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         *,
         document_id: DocumentID,
         field_updates: dict[str, FieldUpdate],
-        expected_version: int | None,
+        expected_version: ObservedVersion | None,
         upsert: bool = False,
     ) -> bool:
         expression, names, values = self.__update_expression(field_updates)
@@ -640,12 +640,10 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         }
 
         if expected_version is not None:
-            request["ExpressionAttributeNames"] = {**names, "#expected_version_name": VERSION_ATTRIBUTE}
-            request["ExpressionAttributeValues"] = {
-                **values,
-                ":expected_version": to_attribute_value(expected_version),
-            }
-            request["ConditionExpression"] = "#expected_version_name = :expected_version"
+            condition, condition_names, condition_values = version_condition(expected_version)
+            request["ExpressionAttributeNames"] = {**names, **condition_names}
+            request["ExpressionAttributeValues"] = {**values, **condition_values}
+            request["ConditionExpression"] = condition
         elif not upsert:
             request["ConditionExpression"] = f"attribute_exists({PARTITION_KEY_ATTRIBUTE})"
 

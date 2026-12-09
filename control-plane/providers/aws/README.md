@@ -30,7 +30,7 @@ One DynamoDB table holds every collection.
 | `sk` | `root` for the document, `sub#<subentity name>#<subdocument id>` for a subentity |
 | `_collection` | the collection id, on root items only — the hash key of the collection GSI (`gsi1`) |
 | `_document_id` | the document id — the range key of that GSI |
-| `_version` | an integer bumped on every write; the optimistic-concurrency token |
+| `_version` | the optimistic-concurrency token: a fresh random token on every write, so it never repeats for a document id |
 | `_subcollection_metadata` | subdocument ids per subentity name, as on the other providers |
 | `ttl` | the port's `EXPIRY_FIELD`, as a Number of whole epoch seconds; the table's TTL attribute |
 
@@ -40,11 +40,20 @@ the sparse collection GSI, which only root items enter.
 
 A unit of work buffers its writes and commits them with one `TransactWriteItems`. Every document
 read inside the block is pinned: a write to that document carries `ConditionExpression
-_version = <the version that was read>`, and a document that was only read gets a `ConditionCheck`.
+_version = <the token that was read>`, and a document that was only read gets a `ConditionCheck`.
 DynamoDB cancels the transaction if any condition fails, and the adapter turns that into
 `ApplicationError(TRANSACTION_CONFLICT)`.
 
-`exists(..., uow=...)` pins what it saw the same way. A document seen absent is pinned at version 0,
+Every write (`set`, `create`, `set_merge`, `field_set`, `mutate_fields`, `update_fields`) stores a new
+random token rather than incrementing the old one. A counter would start again when a document is
+deleted and created again, so a block that read the first life of a document could commit over the
+second; a random token cannot repeat, so that commit conflicts as an overwrite would.
+
+Items written before the tokens hold `_version` as a Number. Nothing rewrites them: a read pins that
+Number, the condition compares it as a Number, and the item's next write replaces it with a token.
+An item with no `_version` at all is pinned as `attribute_exists(pk) AND attribute_not_exists(_version)`.
+
+`exists(..., uow=...)` pins what it saw the same way. A document seen absent is pinned as absent,
 which becomes `attribute_not_exists(pk)` on the write or on a `ConditionCheck`, so two blocks that
 both see a document absent and both `set` it end with one commit and one conflict.
 
