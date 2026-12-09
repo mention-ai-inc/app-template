@@ -7,6 +7,24 @@ from typing import Any
 
 from mention_template.setup import configuration, services
 
+BACKEND_APP_MANIFEST = "pyproject.toml"
+
+
+def backend_apps(root: Path) -> list[str]:
+    directory = root / "apps"
+    if not directory.is_dir():
+        return []
+    return sorted(manifest.parent.name for manifest in directory.glob(f"*/{BACKEND_APP_MANIFEST}"))
+
+
+def deployables(root: Path) -> list[str]:
+    service_names = services(root)
+    app_names = backend_apps(root)
+    both = sorted(set(service_names) & set(app_names))
+    if both:
+        raise ValueError(f"Both a service and an app: {', '.join(both)}")
+    return sorted(service_names + app_names)
+
 
 def plan(config: dict[str, Any], event_name: str, event: dict[str, Any], available: list[str]) -> dict[str, str]:
     merged = event_name == "pull_request" and event.get("pull_request", {}).get("merged") is True
@@ -35,7 +53,7 @@ def plan(config: dict[str, Any], event_name: str, event: dict[str, Any], availab
     names = requested.replace(",", " ").split()
     unknown = sorted(set(names) - set(available))
     if unknown:
-        raise ValueError(f"Unknown services: {', '.join(unknown)}")
+        raise ValueError(f"Unknown services or apps: {', '.join(unknown)}")
     deployed = [service for service in available if enabled and (merged or service in names)]
     operations = enabled and manual and selected("terraform_operations")
     full_demo = (
@@ -65,5 +83,5 @@ def main(root: Path) -> None:
         else {"surfaces": dict.fromkeys(("web", "mcp", "admin"), True), "deployment": {"auto_demo": True}}
     )
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    for key, value in plan(config, os.environ["GITHUB_EVENT_NAME"], event, services(root)).items():
+    for key, value in plan(config, os.environ["GITHUB_EVENT_NAME"], event, deployables(root)).items():
         print(f"{key}={value}")

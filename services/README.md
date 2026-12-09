@@ -11,7 +11,6 @@ manifest and lockfile, and the components the cloud branches deploy without read
 | REST server | `run-server-rest` | `m deploy-<service>-server-rest` |
 | Pool | `run-pool-<name>` | `m deploy-<service>-pool-<name>` |
 | Job | `run-job-<name>` | `m deploy-<service>-job-<name>` |
-| Worker | `run-worker-<name>` | `m deploy-<service>-worker-<name>` |
 
 `infrastructure/docker/services/Dockerfile` (also from the language branch) builds that image from
 build-arg `SERVICE`, and `infrastructure/cli/language/service-components` lists the components each
