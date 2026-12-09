@@ -56,9 +56,6 @@ jobs:
       - name: Initialize environment
         run: make -f infrastructure/cli/Makefile init
 
-      - name: Install library
-        run: make -f infrastructure/cli/Makefile create-venv-library
-
       - name: Destroy feature environment
         run: make -f infrastructure/cli/Makefile destroy-feature-environment
         env:
