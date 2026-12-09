@@ -159,12 +159,13 @@ async def __parse_error(*, store: AggregateStore, document_id: DocumentID) -> st
         await store.get(document_id=document_id)
     except PydanticValidationError as error:
         return "; ".join(
-            f"{detail['msg']} (field: {'.'.join(str(part) for part in detail['loc'])})" for detail in error.errors()
+            f"{'.'.join(str(part) for part in detail['loc'])}: {detail['type']}"
+            for detail in error.errors(include_input=False, include_url=False, include_context=False)
         )
     except ApplicationError as error:
         if error.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND:
             return None
-        return str(error)
+        return error.error_type.value
     return None
 
 

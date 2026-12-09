@@ -30,11 +30,11 @@ async def get_user(
     is_impersonation = ("api." in referer or "localhost" in referer) and referer.endswith("/docs")
 
     if is_impersonation:
-        user = await get_impersonated_user(token=token)
+        user = await get_impersonated_user(request=request, token=token)
     else:
         user = await get_direct_user(token=token, users_client=users_client, cache=cache)
+        remember_caller(request, user_id=user.uid, organization_id=user.organization_id)
 
-    remember_caller(request, user_id=user.uid, organization_id=user.organization_id)
     set_actor(_to_audit_actor(user))
     return user
 

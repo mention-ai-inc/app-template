@@ -26,12 +26,14 @@ from tests._testutils.sample_service.domain.aggregates import Crate, Parcel
 from tests._testutils.shelves_service.stock.domain.shelf import Shelf, ShelfID
 
 SERVICE = "shelves"
+SECRET = "stored-value-that-must-not-leak"
 FIXTURES = Path(__file__).parent.parent / "_testutils"
 
 
 class _StoredShelf(Entity[ShelfID]):
     organization_id: OrganizationID
     label: str | None
+    neighbour_id: str | None
 
 
 @pytest.fixture(autouse=True)
@@ -118,6 +120,26 @@ def test_main_prints_one_json_line_and_exits_invalid_when_a_document_no_longer_p
     assert set(report["errors"][0]) == {"service", "table_name", "organization_id", "document_id", "error"}
 
 
+async def test_validate_service_names_the_field_and_kind_of_failure_without_the_stored_value() -> None:
+    await __store(label=None, organization_id=__org(), neighbour_id=SECRET)
+
+    report = await __validate(organization_ids=[__org()])
+
+    assert [error.error for error in report.errors] == ["label: string_type; neighbour_id: value_error"]
+
+
+def test_main_never_prints_a_stored_value(capsys: pytest.CaptureFixture[str]) -> None:
+    __store_now(label=SECRET, organization_id=__org(), neighbour_id=SECRET)
+
+    exit_code = main(["--service", SERVICE, "--organization-id", __org()])
+
+    captured = capsys.readouterr()
+    assert exit_code == EXIT_INVALID
+    assert len(captured.out.splitlines()) == 1
+    assert SECRET not in captured.out
+    assert SECRET not in captured.err
+
+
 def test_main_exits_valid_when_every_document_parses(capsys: pytest.CaptureFixture[str]) -> None:
     __store_now(label="kitchen", organization_id=__org())
 
@@ -152,19 +174,19 @@ async def __validate(
     )
 
 
-async def __store(*, label: str | None, organization_id: OrganizationID) -> str:
+async def __store(*, label: str | None, organization_id: OrganizationID, neighbour_id: str | None = None) -> str:
     store = LOCAL_PROVIDER.document_store(
         collection=Shelf.get_table_name(), model=_StoredShelf, partition_key_type=OrganizationID, service=SERVICE
     )
-    shelf = _StoredShelf(id=ShelfID(), organization_id=organization_id, label=label)
+    shelf = _StoredShelf(id=ShelfID(), organization_id=organization_id, label=label, neighbour_id=neighbour_id)
     with store.connect_to_partition(organization_id) as organization_store:
         document_id = organization_store.to_document_id(shelf.id)
         await organization_store.set(document_id=document_id, document_data=shelf)
     return document_id
 
 
-def __store_now(*, label: str | None, organization_id: OrganizationID) -> None:
-    asyncio.run(__store(label=label, organization_id=organization_id))
+def __store_now(*, label: str | None, organization_id: OrganizationID, neighbour_id: str | None = None) -> None:
+    asyncio.run(__store(label=label, organization_id=organization_id, neighbour_id=neighbour_id))
 
 
 def __org() -> OrganizationID:

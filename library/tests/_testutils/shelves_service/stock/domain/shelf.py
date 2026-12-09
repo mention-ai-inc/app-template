@@ -10,3 +10,4 @@ class ShelfID(IDValueObject):
 
 class Shelf(Aggregate[ShelfID, EventPayload, CommandPayload]):
     label: str
+    neighbour_id: ShelfID | None
