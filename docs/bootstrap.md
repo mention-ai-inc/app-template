@@ -143,7 +143,10 @@ beside `services`, before its first `m deploy-<app>`.
 Set repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` from the
 operations Terraform identity. Federation subjects must match your exact repository and main branch.
 No Azure client secret is needed. The same identity reads production Cosmos DB, through a Data Reader
-role operations Terraform grants, for the pull-request `validate-schemas` check. Install the containerapp CLI extension manually before deployment;
+role operations Terraform grants, for the pull-request `validate-schemas` check. That check runs the
+pull request's own code with that identity, for branches of this repository only: anyone who can
+push a branch can read production data through it. `PROVIDER.md` describes moving it behind a
+protected GitHub environment with an identity of its own. Install the containerapp CLI extension manually before deployment;
 shell activation no longer installs it implicitly.
 
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled

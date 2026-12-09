@@ -39,6 +39,21 @@ never edit the shared file here.
   `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
   `azure/login@v2` against the federated credentials in `modules/github-federation`.
+- **`validate-schemas` runs pull-request code against production data.** The job authenticates as
+  the GitHub Actions CI identity through its `pull_request` federated subject, and that identity holds
+  Cosmos DB Data Reader on the production account (and its other production roles, Contributor
+  among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
+  with that reach, so the job runs only for branches of this repository, never forks, and anyone who
+  can push a branch can read production data through it. It warns and passes only when production is
+  not created yet; a credentials or read failure on an existing production fails it, and its comment
+  carries counts and document ids, never field values. To put it behind a reviewer: create a GitHub
+  environment (for example `production-data`) with required reviewers and `main`-only deployment
+  branches off, give the job `environment: production-data`, add a `github-federation` module in
+  operations Terraform with the single subject `repo:<owner>/<repo>:environment:production-data`
+  holding Reader on the production resource group and Cosmos DB Data Reader on its account, set that
+  environment's `AZURE_CLIENT_ID` to its client id, and then remove
+  `github-actions-production-data-reader` and the `pull_request` subject's production reach from the
+  CI identity.
 - **Names are short.** Container Apps caps a name at 32 characters, so `modules/container-app-name`
   truncates and appends a digest. `infrastructure/cli/provider/helpers/container-app-name` mirrors
   that function for the scripts that have to name an app the `deployable_components` output does not

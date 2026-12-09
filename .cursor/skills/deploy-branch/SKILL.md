@@ -129,10 +129,14 @@ after merge; that is the demo deploy from section 6, not something to wait on he
 
 **`validate-schemas` validates *production* data against this branch's schemas** with `m validate-data`,
 reading Cosmos DB through the GitHub Actions identity's Data Reader role; it passes without doing
-anything when no language slot installs a validator. A branch that adds
+anything when no language slot installs a validator, and warns and passes when production is not
+created yet. It runs only for branches of this repository, since it runs the branch's code with read
+access to production data. A branch that adds
 a required field will fail it until the production backfill has run — that is the check working, not
-a flake. Read the PR comment it posts: it names each offending document and field, which is how you
-tell this from an ordinary failure.
+a flake. Read the PR comment it posts: it counts the errors per service and lists the offending
+document ids, which is how you tell this from an ordinary failure; each field error is in the job
+log. A failure with no comment means production exists but could not be read: credentials or
+settings, not data.
 
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
 migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
