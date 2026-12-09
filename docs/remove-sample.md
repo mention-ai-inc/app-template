@@ -29,7 +29,7 @@ git grep -n -i -E "notes?_service|services/notes|\bnotes?\b|NoteID|NoteCreated|N
 | --- | --- |
 | `apps/mobile/app/(member)/notes.tsx` | Delete. Remove the tab from `(member)/_layout.tsx` and change the redirect in `app/index.tsx`. |
 | `apps/web/src/routes/notes.tsx`, `apps/web/src/pages/notes/` | Delete. Change the redirect in `routes/index.tsx`. `routeTree.gen.ts` regenerates on the next build. |
-| `apps/mcp/src/tools/notes.ts`, `notes.test.ts` | Delete. Remove the registration from `tools/index.ts` and rewrite `instructions.ts` and its test for the real product. |
+| `apps/mcp/` | Nothing. It offers the tools in `packages/acme-tools/manifest.json`, which loses any notes tool when it is regenerated (section 5). The notes in its test fixtures read no route. |
 | `packages/acme-api-client/src/queries/notes.ts`, `hooks/use-notes.ts` | Delete. Remove the exports from `index.ts` and the `notes` entry from `queries/keys.ts`. |
 
 ## 2. Admin

@@ -12,7 +12,7 @@ exclude = [
 ]
 force-exclude = true
 line-length = 120
-src = [".", "internal/admin", "control-plane", "control-plane/providers/*", "library", "services/*", "backfills"]
+src = [".", "internal/*", "apps/*", "control-plane", "control-plane/providers/*", "library", "services/*", "backfills"]
 
 [tool.ruff.lint]
 select = [ "E", "F", "I", "UP", "ANN", "FAST", "ARG" ]
