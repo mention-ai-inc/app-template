@@ -47,6 +47,11 @@ def test_verify_client_state_rejects_a_value_that_carries_no_signature() -> None
         verify_client_state(secret=SECRET, client_state=f"{__org()}:{__user()}")
 
 
+def test_verify_client_state_refuses_a_non_ascii_signature_as_invalid() -> None:
+    with pytest.raises(ApplicationError):
+        verify_client_state(secret=SECRET, client_state=f"{__org()}:{__user()}:é")
+
+
 @pytest.mark.parametrize("encoding", ["hex", "base64"])
 def test_a_payload_verifies_against_the_signature_computed_for_it(encoding: Literal["hex", "base64"]) -> None:
     signature = compute_hmac_signature(secret=SECRET, payload=b"delivery", encoding=encoding)
@@ -59,6 +64,11 @@ def test_a_payload_changed_after_signing_is_refused() -> None:
 
     with pytest.raises(ApplicationError):
         verify_hmac_signature(secret=SECRET, payload=b"tampered", signature=signature)
+
+
+def test_a_non_ascii_signature_is_refused_as_invalid() -> None:
+    with pytest.raises(ApplicationError):
+        verify_hmac_signature(secret=SECRET, payload=b"delivery", signature="é")
 
 
 def __org() -> OrganizationID:

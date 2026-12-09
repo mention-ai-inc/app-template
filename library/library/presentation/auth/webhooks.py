@@ -48,7 +48,7 @@ def verify_hmac_signature(
     encoding: Literal["hex", "base64"] = "hex",
 ) -> None:
     expected = compute_hmac_signature(secret=secret, payload=payload, algorithm=algorithm, encoding=encoding)
-    if not hmac.compare_digest(expected, signature):
+    if not hmac.compare_digest(expected.encode(), signature.encode()):
         raise ApplicationError(error_type=ApplicationErrorType.VALIDATION_ERROR, message="Invalid webhook signature")
 
 
@@ -78,7 +78,8 @@ def verify_client_state(*, secret: str, client_state: str) -> ClientStateIdentit
     user_id, _, signature = remainder.partition(CLIENT_STATE_SEPARATOR)
     payload = f"{organization_id}{CLIENT_STATE_SEPARATOR}{user_id}"
 
-    if not hmac.compare_digest(__client_state_signature(secret=secret, payload=payload), signature):
+    expected = __client_state_signature(secret=secret, payload=payload)
+    if not hmac.compare_digest(expected.encode(), signature.encode()):
         raise ApplicationError(error_type=ApplicationErrorType.VALIDATION_ERROR, message="Invalid webhook signature")
 
     return ClientStateIdentity(organization_id=OrganizationID(organization_id), user_id=UserID(user_id))
