@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildRequest,
   ManifestError,
+  isPreview,
   parseManifest,
+  refusal,
   tools,
   type ManifestTool,
 } from "./index";
@@ -121,5 +123,35 @@ describe("buildRequest", () => {
       method: "GET",
       path: "/rest/notes/notes/n/archive",
     });
+  });
+});
+
+describe("refusal", () => {
+  it("reads the detail a route refused with", () => {
+    expect(refusal(JSON.stringify({ detail: "Only an admin may." }))).toBe(
+      "Only an admin may.",
+    );
+  });
+
+  it("keeps a structured detail as JSON", () => {
+    expect(refusal(JSON.stringify({ detail: [{ loc: ["body"] }] }))).toBe(
+      '[{"loc":["body"]}]',
+    );
+  });
+
+  it("returns a body that is not JSON as it came", () => {
+    expect(refusal("Bad gateway")).toBe("Bad gateway");
+    expect(refusal("")).toBe("The tool failed.");
+  });
+});
+
+describe("isPreview", () => {
+  it("recognises the preview an asks-first route answers with", () => {
+    expect(isPreview({ preview: { title: "x" }, confirmation: "t" })).toBe(
+      true,
+    );
+    expect(isPreview({ preview: { title: "x" } })).toBe(false);
+    expect(isPreview({ id: "note-1" })).toBe(false);
+    expect(isPreview(null)).toBe(false);
   });
 });

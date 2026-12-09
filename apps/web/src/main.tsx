@@ -4,6 +4,7 @@ import {
   ApiProvider,
   getApiClient,
   getApiQueryOptions,
+  QUERY_DEFAULTS,
   type ApiContextValue,
 } from "@packages/acme-api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -26,16 +27,7 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 10000,
       refetchOnWindowFocus: false,
-      retry: (failureCount, error) => {
-        if (
-          (error as any)?.apiError?.status_code >= 400 &&
-          (error as any)?.apiError?.status_code < 500
-        ) {
-          return false;
-        }
-
-        return failureCount < 3;
-      },
+      ...QUERY_DEFAULTS,
     },
     mutations: {
       onError: (error) => {
