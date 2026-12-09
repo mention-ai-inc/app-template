@@ -35,7 +35,9 @@ def base64url(number: int, /) -> str:
     return base64.urlsafe_b64encode(number.to_bytes((number.bit_length() + 7) // 8, "big")).decode().rstrip("=")
 
 
-def signed(claims: dict[str, Any], /, *, expires_in: timedelta = timedelta(minutes=5), key: rsa.RSAPrivateKey = KEY) -> str:
+def signed(
+    claims: dict[str, Any], /, *, expires_in: timedelta = timedelta(minutes=5), key: rsa.RSAPrivateKey = KEY
+) -> str:
     now = datetime.now(UTC)
     return jwt.encode({**claims, "iat": now, "exp": now + expires_in}, key, algorithm="RS256")
 
