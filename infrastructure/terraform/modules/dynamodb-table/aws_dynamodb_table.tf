@@ -29,9 +29,17 @@ resource "aws_dynamodb_table" "table" {
 
   global_secondary_index {
     name            = "gsi1"
-    hash_key        = "_collection"
-    range_key       = "_document_id"
     projection_type = "ALL"
+
+    key_schema {
+      attribute_name = "_collection"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "_document_id"
+      key_type       = "RANGE"
+    }
   }
 
   ttl {
