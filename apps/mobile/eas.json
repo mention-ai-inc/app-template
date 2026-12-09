@@ -13,6 +13,9 @@
       },
       "android": {
         "buildType": "apk"
+      },
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2"
       }
     },
     "development-sim": {
@@ -33,7 +36,8 @@
         "buildType": "app-bundle"
       },
       "ios": {
-        "simulator": false
+        "simulator": false,
+        "image": "macos-tahoe-26.6-xcode-27.2"
       }
     },
     "production": {
@@ -46,6 +50,17 @@
       },
       "android": {
         "buildType": "app-bundle"
+      },
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2"
+      }
+    },
+    "production-sim": {
+      "extends": "production",
+      "autoIncrement": false,
+      "distribution": "internal",
+      "ios": {
+        "simulator": true
       }
     }
   }

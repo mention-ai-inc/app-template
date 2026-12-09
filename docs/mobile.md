@@ -11,7 +11,11 @@ Label a pull request into `main` with `mobile` when it changes what the app ship
 - The label acts only on merge. Added after the merge, it does nothing: dispatch Mobile Deployment by hand, choosing the profile, platform, and whether to submit.
 - A `mobile` merge builds against production. When the same pull request changes a service, the production deploy and the mobile build start together; say in the pull request whether the app needs the new API first.
 
-The workflows need the GitHub secret `EXPO_TOKEN`. The EAS project (`expo.extra.eas.projectId` and `expo.owner` in app.json, written by `eas init`), the App Store Connect app, and `eas submit` credentials are set up once with `eas init` and `eas credentials`; bundle identifiers come from the domain in project.json. Public build-time values such as `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` are EAS environment variables of the `production` and `preview` environments.
+The workflows need the GitHub secret `EXPO_TOKEN`. The EAS project (`expo.extra.eas.projectId` and `expo.owner` in app.json, written by `eas init`), the App Store Connect app, and `eas submit` credentials are set up once with `eas init` and `eas credentials`; bundle identifiers come from the domain in project.json. Non-interactive TestFlight upload also needs either `ascAppId` in `submit.production.ios` in `eas.json` or an App Store Connect API key configured in EAS. Public build-time values such as `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` are EAS environment variables of the `production` and `preview` environments.
+
+## Builds
+
+EAS builds iOS on the `macos-tahoe-26.6-xcode-27.2` image. Apps built with the iOS 27 SDK must adopt the UIKit scene life cycle, which `plugins/with-ios-scene-lifecycle` adds, and Xcode 27 rejects pod targets below iOS 15, which `plugins/with-ios-pod-deployment-target-floor` raises to the app's deployment target. The `production-sim` profile builds the production configuration for the iOS simulator.
 
 ## Sentry
 
