@@ -14,7 +14,7 @@ dependencies = [
 aws = "control_plane_provider_aws.provider:PROVIDER"
 
 [tool.uv.sources]
-control-plane = { path = "../.." }
+control-plane = { path = "../..", editable = true }
 
 [dependency-groups]
 dev = [

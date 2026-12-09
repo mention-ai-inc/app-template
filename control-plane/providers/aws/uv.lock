@@ -335,7 +335,7 @@ wheels = [
 [[package]]
 name = "control-plane"
 version = "0.0.0"
-source = { directory = "../../" }
+source = { editable = "../../" }
 dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
@@ -394,7 +394,7 @@ dev = [
 requires-dist = [
     { name = "aioboto3", specifier = ">=15.5.0" },
     { name = "boto3", specifier = ">=1.40.46" },
-    { name = "control-plane", directory = "../../" },
+    { name = "control-plane", editable = "../../" },
 ]
 
 [package.metadata.requires-dev]
