@@ -6,7 +6,7 @@ import pytest
 from mocks import FakeSender, FakeSendingClient
 from pytest_mock import MockerFixture
 
-from control_plane.infrastructure.errors import InfrastructureError
+from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_azure.messaging import ServiceBusEventBus, ServiceBusTaskQueue, queue_name_for
 from control_plane_provider_azure.settings import SERVICE_BUS_NAMESPACE, SERVICE_BUS_QUEUES_JSON
 
@@ -107,3 +107,40 @@ class TestTheTaskQueue:
         await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={})
 
         assert service_bus.sender.sent[0].scheduled_enqueue_time_utc is None
+
+
+class TestNamedTasks:
+    async def test_the_name_is_the_message_id_service_bus_detects_duplicates_by(
+        self, service_bus: FakeSendingClient
+    ) -> None:
+        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={}, name="cmd_1")
+
+        assert service_bus.sender.sent[0].message_id == "cmd_1"
+
+    async def test_a_named_scheduled_task_keeps_both_its_name_and_its_delay(
+        self, service_bus: FakeSendingClient
+    ) -> None:
+        scheduled_time = datetime(2026, 1, 1, tzinfo=UTC)
+
+        await ServiceBusTaskQueue().add_task(
+            service="notes", task="reindex", body={}, scheduled_time=scheduled_time, name="cmd_1"
+        )
+
+        sent = service_bus.sender.sent[0]
+        assert (sent.message_id, sent.scheduled_enqueue_time_utc) == ("cmd_1", scheduled_time)
+
+    async def test_unnamed_tasks_get_message_ids_of_their_own(self, service_bus: FakeSendingClient) -> None:
+        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={})
+        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={})
+
+        assert len({message.message_id for message in service_bus.sender.sent}) == 2
+
+    @pytest.mark.parametrize("name", ["", "cmd.1", "cmd/1", "x" * 129])
+    async def test_a_name_outside_the_portable_pattern_is_refused_before_anything_is_sent(
+        self, service_bus: FakeSendingClient, name: str
+    ) -> None:
+        with pytest.raises(InfrastructureError) as exc_info:
+            await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={}, name=name)
+
+        assert exc_info.value.error_type == InfrastructureErrorType.VALIDATION_ERROR
+        assert service_bus.sender.sent == []

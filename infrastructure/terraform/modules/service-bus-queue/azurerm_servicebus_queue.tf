@@ -13,4 +13,7 @@ resource "azurerm_servicebus_queue" "queue" {
   max_size_in_megabytes                = var.max_size_in_megabytes
   dead_lettering_on_message_expiration = true
   batched_operations_enabled           = true
+
+  requires_duplicate_detection            = true
+  duplicate_detection_history_time_window = var.duplicate_detection_window
 }
