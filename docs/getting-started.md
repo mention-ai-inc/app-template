@@ -28,7 +28,7 @@ uvx --from mention-template==0.1.0b2 mention-template resume ./my-product --agen
 The language decides what the product backend is written in: `library/`, `services/*` and
 `backfills/` come in that language, with its own test runner, image recipes and OpenAPI generator.
 Python is the only backend language today; a TypeScript backend is planned. The `m` CLI and the
-`admin` control plane are Python on every leaf, because they are tooling rather than product, and
+`internal/admin` control plane are Python on every leaf, because they are tooling rather than product, and
 the web, mobile and MCP apps are TypeScript on every leaf. The cloud decides the Terraform estate,
 the deployment targets and the provider package behind the control plane's ports; the application
 code is the same on every cloud.
@@ -121,6 +121,6 @@ This deletes that environment's data. Shared operations resources and manually c
 
 ## 6. Continue building
 
-Fill in the product overview and requirements, use `define-design` for your brand and application design, and build the first real service before removing notes. Optional surfaces and monitoring are enabled in project.json, followed by configure-project and their documented account/secret setup. Disabling a previously deployed surface does not delete its resources; destroy that surface before disabling it.
+Fill in the product overview and requirements, use `define-design` for your brand and application design, and build the first real service (`docs/add-service.md`; a deployable that owns no aggregates is an app, `docs/add-app.md`) before removing notes (`docs/remove-sample.md`). Optional surfaces and monitoring are enabled in project.json, followed by configure-project and their documented account/secret setup. Disabling a previously deployed surface does not delete its resources; destroy that surface before disabling it.
 
 PR merges deploy configured surfaces to demo by default. Set `deployment.auto_demo` to `false` in project.json to pause automatic demo deployment; omitted settings preserve the default. The Deployment workflow also accepts an explicit `environment=demo` dispatch while paused. Manual dispatch defaults to production for compatibility. A partial manual demo deployment does not advance the full demo deployment baseline. Production is an explicit workflow dispatch: first configure `clerk.production`, the production secrets and DNS, and any enabled integrations. `EXPO_TOKEN` and store accounts are only needed when enabling mobile distribution. `docs/mobile.md` covers the `mobile` pull-request label, the app version rule, and mobile Sentry.

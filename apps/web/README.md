@@ -26,7 +26,7 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- notes -g W-001    # one file, some ids
 FEATURE_ENVIRONMENT=<env> m run-walk -- --list            # the inventory
 ```
 
-`m run-walk` refuses to run without a feature environment and runs `pnpm run walk` here. It starts or reuses `pnpm dev` on port 3000 unless `WALK_BASE_URL` points it at a deployed site. Run `pnpm exec playwright install chromium` once per machine.
+`m run-walk` refuses to run without a feature environment and runs `pnpm run walk` here. It starts `pnpm dev` on port 3000 unless `WALK_BASE_URL` points it at a deployed site. Whatever already answers on port 3000 is reused as it is, even another worktree's dev server or one pointed at another environment: stop it first, or set `WALK_BASE_URL`. Run `pnpm exec playwright install chromium` once per machine.
 
 It signs in through Clerk's testing helpers, so it needs the development Clerk instance's keys and users and an organization that already exist there:
 
@@ -38,4 +38,4 @@ It signs in through Clerk's testing helpers, so it needs the development Clerk i
 | `WALK_ORGANIZATION`                     | The name of the organization the walk users belong to.                                               |
 | `WALK_BASE_URL`                         | Optional: a deployed site to walk instead of the local dev server.                                   |
 
-Sign-in state is kept in `e2e/.auth`, results with screenshots and traces in `e2e/.results`, and the HTML report in `e2e/.report`. Shared steps live in `e2e/support/walk.ts`. `tsc` and ESLint cover `src/` only; `e2e/` and `playwright.config.ts` are excluded from both.
+Sign-in state is kept in `e2e/.auth`, results with screenshots and traces in `e2e/.results`, and the HTML report in `e2e/.report`. Shared steps live in `e2e/support/walk.ts`; teardown does too, one helper per kind of data a path makes, called from the spec's `test.afterEach`. `W-001` has none yet, so each run leaves its note behind until the notes sample's remove route is in `packages/acme-api/openapi.json`. `tsc` and ESLint cover `src/` only; `e2e/` and `playwright.config.ts` are excluded from both.
