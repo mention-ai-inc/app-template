@@ -13,7 +13,7 @@ build-service-%:
 build-app-%:
 	@infrastructure/cli/provider/deployment/build-app $*
 environment-settings:
-	@infrastructure/cli/provider/deployment/environment-settings
+	@infrastructure/cli/provider/deployment/environment-settings $(ARGS)
 build-admin:
 	@infrastructure/cli/provider/deployment/build-admin
 build-backfills:

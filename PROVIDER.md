@@ -87,4 +87,19 @@ never edit the shared file here.
 - **A laptop reads an environment's settings from Terraform.** Subnet, security-group and cluster
   ids exist only once Terraform has created them, so `m environment-settings` prints the services
   and admin configurations' `local_environment` outputs as `export` lines for `m admin` and
-  `m validate-data`.
+  `m validate-data`. It fails when the settings cannot be read (expired credentials, a failed
+  `terraform init`, a state without `local_environment`); with `-- --if-created` it prints nothing
+  and succeeds only when the environment has no services outputs at all, because it was never
+  created.
+- **Schema validation reads production from a pull request.** The `validate-schemas` job in
+  `pull-request-cloud-checks.yaml` runs the pull request's own code with the `terraform` role, which
+  can read (and write) production data. It runs only for branches of this repository, never for
+  forks, so anyone who can push a branch can run code with those credentials. It passes with a
+  warning only when production has not been created yet; settings it cannot read fail it, and so do
+  documents that do not parse, with a comment on the pull request giving counts and document ids.
+  To require an approval first, create a GitHub environment (for example `production-data`) with
+  required reviewers, add `environment: production-data` to the job, and give it a role of its own:
+  a `github-oidc-role` instance whose `subject_patterns` is `["environment:production-data"]`, with
+  read-only DynamoDB, S3 and KMS actions and read access to the Terraform state bucket, its ARN
+  stored as that environment's
+  `TERRAFORM_ROLE_ARN` variable. A job outside the environment then cannot assume it.

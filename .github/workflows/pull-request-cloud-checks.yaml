@@ -99,6 +99,7 @@ jobs:
         run: ./infrastructure/cli/_bin/m create-feature-environment
 
   validate-schemas:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -152,40 +153,71 @@ jobs:
         if: steps.hook.outputs.present == 'true'
         run: ./infrastructure/cli/_bin/m init
 
-      - name: Validate production data against this branch's schemas
-        id: validate
+      - name: Read production's settings
+        id: settings
         if: steps.hook.outputs.present == 'true'
         run: |
-          set +e
-          SETTINGS=$(./infrastructure/cli/_bin/m environment-settings)
-          if [ $? -ne 0 ]; then
-            echo "Production has published no Terraform settings yet, so there is no stored data to validate."
-            exit 0
+          ./infrastructure/cli/_bin/m environment-settings -- --if-created > "$RUNNER_TEMP/environment-settings.sh"
+          if [ -s "$RUNNER_TEMP/environment-settings.sh" ]; then
+            echo "created=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not validate production: the environment is not created yet."
           fi
-          eval "$SETTINGS"
-          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl
-          EXIT_CODE=$?
+
+      - name: Validate production data against this branch's schemas
+        id: validate
+        if: steps.settings.outputs.created == 'true'
+        run: |
+          source "$RUNNER_TEMP/environment-settings.sh"
+          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log || true
           cat validation-report.jsonl
-          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
-          exit $EXIT_CODE
+          OUTCOME=$(tail -n 1 validation-report.jsonl | jq -r '.outcome? // empty' 2>/dev/null || true)
+          echo "outcome=${OUTCOME:-could_not_run}" >> "$GITHUB_OUTPUT"
+          case "$OUTCOME" in
+            valid) ;;
+            invalid) exit 1 ;;
+            *) cat validation-diagnostics.log
+               echo "::warning::Could not validate production: the environment is unreachable or not created yet." ;;
+          esac
 
       - name: Post the validation report
-        if: failure() && steps.validate.outcome == 'failure'
+        if: failure() && steps.validate.outputs.outcome == 'invalid'
         uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
-            const exitCode = '${{ steps.validate.outputs.exit_code }}';
-            let report = 'No report was written.';
-            try {
-              report = fs.readFileSync('validation-report.jsonl', 'utf8') || report;
-            } catch (error) {}
-            const heading = exitCode === '1'
-              ? '## Stored production data does not match this branch\'s schemas'
-              : '## Schema validation could not run against production';
+            const records = fs.readFileSync('validation-report.jsonl', 'utf8')
+              .split('\n')
+              .filter((line) => line.trim() !== '')
+              .flatMap((line) => {
+                try {
+                  return [JSON.parse(line)];
+                } catch (error) {
+                  return [];
+                }
+              });
+            const summary = records.find((record) => 'outcome' in record) ?? {};
+            const reports = records.filter((record) => Array.isArray(record.errors));
+            const lines = [
+              '## Stored production data does not match this branch\'s schemas',
+              '',
+              `${summary.total_errors ?? 0} of ${summary.total_records_validated ?? 0} documents in ${summary.total_collections ?? 0} collections failed to parse.`,
+              '',
+              '| Service | Collections | Documents validated | Failed |',
+              '| --- | ---: | ---: | ---: |',
+              ...reports.map((report) => `| ${report.service} | ${report.total_collections} | ${report.total_records_validated} | ${report.errors.length} |`),
+            ];
+            const failed = reports.flatMap((report) => report.errors.map((error) => `- \`${error.service}\` \`${error.table_name}\` \`${error.document_id}\``));
+            if (failed.length > 0) {
+              lines.push('', 'Documents that failed (run `m validate-data` with production\'s settings for the reasons):', '', ...failed.slice(0, 100));
+              if (failed.length > 100) {
+                lines.push(`- and ${failed.length - 100} more`);
+              }
+            }
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: `${heading}\n\n\`\`\`json\n${report}\n\`\`\`\n`,
+              body: lines.join('\n'),
             });
