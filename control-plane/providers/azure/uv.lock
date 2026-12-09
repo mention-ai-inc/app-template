@@ -305,7 +305,7 @@ wheels = [
 [[package]]
 name = "control-plane"
 version = "0.0.0"
-source = { directory = "../../" }
+source = { editable = "../../" }
 dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
@@ -373,7 +373,7 @@ requires-dist = [
     { name = "azure-keyvault-secrets", specifier = ">=4.9.0" },
     { name = "azure-servicebus", specifier = ">=7.13.0" },
     { name = "azure-storage-blob", specifier = ">=12.24.0" },
-    { name = "control-plane", directory = "../../" },
+    { name = "control-plane", editable = "../../" },
 ]
 
 [package.metadata.requires-dev]
