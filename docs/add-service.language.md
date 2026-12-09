@@ -10,7 +10,7 @@ Create `services/<name>/` with `pyproject.toml`, `README.md`, `<name>_service/`,
 - `pyproject.toml`: project name `<name>-service`, dependencies on `control-plane` and `library`
   through the path sources, the dev group and pytest settings from `services/notes/pyproject.toml`,
   and a `[project.scripts]` entry for every server, pool, and job: `run-server-rest`,
-  `run-pool-<name>`, `run-job-<name>`. A service has exactly three pool
+  `run-pool-<type>s`, `run-job-<name>`. A service has exactly three pool
   scripts — `run-pool-executors`, `run-pool-listeners`, `run-pool-triggers` — and the trigger one
   points at `library.presentation.service.triggers.pool:main`, which every service runs unchanged.
 - `<name>_service/presentation/pools/` holds `executors.py` and `listeners.py`, each mapping the name
