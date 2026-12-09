@@ -82,6 +82,14 @@ Optimistic concurrency is the contract all four stores can honour:
 It also preserves the read-before-write discipline the codebase already enforces, so
 `read-after-write.md` stays true as written and `FakeTransactionState` keeps catching the same bug.
 
+A version token never repeats for a document id. A document read in a transaction, then deleted (or
+expired and purged) and created again by someone else before the commit, fails the commit with
+`TRANSACTION_CONFLICT` exactly as an overwrite would: a counter that restarts when the document is
+created again would let the stale commit through. Firestore's update time and Cosmos DB's ETag never
+repeat; the local provider keeps a version per collection and document id that survives removal and
+expiry; a DynamoDB adapter whose version attribute starts again at 1 on create must not.
+`TestOptimisticConcurrency` holds every provider to it.
+
 The cost is one schema change on GCP: repartition the `commands` collection by `OrganizationID` so a
 unit of work stays within one partition. That is free in a template and a data migration in a live
 system — anyone who has already deployed from `cloud/gcp` needs to know that before merging.
