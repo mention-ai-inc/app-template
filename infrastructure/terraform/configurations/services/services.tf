@@ -99,19 +99,6 @@ locals {
         maximum_doublings       = lookup(executor_config, "maximum_doublings", 16)
       }
   }]...)
-  workers = merge([
-    for service_name, components in var.services : {
-      for worker_name, worker_config in lookup(components, "workers", {}) : "${service_name}-${worker_name}" => {
-        service_name      = service_name
-        worker_name       = worker_name
-        command           = ["bash", "-c", "run-worker-${worker_name} || exit 0"]
-        machine_type      = lookup(worker_config, "machine_type", "e2-small")
-        minimum_instances = lookup(worker_config, "minimum_instances", 0)
-        maximum_instances = lookup(worker_config, "maximum_instances", 1)
-        spot_instance     = lookup(worker_config, "spot_instance", false)
-        needs_external_ip = lookup(worker_config, "needs_external_ip", false)
-      }
-  }]...)
   jobs = merge([
     for service_name, components in var.services : {
       for job_name, job_config in lookup(components, "jobs", {}) : "${service_name}-${job_name}" => {
@@ -240,31 +227,6 @@ module "pubsub-listener-subscription" {
   service_account_email = module.service-service-account[each.value.service_name].email
   timeout_seconds       = each.value.timeout_seconds
   max_delivery_attempts = each.value.max_delivery_attempts
-
-  depends_on = [module.pubsub-topics] # topic names are passed as strings, so no explicit dependency on the module
-}
-
-module "compute-engine-service-worker" {
-  source   = "../../modules/compute-engine-worker"
-  for_each = local.workers
-
-  project_id          = local.project
-  region              = var.preferred_region
-  zone                = local.instance_zone
-  feature_environment = local.feature_environment
-  service_name        = each.value.service_name
-  worker_name         = each.value.worker_name
-  command             = each.value.command
-  image_uri           = "us-central1-docker.pkg.dev/${local.project}/${local.feature_environment}services/${each.value.service_name}:main"
-
-  service_account_email = module.service-service-account[each.value.service_name].email
-  subnetwork            = data.terraform_remote_state.operations.outputs.instances-subnetwork-id
-  machine_type          = each.value.machine_type
-  minimum_instances     = each.value.minimum_instances
-  maximum_instances     = each.value.maximum_instances
-  spot_instance         = each.value.spot_instance
-  needs_external_ip     = each.value.needs_external_ip
-  env                   = merge(local.env_variables, local.routing_env)
 
   depends_on = [module.pubsub-topics] # topic names are passed as strings, so no explicit dependency on the module
 }

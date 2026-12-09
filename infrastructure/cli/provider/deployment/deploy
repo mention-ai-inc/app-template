@@ -3,7 +3,6 @@ set -e
 source infrastructure/cli/_helpers/load-project-settings
 
 source infrastructure/cli/_helpers/set-feature-environment
-source infrastructure/cli/provider/helpers/get-feature-instance-ip
 
 if [ -z "$CI" ]
 then
@@ -85,25 +84,6 @@ deploy_component() {
     fi
 }
 
-deploy_compute_engine() {
-    SERVICE_NAME=$1
-    COMPONENT_TYPE=$2
-    COMPONENT_NAME=$3
-
-    MIG_NAME="${FEATURE_ENVIRONMENT}${SERVICE_NAME}-${COMPONENT_TYPE}-${COMPONENT_NAME}"
-    ZONE=$(get_feature_mig_zone "${MIG_NAME}" "${GOOGLE_CLOUD_PROJECT}")
-    if [ -z "$ZONE" ]; then
-        echo "Could not resolve zone for managed instance group ${MIG_NAME}"
-        FAILED=1
-        return 1
-    fi
-
-    gcloud compute instance-groups managed rolling-action restart \
-        "${MIG_NAME}" \
-        --zone="${ZONE}" \
-        --project=$GOOGLE_CLOUD_PROJECT
-}
-
 deploy_service() {
     SERVICE_NAME=$1
 
@@ -111,8 +91,6 @@ deploy_service() {
 
     build_image "$SERVICE_NAME" || return 1
 
-    # workers are deliberately absent from deployable_components: each worker pool runs a single
-    # instance, so redeploying one causes downtime while it restarts. they are redeployed by hand.
     for COMPONENT_KEY in $(jq -r --arg prefix "${SERVICE_NAME}-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS"); do
         echo "Deploying $COMPONENT_KEY to $FEATURE_ENVIRONMENT environment..."
         deploy_component "$SERVICE_NAME" "$COMPONENT_KEY" || return 1
@@ -126,12 +104,6 @@ build_and_deploy_component() {
     COMPONENT_NAME=$3
 
     build_image "$SERVICE_NAME" || return 1
-
-    if [ $COMPONENT_TYPE == "worker" ]; then
-        deploy_compute_engine $SERVICE_NAME $COMPONENT_TYPE $COMPONENT_NAME
-        return
-    fi
-
     load_deployable_components || return 1
     deploy_component $SERVICE_NAME "${SERVICE_NAME}-${COMPONENT_TYPE}-${COMPONENT_NAME}"
 }
