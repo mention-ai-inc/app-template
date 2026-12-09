@@ -62,6 +62,6 @@ When asked to look for faults no path covers, drive the signed-in browser (the `
 
 - Put it in the spec file for its area, under the `describe` for its role.
 - Use the shared helpers in `apps/web/e2e/support/` for signing in, navigating and making unique names; add a helper there rather than repeating steps across specs.
-- Make the data the path needs and give it a unique name per run (`unique()`); assert only on that data. Remove what would pile up through the product's own remove route when the test ends, pass or fail: one helper per kind of data in `apps/web/e2e/support/walk.ts`, called from the spec's `test.afterEach`. W-001 has none yet: its note stays behind until the notes sample's remove route (`POST /rest/notes/notes/{note_id}/remove`, asks first) is in `packages/acme-api/openapi.json`.
+- Make the data the path needs and give it a unique name per run (`unique()`); assert only on that data. Remove what would pile up through the product's own remove route when the test ends, pass or fail: one helper per kind of data in `apps/web/e2e/support/walk.ts`, called from the spec's `test.afterEach`. Call the API as the signed-in page with `api()`, and an asks-first route with `confirmed()`, which previews and then confirms; `removeNotes()` is the example.
 - Never depend on a name a model chose.
 - Run the one path alone before running its file.

@@ -1,7 +1,14 @@
+import type { components } from "@packages/acme-api";
 import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
 import fs from "fs";
 import path from "path";
+
+const ENVIRONMENT = process.env.VITE_FEATURE_ENVIRONMENT ?? "";
+
+const API_BASE = `https://${ENVIRONMENT}api.acme.example.com`;
+
+const NOTES_ROUTE = "/rest/notes/notes";
 
 export const ORGANIZATION = process.env.WALK_ORGANIZATION ?? "";
 
@@ -76,6 +83,65 @@ export async function notes(page: Page) {
   await expect(
     page.getByRole("heading", { level: 1, name: "Notes" }),
   ).toBeVisible({ timeout: 30_000 });
+}
+
+export async function api<T = unknown>(
+  page: Page,
+  method: "GET" | "POST",
+  route: string,
+  body?: unknown,
+): Promise<T> {
+  await page.waitForFunction(() => window.Clerk?.session != null);
+  const { status, text } = await page.evaluate(
+    async ({ url, method, body }) => {
+      const token = await window.Clerk.session!.getToken({ template: "main" });
+      const response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    { url: `${API_BASE}${route}`, method, body },
+  );
+  if (status >= 400) {
+    throw new Error(`${method} ${route} answered ${status}: ${text}`);
+  }
+  return (text === "" ? null : JSON.parse(text)) as T;
+}
+
+export async function confirmed<T = unknown>(
+  page: Page,
+  route: string,
+  body: Record<string, unknown> = {},
+): Promise<T> {
+  const first = await api<{ confirmation?: string } | null>(
+    page,
+    "POST",
+    route,
+    { ...body, confirmation: null },
+  );
+  if (first === null || typeof first.confirmation !== "string") {
+    return first as T;
+  }
+  return api<T>(page, "POST", route, {
+    ...body,
+    confirmation: first.confirmation,
+  });
+}
+
+export async function removeNotes(page: Page, title: string) {
+  const listed = await api<components["schemas"]["ListNotesResponse"]>(
+    page,
+    "GET",
+    NOTES_ROUTE,
+  );
+  for (const note of listed.notes.filter((each) => each.title === title)) {
+    await confirmed(page, `${NOTES_ROUTE}/${note.id}/remove`);
+  }
 }
 
 export { expect };
