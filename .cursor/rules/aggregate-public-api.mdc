@@ -1,5 +1,5 @@
 ---
-globs: "services/*/*/domain/aggregates/**/aggregate.py"
+globs: "services/*/*/**/domain/aggregates/**/aggregate.py"
 alwaysApply: false
 ---
 

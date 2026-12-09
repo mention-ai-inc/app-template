@@ -1,5 +1,5 @@
 ---
-globs: "services/*/*/application/**/dtos.py","services/*/*/infrastructure/queries/**/*.py"
+globs: "services/*/*/**/application/**/dtos.py","services/*/*/**/infrastructure/queries/**/*.py"
 alwaysApply: false
 ---
 

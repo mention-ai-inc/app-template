@@ -10,6 +10,7 @@ Every service under `services/` has a test suite that follows these conventions.
 ### Layout
 
 - Test files mirror source paths. `<svc>/application/notes/use_cases/summarize.py` → `tests/application/notes/use_cases/test_summarize.py`. Same for `infrastructure/` and `domain/`.
+- In a module-first service the mirror keeps the module and group segments: `<svc>/billing/application/invoices/use_cases/issue.py` → `tests/billing/application/invoices/use_cases/test_issue.py` (`service-modules-python`). Every test directory has an `__init__.py`, so same-named test files in two modules do not collide.
 - Per-service stubs (anything implementing a service-defined Protocol) go in `tests/stubs/`.
 - Cross-service fakes (anything implementing a kernel-defined Protocol — `ICommandDispatcher`, `IEventPublisher`, `IRepository` and the `FakeUnitOfWork` for `IUnitOfWork`) live in `library/library/_testutils/`; `FakeUsersClient` for the control plane's `IUsersClient` lives in `control-plane/control_plane/_testutils/`. If you find yourself copying a per-service stub into a second service, lift it to `_testutils/` instead.
 - Out of scope by default: presentation layer (executors, listeners, dependency factories), LLM eval suites, cross-service integration, infrastructure CRUD wrappers with no logic.

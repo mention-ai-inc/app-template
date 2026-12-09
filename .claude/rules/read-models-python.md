@@ -1,7 +1,7 @@
 ---
 paths:
-  - "services/*/*/application/**/dtos.py"
-  - "services/*/*/infrastructure/queries/**/*.py"
+  - "services/*/*/**/application/**/dtos.py"
+  - "services/*/*/**/infrastructure/queries/**/*.py"
 ---
 
 ## Read models in Python services

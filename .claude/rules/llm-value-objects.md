@@ -1,8 +1,8 @@
 ---
 paths:
-  - "services/*/*/infrastructure/services/**/models.py"
-  - "services/*/*/infrastructure/services/**/service.py"
-  - "services/*/*/infrastructure/services/**/validators.py"
+  - "services/*/*/**/infrastructure/services/**/models.py"
+  - "services/*/*/**/infrastructure/services/**/service.py"
+  - "services/*/*/**/infrastructure/services/**/validators.py"
 ---
 
 ## LLM responses emit value objects, not primitives

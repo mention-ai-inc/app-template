@@ -1,8 +1,8 @@
 ---
 paths:
   - "control-plane/control_plane/providers/**/*.py"
-  - "services/*/*/application/**/*.py"
-  - "services/*/tests/application/**/*.py"
+  - "services/*/*/**/application/**/*.py"
+  - "services/*/tests/**/application/**/*.py"
 ---
 
 ## Read-after-write in Python unit-of-work blocks
