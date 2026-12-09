@@ -1,5 +1,6 @@
 import copy
 import os
+import secrets
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -92,11 +93,20 @@ class FireStorage[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringVa
         await self._collection.set(document_id=document_id, document_data=raw_entity, uow=uow)
 
     async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
-        raw_entity, extracted_blobs = self.__extract_blobs(raw_entity=document_data)
+        raw_entity, extracted_blobs = self.__extract_blobs(
+            raw_entity=document_data, field_suffix=f".{secrets.token_hex(8)}"
+        )
+        uploaded: list[str] = []
+        try:
+            for extracted_blob in extracted_blobs:
+                await self._storage.insert(filepath=extracted_blob.filepath, content=extracted_blob.data)
+                uploaded.append(extracted_blob.filepath)
+        except Exception:
+            await self.__delete_blobs(uploaded)
+            raise
         if not await self._collection.create(document_id=document_id, document_data=raw_entity):
+            await self.__delete_blobs(uploaded)
             return False
-        for extracted_blob in extracted_blobs:
-            await self._storage.insert(filepath=extracted_blob.filepath, content=extracted_blob.data)
         return True
 
     async def update_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: UOW) -> None:
@@ -204,7 +214,7 @@ class FireStorage[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringVa
         inserted_dump = await _recursive(raw_entity.model_dump())
         return self._model.model_validate(inserted_dump)
 
-    def __extract_blobs(self, *, raw_entity: EntityT) -> tuple[EntityT, list[ExtractedBlob]]:
+    def __extract_blobs(self, *, raw_entity: EntityT, field_suffix: str = "") -> tuple[EntityT, list[ExtractedBlob]]:
         organization_id = cast(OrganizationID, self._collection.active_partition_key)
         document_id = str(raw_entity.id)
         extracted_blobs: list[ExtractedBlob] = []
@@ -220,17 +230,25 @@ class FireStorage[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringVa
                     }
                 )
             elif isinstance(value, BlobValueObject):
+                field_id = f"{name}{field_suffix}"
                 filepath = self._storage.get_path_to_blob(
-                    organization_id=organization_id, document_id=document_id, field_id=name
+                    organization_id=organization_id, document_id=document_id, field_id=field_id
                 )
                 extracted_blob = ExtractedBlob(filepath=filepath, data=value)
                 extracted_blobs.append(extracted_blob)
-                return type(value)(BlobValueObject.PLACEHOLDER_PREFIX + name.encode())
+                return type(value)(BlobValueObject.PLACEHOLDER_PREFIX + field_id.encode())
             else:
                 return value
 
         raw_entity = _recursive(name="", value=raw_entity)
         return raw_entity, extracted_blobs
+
+    async def __delete_blobs(self, filepaths: list[str], /) -> None:
+        for filepath in filepaths:
+            try:
+                await self._storage.delete(filepath=filepath)
+            except InfrastructureError:
+                continue
 
     async def __list_entity_blobs(self, *, document_id: DocumentID) -> list[str]:
         organization_id = cast(OrganizationID, self._collection.active_partition_key)

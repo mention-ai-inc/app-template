@@ -67,9 +67,13 @@ How this provider meets `docs/ports-and-adapters.md` section 9:
 
 - **Create if absent** is Firestore's `create`, which fails with `ALREADY_EXISTS` when the document is
   there; that answers `False`. A create Firestore aborts under contention is retried a few times and
-  then raised as `TRANSACTION_CONFLICT`. On the blob-backed store (`FireStorage`) the blobs are
-  written only after the document create wins, so a losing creator never overwrites the winner's
-  blobs.
+  then raised as `TRANSACTION_CONFLICT`. On the blob-backed store (`FireStorage`) each create
+  attempt uploads its blobs first, under field ids carrying a random suffix no other attempt shares,
+  and only then creates the document that points at them. A reader never sees a created document
+  whose blobs are missing, and a losing creator never overwrites the winner's blobs; it deletes its
+  own and answers `False`. An upload that fails deletes what the attempt uploaded and raises, so no
+  document was created and a retry can still win. A later `set` writes the blobs under the plain
+  field ids; the create's suffixed blobs stay until the document is deleted.
 - **Transactions are optimistic**, as section 2 requires, although the database runs Firestore's
   pessimistic concurrency. A read inside a block (`get`, `get_many`, `query`, `query_ids`,
   `exists`) takes no lock: the `UOW` records each document's update time, or that it was absent.
