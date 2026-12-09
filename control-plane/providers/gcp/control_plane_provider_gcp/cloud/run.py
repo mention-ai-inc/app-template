@@ -71,10 +71,14 @@ class CloudRun:
     BASE_URL = "https://run.googleapis.com/v2"
 
     def __init__(self, *, project: str | None = None, region: str = REGION, token: str | None = None) -> None:
-        self.project = project or get_project_id()
+        self._project = project
         self.region = region
         self.token = token
         self._client: AuthenticatedClient | None = None
+
+    @property
+    def project(self) -> str:
+        return self._project or get_project_id()
 
     @property
     def client(self) -> AuthenticatedClient:
