@@ -1,0 +1,181 @@
+import importlib.util
+import json
+import os
+import subprocess
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+REPOSITORY = Path(__file__).resolve().parents[4]
+HELPERS = REPOSITORY / "infrastructure/cli/provider/helpers"
+CLEAR = REPOSITORY / "infrastructure/cli/provider/deployment/clear-feature-environment"
+PRODUCTION_RESOURCE_GROUP = "acme-production-0000"
+FEATURE_RESOURCE_GROUP = "acme-feature-0000"
+
+
+def bash(
+    script: str, /, *arguments: str, environment: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", script, "bash", *arguments],
+        cwd=REPOSITORY,
+        env={**os.environ, **(environment or {})},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def load_helper(name: str, /) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, HELPERS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestRestDeployables:
+    def test_only_deployables_with_a_server_are_waited_for(self) -> None:
+        components = {
+            "notes-server-rest": {"kind": "service"},
+            "notes-pool-executors": {"kind": "service"},
+            "notes-job-purge-notes": {"kind": "job"},
+            "billing-pool-listeners": {"kind": "service"},
+            "channels-server-rest": {"kind": "service"},
+            "channels-pool-executors": {"kind": "service"},
+        }
+
+        result = bash(
+            'source infrastructure/cli/provider/helpers/rest-deployables && rest_deployables "$1"',
+            json.dumps(components),
+        )
+
+        assert result.returncode == 0
+        assert result.stdout.split() == ["channels", "notes"]
+
+    def test_a_deployable_with_two_servers_is_waited_for_once(self) -> None:
+        components = {"notes-server-rest": {}, "notes-server-webhooks": {}}
+
+        result = bash(
+            'source infrastructure/cli/provider/helpers/rest-deployables && rest_deployables "$1"',
+            json.dumps(components),
+        )
+
+        assert result.stdout.split() == ["notes"]
+
+
+class TestRefuseProduction:
+    @pytest.mark.parametrize(
+        "environment",
+        [
+            {"FEATURE_ENVIRONMENT": "", "AZURE_RESOURCE_GROUP": FEATURE_RESOURCE_GROUP, "DEPLOY_ENVIRONMENT": "x"},
+            {
+                "FEATURE_ENVIRONMENT": "issue1",
+                "AZURE_RESOURCE_GROUP": FEATURE_RESOURCE_GROUP,
+                "DEPLOY_ENVIRONMENT": "production",
+            },
+            {
+                "FEATURE_ENVIRONMENT": "issue1",
+                "AZURE_RESOURCE_GROUP": PRODUCTION_RESOURCE_GROUP,
+                "DEPLOY_ENVIRONMENT": "issue1",
+            },
+        ],
+    )
+    def test_anything_that_points_at_production_is_refused(self, environment: dict[str, str]) -> None:
+        result = bash(
+            'source infrastructure/cli/provider/helpers/refuse-production && refuse_production "clear it"',
+            environment={**environment, "PRODUCTION_RESOURCE_GROUP": PRODUCTION_RESOURCE_GROUP},
+        )
+
+        assert result.returncode == 1
+        assert "Refusing to clear it" in result.stderr
+
+    def test_a_feature_environment_is_let_through(self) -> None:
+        result = bash(
+            'source infrastructure/cli/provider/helpers/refuse-production && refuse_production "clear it"',
+            environment={
+                "FEATURE_ENVIRONMENT": "issue1",
+                "AZURE_RESOURCE_GROUP": FEATURE_RESOURCE_GROUP,
+                "DEPLOY_ENVIRONMENT": "issue1",
+                "PRODUCTION_RESOURCE_GROUP": PRODUCTION_RESOURCE_GROUP,
+            },
+        )
+
+        assert result.returncode == 0
+
+
+class TestTaskPurge:
+    def test_the_purge_names_exactly_the_entities_terraform_recorded(self) -> None:
+        entities = {
+            "queues": ["issue1notes-reindex", "issue1channels-deliver-push"],
+            "subscriptions": [{"topic_name": "issue1events", "subscription_name": "issue1notes-on-note-0"}],
+        }
+
+        result = bash(
+            "source infrastructure/cli/provider/helpers/feature-task-entities"
+            ' && task_queue_names "$1" && task_subscription_pairs "$1"',
+            json.dumps(entities),
+        )
+
+        assert result.stdout.splitlines() == [
+            "issue1notes-reindex,issue1channels-deliver-push",
+            "issue1events:issue1notes-on-note-0",
+        ]
+
+    def test_production_is_refused_before_anything_is_listed(self, tmp_path: Path) -> None:
+        calls = tmp_path / "calls"
+        for tool in ("az", "terraform"):
+            stub = tmp_path / tool
+            stub.write_text(f'#!/bin/bash\necho "{tool} $*" >> "{calls}"\n')
+            stub.chmod(0o755)
+
+        result = bash(
+            str(CLEAR / "tasks"),
+            environment={"FEATURE_ENVIRONMENT": "", "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        )
+
+        assert result.returncode == 1
+        assert "Refusing to purge task queues" in result.stderr
+        assert not calls.exists()
+
+    def test_an_environment_terraform_has_no_record_of_is_refused_rather_than_matched_by_prefix(
+        self, tmp_path: Path
+    ) -> None:
+        calls = tmp_path / "calls"
+        terraform = tmp_path / "terraform"
+        terraform.write_text(f'#!/bin/bash\necho "terraform $*" >> "{calls}"\nexit 1\n')
+        terraform.chmod(0o755)
+        az = tmp_path / "az"
+        az.write_text(f'#!/bin/bash\necho "az $*" >> "{calls}"\n')
+        az.chmod(0o755)
+
+        result = bash(
+            str(CLEAR / "tasks"),
+            environment={
+                "FEATURE_ENVIRONMENT": "issue1",
+                "PRODUCTION_RESOURCE_GROUP": PRODUCTION_RESOURCE_GROUP,
+                "FEATURE_RESOURCE_GROUP": FEATURE_RESOURCE_GROUP,
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            },
+        )
+
+        assert result.returncode == 1
+        assert "Terraform holds no record" in result.stderr
+        assert "az " not in (calls.read_text() if calls.exists() else "")
+
+
+class TestDatabaseDeletion:
+    def test_the_environment_s_own_database_may_be_emptied(self) -> None:
+        helper = load_helper("delete_feature_database")
+
+        assert helper.refusal(feature_environment="issue1", database_name="issue1acme") is None
+
+    @pytest.mark.parametrize(
+        ("feature_environment", "database_name"),
+        [("issue1", "issue12acme"), ("issue1", "issue1acme2"), ("", "acme"), ("", "issue1acme")],
+    )
+    def test_any_other_database_is_refused(self, feature_environment: str, database_name: str) -> None:
+        helper = load_helper("delete_feature_database")
+
+        assert helper.refusal(feature_environment=feature_environment, database_name=database_name) is not None

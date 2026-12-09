@@ -2,6 +2,8 @@
 set -e
 source infrastructure/cli/_helpers/set-feature-environment
 source infrastructure/cli/_helpers/load-project-settings
+source infrastructure/cli/provider/helpers/terraform-output
+source infrastructure/cli/provider/helpers/rest-deployables
 if [ -z "$FEATURE_ENVIRONMENT" ]; then
     echo "Choose a feature environment, for example FEATURE_ENVIRONMENT=demo"
     exit 1
@@ -33,10 +35,19 @@ if [ "$PROJECT_ENABLE_WEB" = true ]; then
     OPTIND=1
     source infrastructure/cli/provider/deployment/run-terraform -f web -o apply
 fi
+DEPLOYABLE_COMPONENTS=$(terraform_output services deployable_components)
+if [ -z "$DEPLOYABLE_COMPONENTS" ]; then
+    echo "Terraform has published no components for $FEATURE_ENVIRONMENT, so there is no API to wait for."
+    exit 1
+fi
+REST_DEPLOYABLES=()
+while IFS= read -r deployable; do
+    [ -n "$deployable" ] && REST_DEPLOYABLES+=("$deployable")
+done < <(rest_deployables "$DEPLOYABLE_COMPONENTS")
 START_TIME=$SECONDS
 HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-600}
-for service in "${SERVICES[@]}"; do
-    URL="https://${FEATURE_ENVIRONMENT}api.acme.example.com/rest/${service}/health"
+for deployable in "${REST_DEPLOYABLES[@]}"; do
+    URL="https://${FEATURE_ENVIRONMENT}api.acme.example.com/rest/${deployable}/health"
     until [ "$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' "$URL" || true)" = 200 ]; do
         if [ $((SECONDS-START_TIME)) -ge "$HEALTH_TIMEOUT_SECONDS" ]; then
             echo "API did not become healthy within $HEALTH_TIMEOUT_SECONDS seconds: $URL. Inspect service logs and retry."

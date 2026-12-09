@@ -6,26 +6,37 @@ from azure.identity import DefaultAzureCredential
 
 from control_plane_provider_azure.documents import PARTITION_KEY_FIELD
 
-feature_environment = os.environ["FEATURE_ENVIRONMENT"]
-database_name = os.environ.get("COSMOS_DATABASE") or f"{feature_environment}acme"
-endpoint = os.environ["COSMOS_ENDPOINT"]
+DATABASE_NAME_SUFFIX = "acme"
 
 
-def database() -> DatabaseProxy:
+def feature_database_name(feature_environment: str, /) -> str:
+    return f"{feature_environment}{DATABASE_NAME_SUFFIX}"
+
+
+def refusal(*, feature_environment: str, database_name: str) -> str | None:
+    if not feature_environment:
+        return f"Refusing to empty '{database_name}': that is production, not a feature environment"
+    if database_name != feature_database_name(feature_environment):
+        return (
+            f"Refusing to empty '{database_name}': feature environment '{feature_environment}' owns exactly "
+            f"'{feature_database_name(feature_environment)}'"
+        )
+    return None
+
+
+def database(*, endpoint: str, database_name: str) -> DatabaseProxy:
     client = CosmosClient(url=endpoint, credential=DefaultAzureCredential())
     return client.get_database_client(database_name)
 
 
-def delete_feature_environment() -> None:
-    if not feature_environment or not database_name.startswith(feature_environment):
-        raise SystemExit(
-            f"Refusing to empty '{database_name}': it is not the database of feature environment "
-            f"'{feature_environment}'"
-        )
+def delete_feature_environment(*, feature_environment: str, database_name: str, endpoint: str) -> None:
+    refused = refusal(feature_environment=feature_environment, database_name=database_name)
+    if refused is not None:
+        raise SystemExit(refused)
 
     print(f"Deleting every document in '{database_name}' for feature environment '{feature_environment}'")
 
-    feature_database = database()
+    feature_database = database(endpoint=endpoint, database_name=database_name)
     deleted = 0
     for container_properties in feature_database.list_containers():
         container_name = cast(str, container_properties["id"])
@@ -41,4 +52,9 @@ def delete_feature_environment() -> None:
 
 
 if __name__ == "__main__":
-    delete_feature_environment()
+    environment = os.environ["FEATURE_ENVIRONMENT"]
+    delete_feature_environment(
+        feature_environment=environment,
+        database_name=os.environ.get("COSMOS_DATABASE") or feature_database_name(environment),
+        endpoint=os.environ["COSMOS_ENDPOINT"],
+    )

@@ -4,10 +4,8 @@ source infrastructure/cli/_helpers/load-project-settings
 
 source infrastructure/cli/_helpers/set-feature-environment
 
-if [ -z "$FEATURE_ENVIRONMENT" ]; then
-    echo "Cannot destroy production environment"
-    exit 1
-fi
+source infrastructure/cli/provider/helpers/refuse-production
+refuse_production "destroy an environment" || exit 1
 
 source infrastructure/cli/provider/deployment/clear-feature-environment/clerk
 source infrastructure/cli/provider/deployment/clear-feature-environment/database

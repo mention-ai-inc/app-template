@@ -179,3 +179,25 @@ run "feature_environment_keys" {
     error_message = "in a vault feature environments share, a deployable's key roles name its own environment's keys and no other's"
   }
 }
+
+run "task_entities_are_exact_names" {
+  command = plan
+  variables {
+    services = {
+      ledger = {
+        executor_pools = { standard = {} }
+        executors      = { post_entry = { pool = "standard" } }
+      }
+    }
+    apps = {
+      channels = {
+        executor_pools = { standard = {} }
+        executors      = { deliver_push = { pool = "standard" } }
+      }
+    }
+  }
+  assert {
+    condition     = jsonencode(output.task_entities.queues) == jsonencode(["channels-deliver-push", "ledger-post-entry"])
+    error_message = "the clear target purges exactly the queues this environment's Terraform created"
+  }
+}

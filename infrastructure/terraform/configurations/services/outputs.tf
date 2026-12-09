@@ -61,6 +61,20 @@ output "service_identity_principal_ids" {
   value       = { for service, identity in module.service-identity : service => identity.principal_id }
 }
 
+output "task_entities" {
+  description = "Exact names of this environment's Service Bus task queues and of the topic subscriptions its listeners and archives drain. `m clear-feature-environment` purges these and nothing else: feature environments share one namespace, and a name prefix such as issue1 also matches issue12's entities."
+  value = {
+    queues = sort(values(local.queue_names))
+    subscriptions = concat(
+      flatten([for key in sort(keys(module.service-bus-listener-subscription)) : module.service-bus-listener-subscription[key].subscriptions]),
+      [for key in sort(keys(module.service-bus-topics)) : {
+        topic_name        = module.service-bus-topics[key].topic_name
+        subscription_name = module.service-bus-topics[key].archive_subscription_name
+      } if module.service-bus-topics[key].archive_subscription_name != ""],
+    )
+  }
+}
+
 output "deployable_components" {
   description = "Everything `m deploy-<service>` and `m deploy-<app>` ship, keyed by \"<service or app>-<component type>-<component name>\" with hyphens throughout. Each entry names the Container Apps resource, whether it is a service or a job, and the console script that is its entrypoint. The field is called cloud_run_name because the CLI on main reads it by that name on every cloud."
   value = merge(
