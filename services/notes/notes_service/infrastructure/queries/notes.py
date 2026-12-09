@@ -18,13 +18,4 @@ class NoteQueryService(INoteQueryService, QueryService):
         with self._store.connect_to_partition(organization_id) as store:
             notes = await store.query(sort_by=SortBy(field="created_at", direction="DESCENDING"))
 
-        return [
-            NoteRead(
-                id=note.id,
-                title=note.title,
-                status=note.status,
-                summary=note.summary,
-                created_at=note.created_at,
-            )
-            for note in notes.entities
-        ]
+        return [NoteRead.of(note) for note in notes.entities]

@@ -22,9 +22,7 @@ class SummarizeNoteUseCase:
     async def execute(self, *, organization_id: OrganizationID, note_id: NoteID) -> None:
         add_log_context(note_id=note_id)
 
-        async with self._unit_of_work():
-            note = await self._note_repository.get(note_id, organization_id=organization_id)
-
+        note = await self._note_repository.quick_get(note_id, organization_id=organization_id)
         if note.status == NoteStatus.SUMMARIZED:
             add_log_context(early_return_reason="already_summarized")
             return

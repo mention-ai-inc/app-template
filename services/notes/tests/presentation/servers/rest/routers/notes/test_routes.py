@@ -14,7 +14,7 @@ from library.presentation.auth.user import get_user
 from notes_service.application.notes.dtos import NoteRead
 from notes_service.application.notes.use_cases.create import CreateNoteUseCase
 from notes_service.application.notes.use_cases.list import ListNotesUseCase
-from notes_service.domain.aggregates.note.value_objects import NoteStatus, NoteSummary, NoteTitle
+from notes_service.domain.aggregates.note.value_objects import NoteSummary, NoteTitle
 from notes_service.presentation.dependencies.use_cases.notes import get_create_note_use_case, get_list_notes_use_case
 from notes_service.presentation.servers.rest.routers.notes.routes import notes_router
 from tests.stubs.queries import InMemoryNoteQueryService
@@ -31,7 +31,7 @@ async def test_list_notes_returns_the_organizations_notes() -> None:
     note = NoteRead(
         id=NoteID(),
         title=NoteTitle("Release plan"),
-        status=NoteStatus.SUMMARIZED,
+        is_summarizing=False,
         summary=NoteSummary("Ship on Tuesday."),
         created_at=datetime(2026, 9, 11, tzinfo=UTC),
     )
@@ -46,7 +46,7 @@ async def test_list_notes_returns_the_organizations_notes() -> None:
             {
                 "id": note.id,
                 "title": "Release plan",
-                "status": "summarized",
+                "is_summarizing": False,
                 "summary": "Ship on Tuesday.",
                 "created_at": "2026-09-11T00:00:00Z",
             }
@@ -63,7 +63,7 @@ async def test_create_note_saves_it_for_the_authenticated_user() -> None:
 
     assert response.status_code == 200
     created = response.json()
-    assert (created["title"], created["status"], created["summary"]) == ("Release plan", "pending", None)
+    assert (created["title"], created["is_summarizing"], created["summary"]) == ("Release plan", True, None)
     saved = await note_repository.quick_get(NoteID(created["id"]), organization_id=__org())
     assert (saved.author_id, saved.body) == ("user_1", "Ship on Tuesday.")
 
