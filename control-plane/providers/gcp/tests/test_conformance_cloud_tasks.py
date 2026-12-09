@@ -58,16 +58,16 @@ class FakeCloudTasks:
         return Response(200, json=task, request=request)
 
     def recorded(self) -> list[RecordedTask]:
-        services_and_tasks = {queue: key.split(":", 1) for key, queue in QUEUES.items()}
+        handlers_and_tasks = {queue: key.split(":", 1) for key, queue in QUEUES.items()}
         recorded: list[RecordedTask] = []
         for queue, task in self.accepted:
-            service, command = services_and_tasks[queue]
+            handled_by, command = handlers_and_tasks[queue]
             http_request = task["httpRequest"]
             query = urlsplit(str(http_request["url"])).query
             headers = {key: value for key, value in http_request["headers"].items() if key != "Content-Type"}
             recorded.append(
                 RecordedTask(
-                    service=service,
+                    handled_by=handled_by,
                     task=command,
                     body=json.loads(base64.b64decode(http_request["body"])),
                     params=dict(parse_qsl(query)) if query else None,

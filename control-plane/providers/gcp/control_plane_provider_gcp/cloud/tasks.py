@@ -18,7 +18,7 @@ from control_plane_provider_gcp.cloud.constants import (
     PRODUCTION_PROJECT_NUMBER,
     REGION,
 )
-from control_plane_provider_gcp.cloud.project import get_project_id
+from control_plane_provider_gcp.cloud.project import deployable_service_account, get_project_id
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -53,7 +53,7 @@ class Tasks:
 
         return project_number
 
-    def get_pool_name(self, *, service: str, task: str) -> str:
+    def get_pool_name(self, *, handled_by: str, task: str) -> str:
         pools_json = os.getenv("EXECUTOR_POOLS_JSON")
         if not pools_json:
             raise InfrastructureError(
@@ -61,27 +61,27 @@ class Tasks:
                 message="Cloud Tasks cannot route a command without EXECUTOR_POOLS_JSON",
             )
 
-        pool_name = json.loads(pools_json).get(f"{service}:{task}")
+        pool_name = json.loads(pools_json).get(f"{handled_by}:{task}")
         if pool_name is None:
             raise InfrastructureError(
                 error_type=InfrastructureErrorType.CLOUD_ERROR,
-                message=f"No executor pool is declared for service={service} task={task}",
+                message=f"No executor pool is declared for handled_by={handled_by} task={task}",
             )
 
         return pool_name
 
-    def get_base_url(self, *, service: str, pool: str) -> str:
-        sanitized_service = service.replace("_", "-")
+    def get_base_url(self, *, handled_by: str, pool: str) -> str:
+        sanitized_handled_by = handled_by.replace("_", "-")
         sanitized_pool = pool.replace("_", "-")
-        return f"https://{os.getenv('FEATURE_ENVIRONMENT', '')}{sanitized_service}-p-{sanitized_pool}-{self.project_number}.{REGION}.run.app"
+        return f"https://{os.getenv('FEATURE_ENVIRONMENT', '')}{sanitized_handled_by}-p-{sanitized_pool}-{self.project_number}.{REGION}.run.app"
 
-    def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str:
-        base_url = self.get_base_url(service=service, pool=self.get_pool_name(service=service, task=task))
+    def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
+        base_url = self.get_base_url(handled_by=handled_by, pool=self.get_pool_name(handled_by=handled_by, task=task))
         url_params = "?" + urlencode(params) if params is not None else ""
         return f"{base_url}{COMMAND_PATH_PREFIX}/{task}{url_params}"
 
-    async def get_queue_name(self, *, service: str, task: str) -> str:
-        cache_key = f"{service}:{task}"
+    async def get_queue_name(self, *, handled_by: str, task: str) -> str:
+        cache_key = f"{handled_by}:{task}"
         if cache_key in self._queue_name_cache:
             return self._queue_name_cache[cache_key]
 
@@ -100,13 +100,13 @@ class Tasks:
                 queue["name"].split("/")[-1]
                 for queue in queues
                 if queue["name"].startswith(
-                    f"projects/{get_project_id()}/locations/{REGION}/queues/{os.getenv('FEATURE_ENVIRONMENT', '')}{service.replace('_', '-')}-{task.replace('_', '-')}"
+                    f"projects/{get_project_id()}/locations/{REGION}/queues/{os.getenv('FEATURE_ENVIRONMENT', '')}{handled_by.replace('_', '-')}-{task.replace('_', '-')}"
                 )
             ),
             None,
         )
         if queue_name is None:
-            raise ValueError(f"Queue not found for service={service} task={task}")
+            raise ValueError(f"Queue not found for handled_by={handled_by} task={task}")
 
         self._queue_name_cache[cache_key] = queue_name
         return queue_name
@@ -114,7 +114,7 @@ class Tasks:
     async def add_task(
         self,
         *,
-        service: str,
+        handled_by: str,
         task: str,
         body: dict[str, Any],
         params: dict[str, str] | None = None,
@@ -128,10 +128,10 @@ class Tasks:
                 message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
             )
 
-        base_url = self.get_base_url(service=service, pool=self.get_pool_name(service=service, task=task))
+        base_url = self.get_base_url(handled_by=handled_by, pool=self.get_pool_name(handled_by=handled_by, task=task))
         url_params = "?" + urlencode(params) if params is not None else ""
         url = f"{base_url}{COMMAND_PATH_PREFIX}/{task}{url_params}"
-        email = f"{os.getenv('FEATURE_ENVIRONMENT', '')}{service}-s@{get_project_id()}.iam.gserviceaccount.com"
+        email = deployable_service_account(handled_by)
         task_definition: dict[str, Any] = {
             "httpRequest": {
                 "httpMethod": "POST",
@@ -148,7 +148,7 @@ class Tasks:
         if headers is not None:
             task_definition["httpRequest"]["headers"].update(headers)
 
-        queue_name = await self.get_queue_name(service=service, task=task)
+        queue_name = await self.get_queue_name(handled_by=handled_by, task=task)
         queue_path = f"projects/{get_project_id()}/locations/{REGION}/queues/{queue_name}"
         if name is not None:
             task_definition["name"] = f"{queue_path}/tasks/{name}"

@@ -6,7 +6,7 @@ import httpx
 
 from control_plane_provider_gcp.cloud.constants import REGION
 from control_plane_provider_gcp.cloud.iam import IAM
-from control_plane_provider_gcp.cloud.project import get_project_id
+from control_plane_provider_gcp.cloud.project import deployable_service_account, get_project_id
 
 SERVICE_ACCOUNT_KEYS_URL = "https://www.googleapis.com/robot/v1/metadata/x509"
 
@@ -16,7 +16,7 @@ class GcpIdentity:
         self._iam = IAM()
 
     def service_identity(self, *, service: str) -> str:
-        return f"{os.getenv('FEATURE_ENVIRONMENT', '')}{service}-s@{get_project_id()}.iam.gserviceaccount.com"
+        return deployable_service_account(service)
 
     async def sign_jwt(self, *, identity: str, payload: dict[str, Any]) -> str:
         signed = await self._iam.sign_jwt(service_account_email=identity, payload=payload)
