@@ -27,6 +27,14 @@ output "service_roles" {
   }
 }
 
+output "app_roles" {
+  description = "Roles every backend app's identity holds. An app stores nothing, so it has no Cosmos DB data role and no storage role; it signs its own tokens and verifies its callers' with Key Vault Crypto User."
+  value = {
+    host       = local.apps.roles.host
+    operations = local.apps.roles.operations
+  }
+}
+
 output "github_actions_roles" {
   value = {
     host         = local.github_actions.roles.host,

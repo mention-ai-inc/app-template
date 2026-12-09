@@ -4,20 +4,32 @@ module "permissions" {
   services = keys(var.services)
 }
 
+locals {
+  deployable_roles = merge(
+    {
+      for service in keys(var.services) : service => {
+        host       = lookup(module.permissions.service_roles.host, service, [])
+        operations = lookup(module.permissions.service_roles.operations, service, [])
+      }
+    },
+    { for app in keys(var.apps) : app => module.permissions.app_roles },
+  )
+}
+
 module "service-identity" {
   source   = "../../modules/managed-identity"
-  for_each = toset(keys(var.services))
+  for_each = toset(keys(local.deployables))
 
   name                = "${local.feature_environment}${each.value}-s"
   resource_group_name = local.resource_group_name
   location            = var.preferred_region
 
   role_assignments = concat(
-    [for role in lookup(module.permissions.service_roles.host, each.value, []) : {
+    [for role in local.deployable_roles[each.value].host : {
       role  = role
       scope = local.resource_group_id
     }],
-    [for role in lookup(module.permissions.service_roles.operations, each.value, []) : {
+    [for role in local.deployable_roles[each.value].operations : {
       role  = role
       scope = local.operations.operations_resource_group_id
     }],
@@ -54,7 +66,7 @@ module "default-identity" {
 }
 
 resource "azurerm_key_vault_key" "service-signing" {
-  for_each = toset(keys(var.services))
+  for_each = toset(keys(local.deployables))
 
   name         = "${module.service-identity[each.value].name}-signing"
   key_vault_id = local.key_vault_id

@@ -48,6 +48,22 @@ locals {
     }
     individual_roles = {}
   }
+  apps = {
+    roles = {
+      host = [
+        "AcrPull",
+        "Azure Service Bus Data Receiver",
+        "Azure Service Bus Data Sender",
+        "Key Vault Crypto User",
+        "Key Vault Secrets User",
+        "Monitoring Metrics Publisher",
+      ]
+      operations = [
+        "AcrPull",
+        "Key Vault Secrets User",
+      ]
+    }
+  }
   github_actions = {
     roles = {
       host = [

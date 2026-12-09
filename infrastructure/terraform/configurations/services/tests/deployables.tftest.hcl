@@ -1,0 +1,128 @@
+mock_provider "azurerm" {}
+mock_provider "random" {}
+
+override_data {
+  target = data.terraform_remote_state.operations
+  values = {
+    outputs = {
+      feature_resource_group_name              = "acme-feature-0000"
+      production_resource_group_name           = "acme-production-0000"
+      operations_resource_group_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops"
+      operations_key_vault_uri                 = "https://ops.vault.azure.net/"
+      production_resource_group_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod"
+      feature_resource_group_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat"
+      production_key_vault_id                  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p"
+      feature_key_vault_id                     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.KeyVault/vaults/f"
+      production_key_vault_uri                 = "https://p.vault.azure.net/"
+      feature_key_vault_uri                    = "https://f.vault.azure.net/"
+      production_servicebus_namespace_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.ServiceBus/namespaces/p"
+      feature_servicebus_namespace_id          = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.ServiceBus/namespaces/f"
+      production_servicebus_namespace_hostname = "p.servicebus.windows.net"
+      feature_servicebus_namespace_hostname    = "f.servicebus.windows.net"
+      production_servicebus_namespace_name     = "acme-p"
+      feature_servicebus_namespace_name        = "acme-f"
+      production_cosmos_account_name           = "acme-p"
+      feature_cosmos_account_name              = "acme-f"
+      production_cosmos_account_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.DocumentDB/databaseAccounts/p"
+      feature_cosmos_account_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.DocumentDB/databaseAccounts/f"
+      production_cosmos_endpoint               = "https://p.documents.azure.com:443/"
+      feature_cosmos_endpoint                  = "https://f.documents.azure.com:443/"
+      production_storage_account_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/p"
+      feature_storage_account_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.Storage/storageAccounts/f"
+      production_storage_account_name          = "acmep"
+      feature_storage_account_name             = "acmef"
+      production_container_app_environment_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.App/managedEnvironments/p"
+      feature_container_app_environment_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.App/managedEnvironments/f"
+      container_registry_login_server          = "acmeoperations0000.azurecr.io"
+      dns_zone_name                            = "acme.example.com"
+      dns_zone_resource_group_name             = "ops"
+      dns_zone_id                              = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops/providers/Microsoft.Network/dnsZones/acme.example.com"
+      production_front_door_profile_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.Cdn/profiles/p"
+      feature_front_door_profile_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.Cdn/profiles/f"
+      production_front_door_resource_guid      = "00000000-0000-0000-0000-000000000001"
+      feature_front_door_resource_guid         = "00000000-0000-0000-0000-000000000002"
+      static_assets_container_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops/providers/Microsoft.Storage/storageAccounts/o/blobServices/default/containers/static-assets"
+    }
+  }
+}
+
+run "one_app" {
+  command = plan
+  variables {
+    services = {
+      ledger = {
+        executor_pools = { standard = {} }
+        executors      = { post_entry = { pool = "standard" } }
+        servers        = { rest = {} }
+      }
+    }
+    apps = {
+      channels = {
+        executor_pools = { standard = { timeout_seconds = 600 } }
+        executors      = { deliver_push = { pool = "standard" } }
+        servers        = { rest = {} }
+      }
+    }
+  }
+  assert {
+    condition     = module.service-bus-queue["channels-deliver_push"].queue_name == "channels-deliver-push"
+    error_message = "an app command gets the queue {env}<app>-<command>"
+  }
+  assert {
+    condition     = jsondecode(local.queue_names_json)["channels:deliver_push"] == "channels-deliver-push" && jsondecode(local.queue_names_json)["ledger:post_entry"] == "ledger-post-entry"
+    error_message = "every deployable routes to every queue"
+  }
+  assert {
+    condition     = module.service-identity["channels"].name == "channels-s"
+    error_message = "an app runs as {env}<app>-s"
+  }
+  assert {
+    condition     = azurerm_key_vault_key.service-signing["channels"].name == "channels-s-signing" && azurerm_key_vault_key.service-signing["ledger"].name == "ledger-s-signing"
+    error_message = "every deployable has a signing key named after its identity"
+  }
+  assert {
+    condition     = local.deployable_images["channels"] == "acmeoperations0000.azurecr.io/apps/channels:main" && local.deployable_images["ledger"] == "acmeoperations0000.azurecr.io/services/ledger:main"
+    error_message = "apps and services build into their own repositories"
+  }
+  assert {
+    condition     = !contains(keys(azurerm_cosmosdb_sql_container.service), "channels") && !contains(keys(azurerm_cosmosdb_sql_role_assignment.service-data), "channels") && !contains(keys(module.cache-containers), "channels")
+    error_message = "an app owns no container, data role or storage container"
+  }
+  assert {
+    condition     = contains(local.deployable_roles["channels"].host, "Key Vault Crypto User") && contains(local.deployable_roles["ledger"].host, "Key Vault Crypto User")
+    error_message = "every deployable signs its own tokens and reads its callers' public keys"
+  }
+  assert {
+    condition     = !contains(local.deployable_roles["channels"].host, "Storage Blob Data Contributor")
+    error_message = "an app stores nothing"
+  }
+  assert {
+    condition     = contains(keys(local.secret_env), "CONFIRMATION_TOKEN_SECRET")
+    error_message = "every deployable reads the confirmation token secret"
+  }
+  assert {
+    condition     = azurerm_key_vault_secret.confirmation-token-secret.name == "CONFIRMATION-TOKEN-SECRET"
+    error_message = "production names the secret without a prefix"
+  }
+}
+
+run "zero_services_zero_apps" {
+  command = plan
+  variables {
+    services = {}
+    apps     = {}
+  }
+  assert {
+    condition     = length(module.service-identity) == 0 && local.queue_names_json == "{}"
+    error_message = "zero services and zero apps plan nothing per deployable"
+  }
+}
+
+run "name_clash" {
+  command = plan
+  variables {
+    services = { ledger = {} }
+    apps     = { ledger = {} }
+  }
+  expect_failures = [var.apps]
+}

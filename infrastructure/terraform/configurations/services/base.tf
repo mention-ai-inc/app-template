@@ -14,6 +14,10 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 4.40"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
   }
 }
 
@@ -78,5 +82,6 @@ locals {
   redis_family   = local.is_production ? var.redis_family : var.feature_redis_family
   redis_capacity = local.is_production ? var.redis_capacity : var.feature_redis_capacity
 
-  image_repository = "${local.registry_login_server}/${local.feature_environment}services"
+  image_repository     = "${local.registry_login_server}/${local.feature_environment}services"
+  app_image_repository = "${local.registry_login_server}/${local.feature_environment}apps"
 }

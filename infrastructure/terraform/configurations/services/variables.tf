@@ -91,6 +91,17 @@ variable "services" {
   description = "A map of service names to the infrastructure settings for their components."
 }
 
+variable "apps" {
+  type        = any
+  description = "A map of backend app names (directories under apps/ that own no aggregates and store nothing) to the infrastructure settings for their servers, pools, executors, listeners, and jobs. An app is shaped like a service but has no Cosmos DB container, storage containers, or change feed triggers of its own."
+  default     = {}
+
+  validation {
+    condition     = length(setintersection(keys(var.apps), keys(var.services))) == 0
+    error_message = "An app cannot share its name with a service: both would run as the same identity and route."
+  }
+}
+
 variable "topics" {
   type        = map(map(string))
   description = "The list of Service Bus topics to be created. The map contains the topic name and whether it is archived."
