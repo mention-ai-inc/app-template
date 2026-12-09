@@ -36,7 +36,7 @@ Roughly 3,450 lines. What matters is not the volume but which of three groups a 
 | --- | --- | --- | --- |
 | Adapters already | `infrastructure/cloud/*.py`, `persistence/firestore.py`, `persistence/firestorage.py` | ~1,630 | Move to a provider package, satisfy a port. No redesign. |
 | Generic code importing concretes | `repository.py`, `outbox.py`, `unit_of_work.py`, `audit/publisher.py`, `persistence/storage.py`, `application/events.py`, `application/triggers.py`, `presentation/service/triggers/*`, `presentation/api/commands.py`, `presentation/auth/{direct,impersonation}.py` | ~1,400 | Invert. This is the work. |
-| Admin control plane | `admin/client/api.py`, `admin/common/environment.py`, `admin/server/{auth,dependencies,jobs}.py`, `admin/server/routers/runs.py` | ~420 | Done after stage 6, behind its own three ports. See section 2. |
+| Admin control plane | `internal/admin/admin/client/api.py`, `internal/admin/admin/common/environment.py`, `internal/admin/admin/server/{auth,dependencies,jobs}.py`, `internal/admin/admin/server/routers/runs.py` | ~420 | Done after stage 6, behind its own three ports. See section 2. |
 
 Three subsystems that look cloud-coupled and are not, and so are out of scope entirely:
 
