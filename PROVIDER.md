@@ -47,7 +47,12 @@ never edit the shared file here.
   passes through Terraform variables or state. The only values Terraform makes are generated:
   `REDIS_PASSWORD`, which the cache VM reads at boot, and each environment's
   `CONFIRMATION_TOKEN_SECRET`. The web build is the exception: Vercel cannot read Secret Manager,
-  so `SENTRY_AUTH_TOKEN` is copied into the Vercel project as a sensitive variable.
+  so `SENTRY_AUTH_TOKEN` is copied into the Vercel project as a sensitive variable. Each
+  deployable's service account may read exactly the secrets its configuration references
+  (`google_secret_manager_secret_iam_member` per secret: `deployable-secret-accessor` in services,
+  `admin-secret-accessor`, `mcp-secret-accessor`); none holds `secretmanager.secretAccessor` on a
+  project, so a service, app, admin or the MCP server cannot read the Vercel or Sentry tokens or
+  another environment's secrets. A secret added to a configuration's `secrets` is granted with it.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token through the workload identity
   pool in `modules/workload-identity`.
 - **The control plane is pushed to as well.** `IJobRunner` is Cloud Run jobs and `ILogReader` is

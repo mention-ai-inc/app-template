@@ -48,12 +48,9 @@ locals {
         "roles/pubsub.publisher",
         "roles/run.developer",
         "roles/run.invoker",
-        "roles/secretmanager.secretAccessor",
         "roles/storage.objectAdmin",
       ]
-      operations = [
-        "roles/secretmanager.secretAccessor",
-      ]
+      operations = []
     }
     individual_roles = {}
   }
@@ -67,10 +64,6 @@ locals {
         "roles/pubsub.subscriber",
         "roles/pubsub.publisher",
         "roles/run.invoker",
-        "roles/secretmanager.secretAccessor",
-      ]
-      operations = [
-        "roles/secretmanager.secretAccessor",
       ]
     }
   }

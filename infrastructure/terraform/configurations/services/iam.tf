@@ -26,20 +26,6 @@ module "app-service-account" {
   user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
 }
 
-resource "google_project_iam_member" "app-operations-permissions" {
-  for_each = {
-    for pair in flatten([
-      for app in keys(var.apps) : [
-        for role in module.permissions.app_roles.operations : { app = app, role = role, key = "${app}-${role}" }
-      ]
-    ]) : pair.key => pair
-  }
-
-  project = var.operations_project_id
-  role    = each.value.role
-  member  = "serviceAccount:${module.app-service-account[each.value.app].email}"
-}
-
 # grant service account permissions in the operations project
 resource "google_project_iam_member" "service-operations-permissions" {
   for_each = {
@@ -57,6 +43,17 @@ resource "google_project_iam_member" "service-operations-permissions" {
   project = var.operations_project_id
   role    = each.value.role
   member  = "serviceAccount:${module.service-service-account[each.value.service].email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "deployable-secret-accessor" {
+  for_each = {
+    for pair in setproduct(keys(local.deployables), keys(local.secret_ids)) :
+    "${pair[0]}-${pair[1]}" => { deployable = pair[0], secret_id = local.secret_ids[pair[1]] }
+  }
+
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${local.service_account_emails[each.value.deployable]}"
 }
 
 # Cross-service-account impersonation permissions

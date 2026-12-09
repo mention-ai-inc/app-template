@@ -31,7 +31,6 @@ output "github_actions_roles" {
 
 output "app_roles" {
   value = {
-    host       = local.apps.roles.host
-    operations = local.apps.roles.operations
+    host = local.apps.roles.host
   }
 }

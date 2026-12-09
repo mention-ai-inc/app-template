@@ -14,8 +14,14 @@ module "mcp-service-account" {
     "roles/run.invoker",
     "roles/logging.logWriter",
     "roles/monitoring.metricWriter",
-    "roles/secretmanager.secretAccessor",
   ]
+}
+
+resource "google_secret_manager_secret_iam_member" "mcp-secret-accessor" {
+  project   = local.project
+  secret_id = "CLERK_SECRET_KEY"
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${module.mcp-service-account.email}"
 }
 
 # cloud run service
@@ -30,7 +36,7 @@ module "mcp-server" {
   server_name           = "rest"
   service_account_email = module.mcp-service-account.email
 
-  depends_on = [module.mcp-service-account]
+  depends_on = [module.mcp-service-account, google_secret_manager_secret_iam_member.mcp-secret-accessor]
 
   cpu                       = "1"
   memory                    = "512Mi"

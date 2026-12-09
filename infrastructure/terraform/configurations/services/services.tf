@@ -21,6 +21,9 @@ locals {
     var.enable_sentry ? { SENTRY_DSN = "projects/${var.operations_project_id}/secrets/SENTRY_DSN" } : {},
     var.enable_logfire ? { LOGFIRE_WRITE_TOKEN = "LOGFIRE_WRITE_TOKEN" } : {},
   )
+  secret_ids = {
+    for variable, secret in local.secrets : variable => startswith(secret, "projects/") ? secret : "projects/${local.project}/secrets/${secret}"
+  }
   servers = merge([
     for service_name, components in local.deployables : {
       for server_name, server_config in lookup(components, "servers", {}) : "${service_name}-${server_name}" => {
@@ -175,7 +178,7 @@ module "cloud-run-service-server" {
     }
   )
 
-  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_project_iam_member.app-operations-permissions]
+  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_secret_manager_secret_iam_member.deployable-secret-accessor]
 }
 
 module "cloud-run-pool" {
@@ -208,7 +211,7 @@ module "cloud-run-pool" {
     }
   )
 
-  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_project_iam_member.app-operations-permissions]
+  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_secret_manager_secret_iam_member.deployable-secret-accessor]
 }
 
 module "cloud-tasks-queue" {
@@ -271,7 +274,7 @@ module "cloud-run-service-job" {
   secrets               = local.secrets
   env                   = merge(local.env_variables, local.routing_env)
 
-  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_project_iam_member.app-operations-permissions]
+  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_secret_manager_secret_iam_member.deployable-secret-accessor]
 }
 
 module "eventarc-trigger" {

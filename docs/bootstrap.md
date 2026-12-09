@@ -243,8 +243,9 @@ into the checkpoint.
 
 An environment applied before `operations/secrets.tf` existed has hand-made secrets and secret values
 in Terraform state. Bring it over in this order. Done this way, no stateful resource is destroyed or
-replaced: secrets are imported, Cloud Run services, jobs and the cache VM change in place, and the
-Firestore TTL policies move to their new addresses. Only stateless worker instance groups are
+replaced: secrets are imported, Cloud Run services, jobs and the cache VM change in place, secret
+access moves from project-wide to per-secret IAM grants, and the Firestore TTL policies move to their
+new addresses. Only stateless worker instance groups are
 destroyed (below).
 
 1. List the secrets that already exist: `gcloud secrets list --project=<operations, feature and
@@ -267,7 +268,10 @@ destroyed (below).
    artifact registry, and updates each Cloud Run service and job in place to read secrets by
    reference; the old values leave Terraform state. The cache VM's startup script changes in place
    to read `REDIS_PASSWORD` from Secret Manager at boot. The VM is not restarted and the password
-   is the same, so Redis keeps running.
+   is the same, so Redis keeps running. Secret access narrows, IAM only: every service, app, admin
+   and MCP service account loses `roles/secretmanager.secretAccessor` on the host and operations
+   projects and gains it on each secret its configuration references, before its Cloud Run
+   services and jobs update.
 6. `m deploy-web` drops `CLERK_SECRET_KEY` from the Vercel project, which the web app never read.
 
 Compute Engine workers are gone. A product whose `services` entries in `services/terraform.tfvars`

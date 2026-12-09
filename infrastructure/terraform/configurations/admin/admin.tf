@@ -52,16 +52,19 @@ module "admin-service-account" {
     "roles/pubsub.publisher",
     "roles/run.developer",
     "roles/run.invoker",
-    "roles/secretmanager.secretAccessor",
     "roles/storage.objectAdmin",
   ]
   user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
 }
 
-resource "google_project_iam_member" "admin-operations-secret-accessor" {
-  project = var.operations_project_id
-  role    = "roles/secretmanager.secretAccessor"
-  member  = "serviceAccount:${module.admin-service-account.email}"
+resource "google_secret_manager_secret_iam_member" "admin-secret-accessor" {
+  for_each = {
+    for variable, secret in local.secrets : variable => startswith(secret, "projects/") ? secret : "projects/${local.project}/secrets/${secret}"
+  }
+
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${module.admin-service-account.email}"
 }
 
 # jobs
@@ -88,7 +91,7 @@ module "admin-backfill-job" {
   env                   = local.env_variables
   secrets               = local.secrets
 
-  depends_on = [module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
+  depends_on = [module.admin-service-account, google_secret_manager_secret_iam_member.admin-secret-accessor]
 }
 
 module "admin-seed-job" {
@@ -114,7 +117,7 @@ module "admin-seed-job" {
   env                   = local.env_variables
   secrets               = local.secrets
 
-  depends_on = [module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
+  depends_on = [module.admin-service-account, google_secret_manager_secret_iam_member.admin-secret-accessor]
 }
 
 # cloud run service
@@ -128,7 +131,7 @@ resource "google_project_service_identity" "iap" {
 module "admin-server" {
   source = "../../modules/cloud-run-server"
 
-  depends_on = [google_project_service_identity.iap, module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
+  depends_on = [google_project_service_identity.iap, module.admin-service-account, google_secret_manager_secret_iam_member.admin-secret-accessor]
 
   project_id            = local.project
   project_number        = local.project_number
@@ -183,7 +186,7 @@ module "admin-trigger-pool" {
     "SERVICE" = "admin"
   })
 
-  depends_on = [module.admin-service-account, google_project_iam_member.admin-operations-secret-accessor]
+  depends_on = [module.admin-service-account, google_secret_manager_secret_iam_member.admin-secret-accessor]
 }
 
 module "admin-audit-trigger" {
