@@ -3,6 +3,14 @@ from typing import Any, Literal
 
 BatchOperation = tuple[str, tuple[Any, ...], dict[str, Any]]
 MAX_BATCH_OPERATIONS = 100
+MAX_PATCH_OPERATIONS = 10
+
+
+def to_patch_chunks(patch_operations: list[dict[str, Any]], /) -> list[list[dict[str, Any]]]:
+    return [
+        patch_operations[start : start + MAX_PATCH_OPERATIONS]
+        for start in range(0, max(len(patch_operations), 1), MAX_PATCH_OPERATIONS)
+    ]
 
 
 @dataclass
@@ -15,15 +23,18 @@ class BufferedWrite:
     patch_operations: list[dict[str, Any]] | None
     etag: str | None
 
-    def to_batch_operation(self) -> BatchOperation:
+    def to_batch_operations(self) -> list[BatchOperation]:
         conditions: dict[str, Any] = {} if self.etag is None else {"if_match_etag": self.etag}
         if self.operation == "delete":
-            return ("delete", (self.cosmos_id,), conditions)
+            return [("delete", (self.cosmos_id,), conditions)]
         if self.operation == "patch":
-            return ("patch", (self.cosmos_id, self.patch_operations or []), conditions)
+            return [
+                ("patch", (self.cosmos_id, chunk), conditions if position == 0 else {})
+                for position, chunk in enumerate(to_patch_chunks(self.patch_operations or []))
+            ]
         if self.operation == "create":
-            return ("create", (self.item or {},), {})
-        return ("upsert", (self.item or {},), conditions)
+            return [("create", (self.item or {},), {})]
+        return [("upsert", (self.item or {},), conditions)]
 
 
 @dataclass

@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Self, cast
 
 from azure.cosmos.aio import ContainerProxy
-from azure.cosmos.exceptions import CosmosResourceExistsError, CosmosResourceNotFoundError
+from azure.cosmos.exceptions import (
+    CosmosBatchOperationError,
+    CosmosHttpResponseError,
+    CosmosResourceExistsError,
+    CosmosResourceNotFoundError,
+)
 from pydantic import BaseModel, TypeAdapter
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
@@ -29,7 +34,8 @@ from control_plane.domain.value_objects.core import IDValueObject, ModelValueObj
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.settings import feature_environment
-from control_plane_provider_azure.transactions import BufferedWrite, CosmosTransaction
+from control_plane_provider_azure.transactions import BufferedWrite, CosmosTransaction, to_patch_chunks
+from control_plane_provider_azure.unit_of_work import to_write_error
 
 DOCUMENT_TYPE_FIELD = "documentType"
 DOCUMENT_ID_FIELD = "documentId"
@@ -52,6 +58,7 @@ RESERVED_FIELDS = COSMOS_SYSTEM_FIELDS | {
     PARTITION_KEY_FIELD,
     EXPIRES_AT_FIELD,
 }
+NOT_FOUND_STATUS_CODE = 404
 ILLEGAL_ID_CHARACTERS = ("/", "\\", "?", "#")
 SQL_COMPARISONS = {"==": "=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<="}
 
@@ -202,17 +209,26 @@ def to_patch_operations(
         for field, update in field_updates.items()
         if field != EXPIRY_FIELD
     ]
+    return operations + to_expiry_patch_operations(field_updates, item=item, now=now)
 
+
+def to_expiry_patch_operations(
+    field_updates: dict[str, FieldUpdate], /, *, item: dict[str, Any], now: datetime
+) -> list[dict[str, Any]]:
     if EXPIRY_FIELD in field_updates:
-        expiry: Any = field_updates[EXPIRY_FIELD]
-    elif holds_expiry(item):
-        expiry = to_stored_expiry(item)
-    else:
-        return operations
+        updated: Any = field_updates[EXPIRY_FIELD]
+        return [
+            {"op": "set", "path": f"/{field}", "value": value}
+            for field, value in to_expiry_fields(updated, now=now).items()
+        ]
 
-    return operations + [
-        {"op": "set", "path": f"/{field}", "value": value} for field, value in to_expiry_fields(expiry, now=now).items()
-    ]
+    stored = to_stored_expiry(item)
+    if stored is None:
+        return []
+
+    recomputed = to_expiry_fields(stored, now=now)
+    fields = [EXPIRY_FIELD] if EXPIRES_AT_FIELD in item else [EXPIRY_FIELD, EXPIRES_AT_FIELD]
+    return [{"op": "set", "path": f"/{field}", "value": recomputed[field]} for field in fields]
 
 
 def to_patched_value(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> Any:
@@ -442,11 +458,29 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
                 public_message="The requested resource was not found",
             )
 
-        await self.__container().patch_item(
-            item=item["id"],
-            partition_key=item[PARTITION_KEY_FIELD],
-            patch_operations=to_patch_operations(field_updates, item=item, now=datetime.now(UTC)),
-        )
+        patch_operations = to_patch_operations(field_updates, item=item, now=datetime.now(UTC))
+        if len(patch_operations) == 0:
+            return
+
+        chunks = to_patch_chunks(patch_operations)
+        try:
+            if len(chunks) == 1:
+                await self.__container().patch_item(
+                    item=item["id"], partition_key=item[PARTITION_KEY_FIELD], patch_operations=chunks[0]
+                )
+            else:
+                await self.__container().execute_item_batch(
+                    batch_operations=[("patch", (item["id"], chunk), {}) for chunk in chunks],
+                    partition_key=item[PARTITION_KEY_FIELD],
+                )
+        except (CosmosBatchOperationError, CosmosHttpResponseError) as error:
+            if error.status_code == NOT_FOUND_STATUS_CODE:
+                raise ApplicationError(
+                    error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+                    message=f"{self._collection_id} entity with ID {document_id} was deleted before it was patched",
+                    public_message="The requested resource was not found",
+                ) from error
+            raise to_write_error(error, write="patch") from error
 
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:
         item = await self.__read(document_id=document_id)

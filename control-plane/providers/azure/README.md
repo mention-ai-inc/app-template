@@ -55,7 +55,12 @@ whole seconds from now to that instant (at least 1; `-1`, never, for `None`) and
 instant in UTC ISO form. Every read path gives back `expiresAt` as the `ttl` the caller wrote. Because
 any write restarts the clock, every write path recomputes the seconds from `expiresAt`: an upsert
 rebuilds the item, and a patch (`update_fields`, `field_set`, `mutate_fields`) reads the item first
-and adds `/ttl` and `/expiresAt` to its operations. A filter, sort or cursor on `ttl` is translated to
+and adds only what expiry needs: `/ttl` and `/expiresAt` when it sets `ttl` itself, `/ttl` alone
+when the item has an expiry it leaves alone, and nothing when the item never expires. Cosmos takes at
+most 10 operations per patch, so a longer one is split into parts of 10 sent as one transactional
+batch on the item (inside a unit of work they join its batch, and count towards its 100 operations);
+the Linux emulator does not enforce the 10. A patch that finds the item gone raises
+`RESOURCE_NOT_FOUND`, and any other refusal is translated as a commit's is. A filter, sort or cursor on `ttl` is translated to
 `expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
 is converted to the native form the next time it is written; until then Cosmos does not expire it.
 

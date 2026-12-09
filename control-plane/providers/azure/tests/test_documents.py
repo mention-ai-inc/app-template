@@ -198,17 +198,45 @@ class TestExpiry:
 
         assert to_record(item)["ttl"] == EXPIRES_AT
 
-    def test_a_patch_that_leaves_the_expiry_alone_restarts_its_seconds_from_now(self) -> None:
+    def test_a_patch_that_leaves_the_expiry_alone_restarts_only_its_seconds_from_now(self) -> None:
         stored = {"ttl": 5, EXPIRES_AT_FIELD: "2026-01-02T12:00:00+00:00"}
 
         operations = to_patch_operations({"name": "renamed"}, item=stored, now=NOW)
 
-        assert {"op": "set", "path": "/ttl", "value": 86400} in operations
-        assert {"op": "set", "path": f"/{EXPIRES_AT_FIELD}", "value": "2026-01-02T12:00:00+00:00"} in operations
+        assert operations == [
+            {"op": "set", "path": "/name", "value": "renamed"},
+            {"op": "set", "path": "/ttl", "value": 86400},
+        ]
+
+    def test_a_patch_of_a_document_that_never_expires_spends_nothing_on_expiry(self) -> None:
+        stored = {"name": "x", "ttl": NEVER_EXPIRES, EXPIRES_AT_FIELD: None}
+
+        assert to_patch_operations({"name": "renamed"}, item=stored, now=NOW) == [
+            {"op": "set", "path": "/name", "value": "renamed"}
+        ]
+
+    def test_a_patch_of_a_document_holding_only_seconds_to_live_also_keeps_the_instant(self) -> None:
+        stored = {"ttl": 60, "_ts": int(EXPIRES_AT.timestamp()) - 60}
+
+        operations = to_patch_operations({"name": "renamed"}, item=stored, now=NOW)
+
+        assert operations == [
+            {"op": "set", "path": "/name", "value": "renamed"},
+            {"op": "set", "path": "/ttl", "value": 86400},
+            {"op": "set", "path": f"/{EXPIRES_AT_FIELD}", "value": "2026-01-02T12:00:00+00:00"},
+        ]
 
     def test_a_patch_of_a_document_without_expiry_adds_none(self) -> None:
         assert to_patch_operations({"name": "renamed"}, item={"name": "x"}, now=NOW) == [
             {"op": "set", "path": "/name", "value": "renamed"}
+        ]
+
+    def test_a_patch_that_clears_the_expiry_stores_never_expires(self) -> None:
+        stored = {"ttl": 5, EXPIRES_AT_FIELD: "2026-01-02T12:00:00+00:00"}
+
+        assert to_patch_operations({"ttl": None}, item=stored, now=NOW) == [
+            {"op": "set", "path": "/ttl", "value": NEVER_EXPIRES},
+            {"op": "set", "path": f"/{EXPIRES_AT_FIELD}", "value": None},
         ]
 
     def test_a_patch_that_sets_the_expiry_stores_it_natively(self) -> None:
