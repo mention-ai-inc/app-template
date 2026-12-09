@@ -15,6 +15,7 @@ GitHub Actions workflow, which the `deploy-branch` skill drives end to end.
 | Changed path | Target |
 | --- | --- |
 | `services/<name>/**` | `m deploy-<name>`, for example `m deploy-notes` for the sample service |
+| `apps/<name>/**` (a backend app, with a `pyproject.toml`) | `m deploy-<name>`, for example `m deploy-channels` |
 | `library/**` | `m deploy-<name>` for **every** service; they all vendor the library |
 | `control-plane/providers/azure/**` | the same: the image installs every provider distribution it finds |
 | `apps/web/**` | `m deploy-web` (this also applies the web Terraform) |
@@ -39,6 +40,10 @@ on a schedule. A job takes the new image and nothing else: its cron trigger alre
 so the next run picks it up. Every Container App and job sets `ignore_changes` on the container's
 image and command precisely so that a later `m terraform-services` does not roll a deployed revision
 back.
+
+A backend app under `apps/` is configured in the `apps` map of the services `terraform.tfvars`, beside
+`services`, and deploys exactly like a service: its servers, pools, executors, listeners and jobs, its
+own identity and signing key, but no Cosmos DB container, storage containers, or triggers.
 
 Executors, listeners, and triggers are **routes inside a pool**, not deployable units of their own.
 Adding one to an existing pool ships with `m deploy-<service>` alone. What still needs
@@ -74,6 +79,10 @@ recurring ones:
 - A **new pool** applies before the deploy that fills it, and an executor **moving between pools** is
   a Terraform-only change: apply it, and in-flight messages on the old queue drain against the route
   it still serves.
+
+- The **first services apply on an environment whose task queues predate duplicate detection**
+  replaces every task queue and drops what is in it. Drain first; `deploy-branch` section 7 has the
+  steps.
 
 Call out anything the plan depends on that you could not verify, and say what still needs a run in a
 feature environment. If the ordering does not follow from the diff, say so and ask rather than

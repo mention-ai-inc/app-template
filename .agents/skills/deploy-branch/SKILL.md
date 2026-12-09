@@ -53,6 +53,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
+| `apps/<name>/**` with a `pyproject.toml` | that backend app deploys on demo; production cannot deploy it yet (see section 7) |
 | `library/**` | **every** service deploys (demo does this automatically; in production name every service in the `services` input) |
 | `control-plane/providers/azure/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
@@ -91,7 +92,7 @@ contract — keep the headings verbatim.
 ```markdown
 ## Production deployment
 
-Backfills (in order, run as a Container Apps job execution of `admin-j-backfill` by an engineer):
+Backfills (in order, run as a Container Apps job execution of `admin-j-backfill` by someone who can start it):
 
 1. `<backfill-name>` — <one line: what it migrates, and any `--organization-id` narrowing>
 
@@ -125,7 +126,9 @@ Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `va
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
-**`validate-schemas` validates *production* data against this branch's schemas.** A branch that adds
+**`validate-schemas` validates *production* data against this branch's schemas** with `m validate-data`,
+reading Cosmos DB through the GitHub Actions identity's Data Reader role; it passes without doing
+anything when no language slot installs a validator. A branch that adds
 a required field will fail it until the production backfill has run — that is the check working, not
 a flake. Read the PR comment it posts: it names each offending document and field, which is how you
 tell this from an ordinary failure.
@@ -225,6 +228,16 @@ az containerapp job start \
   --query name --output tsv
 ```
 
+Starting it needs `Microsoft.App/jobs/start/action` on the resource group. Engineers hold Contributor
+on the feature resource group but only Reader on production, so a production backfill is started by a
+subscription Owner (or the Terraform identity), not by an engineer's default roles.
+
+`m admin -- backfill` is not the path on Azure yet. The CLI would resolve the same `IJobRunner`, but
+its process lacks what the adapters read: `AZURE_LOG_ANALYTICS_WORKSPACE_ID` (the workspace GUID, which
+only Terraform output or an ARM lookup gives) for the catalogue and the execution's logs, and
+`COSMOS_ENDPOINT`/`COSMOS_DATABASE` for the audit record it writes. Engineers also have no production
+Cosmos DB data role to write that record with.
+
 The job already carries the network, identity, secrets and environment Terraform gave it, so nothing
 has to be reconstructed on the command line — which is the main way this differs from the other
 clouds. The container command is the bare `backfill` CLI — `run <name> [--apply]
@@ -270,6 +283,28 @@ step 3 redeploys it. So the window is the other way round from what you might ex
 still there, but nothing can reach it. Messages still sitting in a destroyed queue go with it, and the
 old code's attempts to dispatch that command fail loudly — `SERVICE_BUS_QUEUES_JSON` no longer names a
 queue for it — rather than being silently dropped.
+
+**Apps.** `m deployment-settings` accepts only names under `services/` for the `services` input, so a
+backend app under `apps/` reaches demo through the merge's `deploy-changes` but has no production
+dispatch yet. Say so in the plan rather than ticking it into `services`.
+
+**Task queues are replaced once when duplicate detection arrives.** Every Service Bus task queue is
+created with duplicate detection, which a queue can only get when it is created. The first services
+Terraform apply on an environment whose queues predate it destroys and recreates every task queue,
+and whatever is in them goes with it. `create_before_destroy` cannot help: the queue names are fixed.
+Before that apply, in production and in every live feature environment:
+
+1. List the queues and their counts:
+   `az servicebus queue list --resource-group <rg> --namespace-name <namespace> --query "[?starts_with(name, '<env>')].{name:name, deduplicated:requiresDuplicateDetection, active:countDetails.activeMessageCount, scheduled:countDetails.scheduledMessageCount, deadLettered:countDetails.deadLetterMessageCount}" --output table`
+   (an empty `<env>` in production). Queues already `deduplicated` are not touched.
+2. Stop new commands: deactivate the active revision of each `<env><service>-p-triggers` pool
+   (`az containerapp revision deactivate`). Their `submit_command` triggers leave commands in the
+   outbox, undispatched, until they come back.
+3. Wait for every `active` count to reach zero as the executor pools drain. `scheduled` messages do not
+   drain until they fall due; they are lost, so note what they were. Peek and keep any dead-lettered
+   message you still need.
+4. Apply services Terraform, then reactivate the trigger pools' revisions
+   (`az containerapp revision activate`); the outbox dispatches what accumulated into the new queues.
 
 Notes that bite:
 - Services terraform applies on **every** production dispatch, regardless of inputs. So a dispatch

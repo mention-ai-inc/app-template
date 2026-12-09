@@ -104,10 +104,13 @@ record its id in project.json, and obtain its Terraform token. Store secret valu
 do not put them in project.json or the conversation.
 
 Create `CLERK-SECRET-KEY` and `GEMINI-API-KEY` in the feature vault, and `VERCEL-TERRAFORM-API-KEY`
-in the operations vault. Services create their own Redis secret. Before production, create the production
+in the operations vault. Services create their own Redis secret and the confirmation token secret. Before production, create the production
 Clerk instance's secret key and Gemini key in the production vault.
 
 Only when enabled, create `LOGFIRE-WRITE-TOKEN` in each deployment vault and `SENTRY-DSN` in operations.
+With Sentry enabled the web build also needs `SENTRY-AUTH-TOKEN` in the operations vault and the web
+project's `sentry_dsn`, `sentry_org` and `sentry_project` in the web `terraform.tfvars`; the DSN is
+public configuration, and the token reaches only the Vercel project, which uploads source maps with it.
 Admin's Entra configuration and ingress allowlist are only needed when enabling admin. Preserve the ACR
 login helper's all-zero token username; it is a protocol constant, not a subscription placeholder.
 
@@ -132,11 +135,15 @@ access, not every cloud permission. Deploy only after requesting/reviewing the i
 The create command deploys configured surfaces, stops on failed commands, and limits health polling to ten
 minutes. Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
 
+A backend app a product adds under `apps/` goes in the `apps` map of the services `terraform.tfvars`,
+beside `services`, before its first `m deploy-<app>`.
+
 ## 8. CI and production
 
 Set repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` from the
 operations Terraform identity. Federation subjects must match your exact repository and main branch.
-No Azure client secret is needed. Install the containerapp CLI extension manually before deployment;
+No Azure client secret is needed. The same identity reads production Cosmos DB, through a Data Reader
+role operations Terraform grants, for the pull-request `validate-schemas` check. Install the containerapp CLI extension manually before deployment;
 shell activation no longer installs it implicitly.
 
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled

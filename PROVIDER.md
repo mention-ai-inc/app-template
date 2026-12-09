@@ -18,7 +18,7 @@ never edit the shared file here.
 - [x] `infrastructure/cli/provider/envrc` — subscription, tenant, region, the `containerapp`
       extension, and `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a resource group.
-- [x] `infrastructure/docker/provider/{services,mcp,admin}/` — build and push recipes. The
+- [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — build and push recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
@@ -51,3 +51,20 @@ never edit the shared file here.
 - **The gate is the platform's.** `IOperatorAuth` reads the `X-MS-CLIENT-PRINCIPAL` header the
   container app's built-in auth injects after terminating Entra sign-in. `admin_ip_allowlist` narrows
   who can reach the login page; it is not the thing keeping anyone out.
+- **Apps are services without storage.** The services configuration's `apps` map takes the same
+  component settings as `services`. Each app gets an identity `{env}<app>-s`, a signing key
+  `{env}<app>-s-signing`, queues `{env}<app>-<command>`, and a place in every deployable's
+  `SERVICE_BUS_QUEUES_JSON`, but no Cosmos DB container, data role, storage container or trigger. Its
+  image is `<env>apps/<app>` built from `infrastructure/docker/apps/Dockerfile` with `APP`.
+- **Every deployable signs with its own Key Vault key.** `IIdentity.sign_jwt` signs as
+  `{env}<name>-s` with the key `{env}<name>-s-signing`, and verifying reads the caller's key. Services
+  and apps hold Key Vault Crypto User on their environment's resource group, which holds its vault, so
+  each can sign with its own key and read every other's public key. Admin signs impersonation tokens
+  with the impersonated service's key under the same role and has no key of its own.
+- **Task queues deduplicate.** A named task is a Service Bus message id on a queue with duplicate
+  detection (`PT1H`). A queue gets duplicate detection only when it is created, so the first apply on
+  an environment whose queues predate it replaces every task queue; `deploy-branch` section 7 has the
+  drain steps.
+- **Confirmation tokens share one generated secret.** Services Terraform generates
+  `CONFIRMATION-TOKEN-SECRET` (prefixed per feature environment) into the environment's vault, and every
+  service, app and admin references it.
