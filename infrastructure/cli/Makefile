@@ -55,7 +55,7 @@ test-control-plane:
 test-provider-%:
 	@infrastructure/cli/code-quality/run-pytest control-plane/providers/$* $(ARGS)
 test-admin:
-	@infrastructure/cli/code-quality/run-pytest admin $(ARGS)
+	@infrastructure/cli/code-quality/run-pytest internal/admin $(ARGS)
 
 # agentic coding
 sync-agent-parity:

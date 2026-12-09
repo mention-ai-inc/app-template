@@ -15,30 +15,28 @@ COPY control-plane/uv.lock /home/engineer/control-plane/uv.lock
 COPY control-plane/control_plane/__init__.py /home/engineer/control-plane/control_plane/__init__.py
 RUN touch /home/engineer/control-plane/README.md
 
-COPY admin/pyproject.toml /home/engineer/admin/pyproject.toml
-COPY admin/uv.lock /home/engineer/admin/uv.lock
+COPY internal/admin/pyproject.toml /home/engineer/internal/admin/pyproject.toml
+COPY internal/admin/uv.lock /home/engineer/internal/admin/uv.lock
 RUN \
-    cd /home/engineer/admin && \
+    cd /home/engineer/internal/admin && \
     touch README.md && mkdir admin && touch admin/__init__.py && \
     /root/.local/bin/uv sync --frozen --no-editable
 
 COPY control-plane/providers /home/engineer/control-plane/providers
 RUN for manifest in /home/engineer/control-plane/providers/*/pyproject.toml; do \
         [ -e "$manifest" ] || continue; \
-        /root/.local/bin/uv pip install --no-editable --python /home/engineer/admin/.venv "$(dirname "$manifest")"; \
+        /root/.local/bin/uv pip install --no-editable --python /home/engineer/internal/admin/.venv "$(dirname "$manifest")"; \
     done
 
-ENV PATH=/home/engineer/.local/bin:/home/engineer/admin/.venv/bin:${PATH}
-ENV VIRTUAL_ENV=/home/engineer/admin/.venv
+ENV PATH=/home/engineer/.local/bin:/home/engineer/internal/admin/.venv/bin:${PATH}
+ENV VIRTUAL_ENV=/home/engineer/internal/admin/.venv
 
 ENV PYTHONWARNINGS="ignore::DeprecationWarning"
 
-COPY --chown=engineer:engineer control-plane/control_plane /home/engineer/admin/.venv/lib/python3.13/site-packages/control_plane
-COPY --chown=engineer:engineer admin/README.md /home/engineer/admin/README.md
-COPY --chown=engineer:engineer admin/admin /home/engineer/admin/admin
-COPY --chown=engineer:engineer admin/admin /home/engineer/admin/.venv/lib/python3.13/site-packages/admin
-WORKDIR /home/engineer/admin
-RUN mkdir -p admin/data && chown -R engineer:engineer admin/data
+COPY --chown=engineer:engineer control-plane/control_plane /home/engineer/internal/admin/.venv/lib/python3.13/site-packages/control_plane
+COPY --chown=engineer:engineer internal/admin/admin /home/engineer/internal/admin/.venv/lib/python3.13/site-packages/admin
+WORKDIR /home/engineer
+RUN mkdir -p internal/admin/data && chown -R engineer:engineer internal/admin/data
 
 ARG FEATURE_ENVIRONMENT=
 ENV FEATURE_ENVIRONMENT=${FEATURE_ENVIRONMENT}

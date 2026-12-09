@@ -127,7 +127,7 @@ process on AWS and Azure where a serverless push would have been cheaper.
 
 ### Admin is a control plane, not a request path
 
-`CloudRun`, `CloudLogging` and the project-number IAP verification in `admin/admin/server/auth.py`
+`CloudRun`, `CloudLogging` and the project-number IAP verification in `internal/admin/admin/server/auth.py`
 were deferred through stages 1 to 6, because they are the control plane rather than the request path
 and nothing in a service depended on them. They were done afterwards, as their own pass, behind
 `IJobRunner`, `ILogReader` and `IOperatorAuth`.

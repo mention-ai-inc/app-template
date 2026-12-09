@@ -77,8 +77,8 @@ the deployed API:
 
 | File | What |
 | --- | --- |
-| `admin/admin/seed/phases/<name>.py` | A seed phase that writes through the service's REST routes with the `SeedClient`, registered in `admin/admin/seed/runner.py`. |
-| `admin/admin/seed/auth.py`, `admin/admin/seed/clients.py` | Mint the impersonation token for the service that owns the seeded data; today that is `notes`. |
+| `internal/admin/admin/seed/phases/<name>.py` | A seed phase that writes through the service's REST routes with the `SeedClient`, registered in `internal/admin/admin/seed/runner.py`. |
+| `internal/admin/admin/seed/auth.py`, `internal/admin/admin/seed/clients.py` | Mint the impersonation token for the service that owns the seeded data; today that is `notes`. |
 
 Backfills under `backfills/` go through the cloud provider's document store against a permissive
 model of their own and need none of this.

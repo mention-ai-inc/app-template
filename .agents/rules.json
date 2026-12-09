@@ -23,7 +23,7 @@
     "services/*/*/**/*.py"
   ],
   "logging": [
-    "admin/**/*.py",
+    "internal/admin/**/*.py",
     "services/**/*.py"
   ],
   "no-comments": [],

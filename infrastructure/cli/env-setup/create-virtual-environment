@@ -23,8 +23,8 @@ main() {
             "$ROOT_DIR/infrastructure/cli/env-setup/install-cloud-providers"
             ;;
         admin)
-            sync_target admin
-            "$ROOT_DIR/infrastructure/cli/env-setup/install-cloud-providers" admin
+            sync_target internal/admin
+            "$ROOT_DIR/infrastructure/cli/env-setup/install-cloud-providers" internal/admin
             ;;
         *)
             if [ -x "$LANGUAGE_HOOK" ]; then

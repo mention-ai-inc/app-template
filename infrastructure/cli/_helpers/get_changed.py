@@ -78,7 +78,7 @@ def main() -> None:
         "library": any(path.startswith(("library/", "control-plane/")) for path in paths),
         "web": any(path.startswith("apps/web/") for path in paths),
         "mcp": any(path.startswith("apps/mcp/") for path in paths),
-        "admin": any(path.startswith("admin/") for path in paths),
+        "admin": any(path.startswith("internal/admin/") for path in paths),
         "backfills": any(path.startswith(("backfills/", "control-plane/")) for path in paths),
     }
     print(json.dumps(diff))
