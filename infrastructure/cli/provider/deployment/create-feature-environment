@@ -15,6 +15,10 @@ done
 for service in "${SERVICES[@]}"; do
     infrastructure/cli/provider/deployment/deploy "$service"
 done
+for app_manifest in apps/*/pyproject.toml; do
+    [ -f "$app_manifest" ] || continue
+    infrastructure/cli/provider/deployment/deploy "$(basename "$(dirname "$app_manifest")")"
+done
 if [ "$PROJECT_ENABLE_MCP" = true ]; then
     OPTIND=1
     source infrastructure/cli/provider/deployment/run-terraform -f mcp -o apply

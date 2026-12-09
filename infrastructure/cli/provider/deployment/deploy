@@ -20,11 +20,19 @@ then
     fi
 fi
 
+is_app() {
+    [ -f "apps/$1/pyproject.toml" ]
+}
+
 build_image() {
     SERVICE_NAME=$1
 
     echo "Building Docker image for $SERVICE_NAME..."
-    source infrastructure/cli/provider/deployment/build-service $SERVICE_NAME
+    if is_app "$SERVICE_NAME"; then
+        source infrastructure/cli/provider/deployment/build-app $SERVICE_NAME
+    else
+        source infrastructure/cli/provider/deployment/build-service $SERVICE_NAME
+    fi
 }
 
 load_deployable_components() {
@@ -53,7 +61,15 @@ component_field() {
 }
 
 service_image_uri() {
-    echo "${CONTAINER_REGISTRY}/${FEATURE_ENVIRONMENT}services/$1:main"
+    if is_app "$1"; then
+        echo "${CONTAINER_REGISTRY}/${FEATURE_ENVIRONMENT}apps/$1:main"
+    else
+        echo "${CONTAINER_REGISTRY}/${FEATURE_ENVIRONMENT}services/$1:main"
+    fi
+}
+
+component_keys() {
+    jq -r --arg prefix "$1-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS"
 }
 
 deploy_component() {
@@ -77,9 +93,14 @@ deploy_service() {
 
     load_deployable_components || return 1
 
+    if [ -z "$(component_keys "$SERVICE_NAME")" ]; then
+        echo "Deployment failed: terraform has no components for $SERVICE_NAME in '${FEATURE_ENVIRONMENT:-production}'. Add it to services or apps in the services terraform.tfvars and run 'm terraform-services' first." >&2
+        return 1
+    fi
+
     build_image "$SERVICE_NAME" || return 1
 
-    for COMPONENT_KEY in $(jq -r --arg prefix "${SERVICE_NAME}-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS"); do
+    for COMPONENT_KEY in $(component_keys "$SERVICE_NAME"); do
         echo "Deploying $COMPONENT_KEY to $FEATURE_ENVIRONMENT environment..."
         deploy_component "$SERVICE_NAME" "$COMPONENT_KEY" || return 1
     done
@@ -153,6 +174,10 @@ main() {
                 build_and_deploy_service $service
             fi
         done
+        for app in $(jq -r '.python_apps[]' <<< "$CHANGED"); do
+            BUILT_SOMETHING=1
+            build_and_deploy_service "$app"
+        done
         if [[ "$PROJECT_ENABLE_WEB" == true && $(jq -r ".web" <<< $CHANGED) == "true" ]]; then
             BUILT_SOMETHING=1
             deploy_web
@@ -169,6 +194,7 @@ main() {
         echo "Invalid number of arguments. Use either:"
         echo "  deploy <service_name> <component_type> <component_name>   # To deploy a specific component"
         echo "  deploy <service_name>                                     # To deploy all components of a service"
+        echo "  deploy <app_name>                                         # To deploy all components of a backend app"
         echo "  deploy web                                                # To deploy the web app"
         echo "  deploy mcp                                                # To deploy the MCP server"
         exit 1
