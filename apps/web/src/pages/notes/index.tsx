@@ -105,20 +105,14 @@ function NoteList() {
   );
 }
 
-const STATUS_LABEL: Record<components["schemas"]["NoteStatus"], string> = {
-  pending: "Waiting to be summarized",
-  summarizing: "Being summarized",
-  summarized: "Summarized",
-};
-
 function NoteItem({ note }: { note: components["schemas"]["NoteRead"] }) {
   return (
     <li className="flex flex-col gap-2 rounded-lg border bg-card p-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-medium">{note.title}</h2>
-        <Badge variant={note.status === "summarized" ? "success" : "warning"}>
-          {STATUS_LABEL[note.status]}
-        </Badge>
+        {note.is_summarizing && (
+          <Badge variant="warning">Being summarized</Badge>
+        )}
       </div>
       {note.summary !== null && <p className="text-sm">{note.summary}</p>}
       <time

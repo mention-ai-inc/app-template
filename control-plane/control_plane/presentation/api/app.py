@@ -1,3 +1,4 @@
+import inspect
 import logging
 import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -9,9 +10,8 @@ import logfire
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.params import Depends as DependsParam
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 from fastapi.security import HTTPAuthorizationCredentials
-from starlette.routing import BaseRoute
 from starlette.types import StatelessLifespan
 from starlette.websockets import WebSocket
 
@@ -43,6 +43,11 @@ CORS_ORIGINS = [
     ),
 ]
 NO_LOG_PATHS = ["docs", "openapi", "openapi.json", "health"]
+ROUTE_ARGUMENTS = tuple(
+    argument
+    for argument in inspect.signature(APIRouter.add_api_route).parameters
+    if argument not in {"self", "path", "endpoint", "route_class_override"}
+)
 
 
 @dataclass(frozen=True)
@@ -87,22 +92,11 @@ def create_server_app(
         generate_unique_id_function=__route_name,
         lifespan=__lifespan(preloader=preloader, on_shutdown=on_shutdown),
     )
-    main_router = APIRouter(prefix=resolved_prefix)
-
-    for router in routers or []:
-        __wrap_router_in_exception_handling(router=router)
-        main_router.include_router(router)
-
-    __add_health_route(router=main_router)
-    api.include_router(main_router)
-
-    for extra_prefix, extra_routers in (routers_by_prefix or {}).items():
-        extra_router = APIRouter(prefix=extra_prefix)
-        for router in extra_routers:
-            __wrap_router_in_exception_handling(router=router)
-            extra_router.include_router(router)
-        __add_health_route(router=extra_router)
-        api.include_router(extra_router)
+    for routers_prefix, prefixed_routers in {resolved_prefix: routers, **(routers_by_prefix or {})}.items():
+        for router in prefixed_routers:
+            for route in iter_route_contexts(router.routes):
+                __add_handling_exceptions(api=api, prefix=routers_prefix, route=route)
+        __add_health_route(api=api, prefix=routers_prefix)
 
     api.add_middleware(
         CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
@@ -189,26 +183,26 @@ def __pool(
             on_shutdown=__in_sequence(*(entrypoint.on_shutdown for entrypoint in entrypoints.values())),
         )
     )
-    router = APIRouter()
-
     for name, entrypoint in entrypoints.items():
-        router.post(
+        api.router.add_api_route(
             f"{path_prefix}/{name}",
+            entrypoint.handler,
+            methods=["POST"],
             name=name,
             dependencies=dependencies or [],
             openapi_extra=entrypoint.openapi_extra,
-        )(entrypoint.handler)
+            route_class_override=ExceptionHandlingRoute,
+        )
         if dead_letter:
-            router.post(f"{path_prefix}/{name}{DEAD_LETTER_PATH_SUFFIX}", name=f"{name}_dead_letter")(
-                __acknowledge_dead_letter
+            api.router.add_api_route(
+                f"{path_prefix}/{name}{DEAD_LETTER_PATH_SUFFIX}",
+                __acknowledge_dead_letter,
+                methods=["POST"],
+                name=f"{name}_dead_letter",
+                route_class_override=ExceptionHandlingRoute,
             )
 
-    router.routes = [
-        __wrap_route_in_exception_handling(route=route) for route in router.routes if isinstance(route, APIRoute)
-    ]
-
-    __add_health_route(router=router)
-    api.include_router(router)
+    __add_health_route(api=api, prefix="")
 
     __instrument(api=api)
     return api
@@ -234,35 +228,14 @@ def __in_sequence(*callbacks: Callable[[], Awaitable[None]] | None) -> Callable[
     return run_in_sequence
 
 
-def __wrap_router_in_exception_handling(*, router: APIRouter) -> None:
-    new_routes: list[BaseRoute] = []
-    for route in router.routes:
-        if isinstance(route, APIRoute):
-            new_routes.append(__wrap_route_in_exception_handling(route=route))
-
-    router.routes = new_routes
-
-
-def __wrap_route_in_exception_handling(*, route: APIRoute) -> BaseRoute:
-    new_route = ExceptionHandlingRoute(
-        path=route.path,
-        endpoint=route.endpoint,
-        methods=route.methods,
-        name=route.name,
-        summary=route.summary,
-        description=route.description,
-        operation_id=route.operation_id,
-        status_code=route.status_code,
-        deprecated=route.deprecated,
-        include_in_schema=route.include_in_schema,
-        dependencies=route.dependencies,
-        response_class=route.response_class,
-        responses=route.responses,
-        response_model=route.response_model,
-        tags=route.tags,
-        openapi_extra=route.openapi_extra,
+def __add_handling_exceptions(*, api: FastAPI, prefix: str, route: RouteContext) -> None:
+    declared_route = route.original_route
+    if not isinstance(declared_route, APIRoute):
+        raise TypeError(f"create_server_app serves only API routes, not {declared_route!r}")
+    declared = {argument: getattr(route, argument) for argument in ROUTE_ARGUMENTS}
+    api.router.add_api_route(
+        f"{prefix}{route.path}", declared_route.endpoint, **declared, route_class_override=ExceptionHandlingRoute
     )
-    return new_route
 
 
 def __instrument(*, api: FastAPI) -> None:
@@ -294,12 +267,16 @@ def __without_credentials(value: Any, /) -> Any:
     return value
 
 
-def __add_health_route(*, router: APIRouter | FastAPI) -> None:
-    health_router = APIRouter(tags=["Health"])
-    health_router.get(HEALTH_PATH, response_model=HealthResponse, operation_id="health", summary="Health")(
-        health_handler
+def __add_health_route(*, api: FastAPI, prefix: str) -> None:
+    api.router.add_api_route(
+        f"{prefix}{HEALTH_PATH}",
+        health_handler,
+        methods=["GET"],
+        response_model=HealthResponse,
+        operation_id="health",
+        summary="Health",
+        tags=["Health"],
     )
-    router.include_router(health_router)
 
 
 def __lifespan(

@@ -10,7 +10,8 @@ a scheduled job, and the outbox triggers, and the schema-change backfills (`back
 language-neutral control plane (`control-plane/`) of ports, domain primitives and the local
 provider that every backend builds on; an admin control plane (`internal/admin/`) that launches backfills and
 seeds environments; a web app (`apps/web`), a mobile app (`apps/mobile`), and an MCP server
-(`apps/mcp`); the `m` CLI that drives all of it; and agent guidance under `.agents/`.
+(`apps/mcp`); the `m` CLI that drives all of it; and agent guidance under `.agents/`. `docs/add-service.md` and `docs/add-app.md` add a deployable;
+`docs/remove-sample.md` retires `notes`.
 
 ## Branches
 

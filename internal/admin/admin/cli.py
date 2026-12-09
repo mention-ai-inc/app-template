@@ -3,7 +3,7 @@
 Two operational concerns, one entrypoint (`m admin -- <group> <command> ...`):
 
 - `seed` — seed a feature environment with an organization, a user, and a few notes.
-- `backfill` — run schema-change migrations discovered under `admin/backfill/migrations/`.
+- `backfill` — list and run the schema-change migrations in the `backfills` image.
 """
 
 from __future__ import annotations

@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "ConfirmationRequired_NoteRead_": {
+        "properties": {
+          "confirmation": {
+            "type": "string"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/NoteRead"
+          }
+        },
+        "required": [
+          "confirmation",
+          "preview"
+        ],
+        "type": "object"
+      },
       "CreateNoteRequest": {
         "properties": {
           "body": {
@@ -41,6 +56,7 @@
         "type": "object"
       },
       "NoteRead": {
+        "description": "Omits the body and the summarizer's status; a person only needs to know whether the summary is coming.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -49,8 +65,8 @@
           "id": {
             "type": "string"
           },
-          "status": {
-            "$ref": "#/components/schemas/NoteStatus"
+          "is_summarizing": {
+            "type": "boolean"
           },
           "summary": {
             "anyOf": [
@@ -69,19 +85,40 @@
         "required": [
           "created_at",
           "id",
-          "status",
+          "is_summarizing",
           "summary",
           "title"
         ],
         "type": "object"
       },
-      "NoteStatus": {
-        "enum": [
-          "pending",
-          "summarizing",
-          "summarized"
+      "NoteRemoved": {
+        "properties": {
+          "note_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "note_id"
         ],
-        "type": "string"
+        "type": "object"
+      },
+      "RemoveNoteRequest": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "confirmation"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -142,7 +179,16 @@
         "summary": "List notes",
         "tags": [
           "Notes"
-        ]
+        ],
+        "x-tool": {
+          "asks_first": false,
+          "description": "List every note in the organization, newest first, with its id, title, when it was created and its summary; a note whose summary is still being written has no summary yet. Use it to read what the notes say or to find the id of a note the caller names.",
+          "name": "list_notes",
+          "who_may_call": [
+            "admin",
+            "member"
+          ]
+        }
       },
       "post": {
         "operationId": "create_note",
@@ -176,7 +222,78 @@
         "summary": "Create a note",
         "tags": [
           "Notes"
-        ]
+        ],
+        "x-tool": {
+          "asks_first": false,
+          "description": "Record a new note in the organization with a title and a body, both required. It returns the note at once, without a summary; the summary is written shortly afterwards and appears in list_notes.",
+          "name": "create_note",
+          "who_may_call": [
+            "admin",
+            "member"
+          ]
+        }
+      }
+    },
+    "/rest/notes/notes/{note_id}/remove": {
+      "post": {
+        "operationId": "remove_note",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConfirmationRequired_NoteRead_"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoteRemoved"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove a note",
+        "tags": [
+          "Notes"
+        ],
+        "x-tool": {
+          "asks_first": true,
+          "description": "Remove a note from the organization, for every member; an admin may remove any note, and a member only the notes they wrote. It first shows the note; once the caller confirms, it removes the note, which cannot be undone, and returns its id.",
+          "name": "remove_note",
+          "who_may_call": [
+            "admin",
+            "member"
+          ]
+        }
       }
     }
   }

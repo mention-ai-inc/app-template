@@ -11,6 +11,8 @@ export default [
   {
     ignores: [
       "apps/web/dist/**",
+      "apps/web/e2e/**",
+      "apps/web/playwright.config.ts",
       "apps/mcp/dist/**",
       "apps/web/src/components/ui/*.tsx",
       "apps/web/src/routeTree.gen.ts",
