@@ -45,6 +45,7 @@ from control_plane.logs import (
     words_withheld,
 )
 from control_plane.presentation.api.environment import ComponentType
+from control_plane.presentation.auth.caller import caller_of
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
 from control_plane.presentation.withheld_words import declares_withheld_words
 
@@ -254,11 +255,12 @@ class ExceptionHandlingRoute(APIRoute):
                 return str(body)
 
     async def __record_auth_denied(self, *, request: Request, organization_id: OrganizationID | None) -> None:
+        caller = caller_of(request)
         await record_audit_best_effort(
             action=AuditAction.AUTH_DENIED,
             resource_type="Endpoint",
             resource_id=request.url.path,
-            organization_id=organization_id,
+            organization_id=organization_id if caller is None else caller.organization_id,
             changes=None,
         )
 
