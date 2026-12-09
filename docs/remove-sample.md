@@ -61,8 +61,6 @@ service.
 Section 4 of `docs/remove-sample.language.md`: the notes value objects, events and commands in the
 backend's kernel, and the kernel tests that use `notes` as the service under test.
 
-Follow `library-dependency-sync` after the change.
-
 ## 5. Repository tooling
 
 | File | What |

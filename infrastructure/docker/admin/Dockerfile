@@ -20,12 +20,12 @@ COPY admin/uv.lock /home/engineer/admin/uv.lock
 RUN \
     cd /home/engineer/admin && \
     touch README.md && mkdir admin && touch admin/__init__.py && \
-    /root/.local/bin/uv sync --frozen
+    /root/.local/bin/uv sync --frozen --no-editable
 
 COPY control-plane/providers /home/engineer/control-plane/providers
 RUN for manifest in /home/engineer/control-plane/providers/*/pyproject.toml; do \
         [ -e "$manifest" ] || continue; \
-        /root/.local/bin/uv pip install --python /home/engineer/admin/.venv "$(dirname "$manifest")"; \
+        /root/.local/bin/uv pip install --no-editable --python /home/engineer/admin/.venv "$(dirname "$manifest")"; \
     done
 
 ENV PATH=/home/engineer/.local/bin:/home/engineer/admin/.venv/bin:${PATH}
@@ -36,6 +36,7 @@ ENV PYTHONWARNINGS="ignore::DeprecationWarning"
 COPY --chown=engineer:engineer control-plane/control_plane /home/engineer/admin/.venv/lib/python3.13/site-packages/control_plane
 COPY --chown=engineer:engineer admin/README.md /home/engineer/admin/README.md
 COPY --chown=engineer:engineer admin/admin /home/engineer/admin/admin
+COPY --chown=engineer:engineer admin/admin /home/engineer/admin/.venv/lib/python3.13/site-packages/admin
 WORKDIR /home/engineer/admin
 RUN mkdir -p admin/data && chown -R engineer:engineer admin/data
 

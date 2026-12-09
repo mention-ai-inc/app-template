@@ -31,8 +31,6 @@ Section 2 of `docs/add-service.language.md`: the ID value objects other services
 reference, the event payloads the service publishes, and the command payloads it executes, in the
 backend's kernel.
 
-Follow `library-dependency-sync` after any `control-plane` or kernel change.
-
 ## 3. Repository tooling
 
 | File | What |

@@ -22,11 +22,6 @@
     "library/library/**/*.py",
     "services/*/*/**/*.py"
   ],
-  "library-dependency-sync": [
-    "control-plane/**/*.py",
-    "library/**",
-    "services/**"
-  ],
   "logging": [
     "admin/**/*.py",
     "services/**/*.py"

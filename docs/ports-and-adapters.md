@@ -197,8 +197,8 @@ requires, and it keeps the SDKs out of `control-plane/pyproject.toml`.
 
 **Installation hooks on `main`.** `infrastructure/cli/env-setup/install-cloud-providers` and the
 `Dockerfile`s loop over `control-plane/providers/*/pyproject.toml`. The hooks stay on `main`; all
-are no-ops when only `local` is present. `m update-local-dependencies` copies provider packages into
-dependent virtual environments the same way it copies `control-plane` and `library`.
+are no-ops when only `local` is present. Provider packages are installed editable into dependent
+virtual environments, the same way `control-plane` and `library` are.
 
 ## 5. The `local` provider
 
@@ -301,11 +301,9 @@ CI work on a cloud branch.
 `_write_pbs`, `_database_string`, and `_rpc_metadata` directly. It works, but nothing about it
 generalises, and it limits what the commit port can promise. Read it before designing `ITransaction`.
 
-**Stale virtual environments.** `.agents/rules/library-dependency-sync.md` exists because this trap
-recurs, and stage 4 made it worse by adding a second local distribution. Every symptom looks like a
-real result. `m update-local-dependencies` now refreshes each `control-plane/providers/*` package
-into every dependent environment, and refreshes `control-plane` inside each provider's own
-environment as well.
+**Stale virtual environments.** Built copies of `control-plane`, `library` and the providers in
+dependent environments went stale after every edit, and every symptom looked like a real result.
+They are now editable installs, so an edit is live everywhere with no sync step.
 
 **The commands repartition.** Section 2 changes the partition key of the `commands` collection.
 Harmless in a fresh template, a migration anywhere it has already been deployed. Not yet done, and

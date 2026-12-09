@@ -34,8 +34,6 @@ init:
 	@infrastructure/cli/env-setup/init
 create-venv-%:
 	@infrastructure/cli/env-setup/create-virtual-environment $*
-update-local-dependencies:
-	@infrastructure/cli/env-setup/update-local-dependencies
 
 # code quality
 run-checks:

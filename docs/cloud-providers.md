@@ -107,7 +107,7 @@ else under a slot comes from the language branch.
 | `services/<name>/` | One deployable service per directory, `notes` being the sample. Each puts `run-server-rest`, `run-pool-<name>`, `run-job-<name>` and `run-worker-<name>` on `PATH` in its image. |
 | `backfills/` | The schema-change migrations and the `backfill` executable (`list --json`, `run <name> [--apply] [--organization-id <id>]`) that admin's backfill job runs. |
 | `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile` | The image recipes, each with its sibling `Dockerfile.dockerignore`. Build-arg `SERVICE` and the executables above are the contract the cloud branches build and deploy against. |
-| `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `update-local-dependencies`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
+| `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
 | `.agents/rules.language.json` and the rules it names | Language-specific agent rules, including a `<rule>-python` companion for each mixed rule whose prose on `main` is language-neutral. `m sync-agent-parity` merges this manifest with `.agents/rules.json`; a rule named by two manifests is an error. |
 | `.agents/skills/<skill>/LANGUAGE.md` | The language-specific supplement a skill reads first when it exists. |
 | `docs/add-service.language.md`, `docs/remove-sample.language.md` | The language-specific sections of `docs/add-service.md` and `docs/remove-sample.md`. |
@@ -272,6 +272,11 @@ A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: insta
 provider package is the whole of the configuration. Every environment that installs Python loops
 over `control-plane/providers/*/pyproject.toml` and installs what it finds, which is nothing on
 `main` and exactly one provider on a cloud branch or leaf.
+
+Local environments install `control-plane`, `library` and the providers as editable path
+dependencies, so an edit to their sources is live in every dependant's `.venv` with no sync step;
+the images stub them, run `uv sync --frozen --no-editable`, and copy the real sources into
+`site-packages` afterwards so the dependency layer stays cached.
 
 ## The control plane
 
