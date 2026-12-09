@@ -30,7 +30,7 @@ install_into() {
     local provider
     for provider in $(provider_directories); do
         echo "Installing cloud provider $(basename "$provider") into $target..."
-        uv pip install --quiet --python "$target/.venv" "$provider"
+        uv pip install --quiet --python "$target/.venv" --editable "$provider"
     done
 }
 

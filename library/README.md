@@ -47,5 +47,5 @@ the fixtures deliberately, never by regenerating them to make a test pass.
 `pyproject.toml` builds the `library` distribution (import root `library/`). Contracts live under
 `library/domain/commands/*` and `library/domain/events/*`; shared building blocks under
 `library/domain/`; shared infrastructure under `library/infrastructure/` and `library/presentation/`;
-the golden-document test is `tests/test_golden_documents.py`. Services and `admin` install it as a
-built copy, so run `m update-local-dependencies` after editing it (`.agents/rules/library-dependency-sync.md`).
+the golden-document test is `tests/test_golden_documents.py`. Its dependants install it as an
+editable path dependency, so an edit is live in their environments with no sync step.
