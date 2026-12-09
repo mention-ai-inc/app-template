@@ -58,6 +58,14 @@ def changed(repository: Path, *paths: str) -> dict[str, Any]:
     return json.loads(result.stdout)
 
 
+def test_a_removed_service_is_not_a_changed_service(repository: Path) -> None:
+    git(repository, "rm", "-q", "services/notes/pyproject.toml")
+    write(repository, "services/notes/.venv/lib/site.py")
+    write(repository, ".gitignore", ".venv/\n")
+
+    assert changed(repository)["services"] == []
+
+
 def test_a_file_directly_under_services_is_not_a_service(repository: Path) -> None:
     assert changed(repository, "services/README.md")["services"] == []
 
