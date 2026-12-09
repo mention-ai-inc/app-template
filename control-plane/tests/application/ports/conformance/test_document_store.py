@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from control_plane._testutils.concurrency import race
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
     ArrayRemove,
@@ -39,6 +40,9 @@ async def _store_document(store: SimpleStore, *, name: str) -> DocumentID:
     document_id = store.to_document_id(entity.id)
     await store.set(document_id=document_id, document_data=entity)
     return document_id
+
+
+CONCURRENT_INCREMENTS = 10
 
 
 async def _seed(store: SimpleStore, names: Sequence[str]) -> dict[str, DocumentID]:
@@ -185,6 +189,18 @@ class TestFieldWrites:
         await simple_store.mutate_fields(document_id=seeded["counted"], field_updates={"counter": Increment(4)})
 
         assert await simple_store.count(filters=[QueryFilter(field="counter", operator="==", value=7)]) == 1
+
+    async def test_concurrent_increments_lose_no_update(self, simple_store: SimpleStore) -> None:
+        document_id = (await _seed(simple_store, ("counted",)))["counted"]
+
+        async def increment(barrier: asyncio.Barrier) -> None:
+            await barrier.wait()
+            await simple_store.mutate_fields(document_id=document_id, field_updates={"counter": Increment(1)})
+
+        outcomes = await race(*[increment] * CONCURRENT_INCREMENTS)
+
+        assert outcomes == [None] * CONCURRENT_INCREMENTS
+        assert await simple_store.query_fields(fields=["counter"]) == [{"counter": CONCURRENT_INCREMENTS}]
 
     async def test_array_union_does_not_duplicate_existing_members(self, simple_store: SimpleStore) -> None:
         seeded = await _seed(simple_store, ("tagged",))
