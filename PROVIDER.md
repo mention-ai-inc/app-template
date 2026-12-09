@@ -48,3 +48,48 @@ never edit the shared file here.
   request arrives and signs an assertion whose audience is the load balancer's numeric backend
   service id, so the adapter has to resolve that id at startup and keep a project-number table.
   `control_plane_provider_gcp/cloud/` holds the REST clients all three are built on.
+
+## Persistence contracts
+
+How this provider meets `docs/ports-and-adapters.md` section 9:
+
+- **Create if absent** is Firestore's `create`, which fails with `ALREADY_EXISTS` when the document is
+  there; that answers `False`. A create Firestore aborts under contention is retried a few times and
+  then raised as `TRANSACTION_CONFLICT`. On the blob-backed store (`FireStorage`) the blobs are
+  written only after the document create wins, so a losing creator never overwrites the winner's
+  blobs.
+- **Absent reads** are transactional reads: `exists(..., uow=...)` reads through the Firestore
+  transaction, which locks the document whether or not it is there. The default database runs
+  Firestore's pessimistic concurrency, so a contender waits on that lock or is aborted rather than
+  committing over the read. A read after a write inside a block is refused as `CLOUD_ERROR`.
+- **Field queries** are a `select` projection.
+- **Expiry** needs no conversion: a `datetime` is stored as a Firestore `Timestamp`, which is the
+  form TTL acts on. `configurations/services/persistence.tf` puts a TTL policy on field `ttl` for
+  each service's `events`, `commands`, `audit` and `_idempotency_keys` collection groups
+  (`local.expiring_collections`). A TTL policy names a collection group by its id, so a partitioned
+  collection (`{service}_{partition}_{collection}`) cannot carry one; keep expiring collections
+  unpartitioned, and add a new one to that list.
+- **Named tasks** become Cloud Tasks task names (`<queue>/tasks/<name>`). There is one queue per
+  service and command, so the queue scopes the name to `(service, task)`. A duplicate answers
+  `409 ALREADY_EXISTS`, which is success. Cloud Tasks keeps a name for about an hour after its task
+  ran or was deleted, so a re-submission inside that window is dropped and one after it is delivered
+  again. A scheduled named task is both delayed and de-duplicated natively.
+
+## Tests
+
+`m test-provider-gcp` runs the mocked adapter tests, the shared task queue conformance classes against
+an in-process fake of the Cloud Tasks API (`tests/test_conformance_cloud_tasks.py`), and, when
+`FIRESTORE_EMULATOR_HOST` is set, the shared document store and transaction conformance classes
+against the Firestore emulator (`tests/test_conformance_firestore_emulator.py`; skipped otherwise).
+The emulator needs no Java on the host:
+
+```bash
+docker run -d --name firestore-emulator -p 127.0.0.1:8681:8681 \
+  gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+  gcloud emulators firestore start --host-port=0.0.0.0:8681
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8681 m test-provider-gcp
+```
+
+Two absent-read tests are expected failures there: the emulator settles lock contention by timing out
+after two seconds, which aborts an outside writer instead of the transaction and can abort both of two
+contending transactions.
