@@ -22,13 +22,29 @@ on:
         description: "Submit to store after build"
         type: boolean
         default: true
+  pull_request:
+    types:
+      - closed
+    branches:
+      - main
+
+concurrency:
+  group: mobile-deployment
+  cancel-in-progress: false
 
 jobs:
   build-and-submit:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'mobile'))
     runs-on: ubuntu-latest
+    env:
+      PROFILE: ${{ github.event_name == 'pull_request' && 'production' || inputs.profile }}
+      PLATFORM: ${{ github.event_name == 'pull_request' && 'ios' || inputs.platform }}
+      SUBMIT: ${{ github.event_name == 'pull_request' || inputs.submit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
 
       - name: Check mobile is enabled
         id: project
@@ -62,15 +78,15 @@ jobs:
         run: |
           eas build \
             --non-interactive \
-            --profile ${{ inputs.profile }} \
-            --platform ${{ inputs.platform }}
+            --profile "$PROFILE" \
+            --platform "$PLATFORM"
 
       - name: Submit
-        if: inputs.submit && steps.project.outputs.mobile == 'true'
+        if: env.SUBMIT == 'true' && steps.project.outputs.mobile == 'true'
         working-directory: apps/mobile
         run: |
           eas submit \
             --non-interactive \
             --latest \
-            --profile ${{ inputs.profile }} \
-            --platform ${{ inputs.platform }}
+            --profile "$PROFILE" \
+            --platform "$PLATFORM"
