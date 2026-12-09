@@ -2,17 +2,23 @@
   "aggregate-state-vs-status": [
     "control-plane/control_plane/domain/**/*.py",
     "library/library/domain/**/*.py",
-    "services/*/*/domain/**/*.py"
+    "services/*/*/**/domain/**/*.py"
   ],
   "application-layer-dependencies": [
-    "services/*/*/application/**/*.py",
-    "services/*/tests/application/**/*.py"
+    "services/*/*/**/application/**/*.py",
+    "services/*/tests/**/application/**/*.py"
   ],
+  "drive-the-browser": [],
   "glossary": [
     "docs/product/glossary.md",
     "docs/product/prds/**",
     "library/library/domain/**/*.py",
-    "services/*/*/domain/**/*.py"
+    "services/*/*/**/domain/**/*.py"
+  ],
+  "hot-aggregates-stay-light": [
+    "services/*/*/**/domain/aggregates/**/*.py",
+    "services/*/*/**/domain/projections/**/*.py",
+    "services/*/*/**/application/**/*.py"
   ],
   "id-field-names": [
     "**/*.py"
@@ -31,8 +37,9 @@
     "backfills/backfills/**/*.py",
     "control-plane/control_plane/domain/**/*.py",
     "library/library/domain/**/*.py",
-    "services/*/*/domain/**/*.py"
+    "services/*/*/**/domain/**/*.py"
   ],
+  "no-silent-workarounds": [],
   "prd-structure": [
     "docs/product/prds/**"
   ],
@@ -40,6 +47,12 @@
     "apps/web/**",
     "apps/mobile/**"
   ],
+  "publish-the-rule-not-its-result": [
+    "control-plane/control_plane/**/*.py",
+    "library/library/**/*.py",
+    "services/*/*/**/*.py"
+  ],
+  "pull-request-labels": [],
   "python-class-methods": [
     "**/*.py"
   ],
@@ -53,26 +66,30 @@
     "**/*.py"
   ],
   "query-indexes": [
-    "services/*/*/infrastructure/**/*.py"
+    "services/*/*/**/infrastructure/**/*.py"
   ],
   "react-components-and-data": [
     "**/*.tsx"
   ],
   "read-after-write": [
     "control-plane/control_plane/providers/**/*.py",
-    "services/*/*/application/**/*.py",
-    "services/*/tests/application/**/*.py"
+    "services/*/*/**/application/**/*.py",
+    "services/*/tests/**/application/**/*.py"
   ],
   "read-models": [
     "apps/mcp/src/**",
     "apps/mobile/**",
     "apps/web/src/**",
     "packages/acme-api-client/src/**",
-    "services/*/*/application/**/dtos.py",
-    "services/*/*/infrastructure/queries/**/*.py",
-    "services/*/*/presentation/servers/rest/routers/**/*.py"
+    "services/*/*/**/application/**/dtos.py",
+    "services/*/*/**/infrastructure/queries/**/*.py",
+    "services/*/*/**/presentation/servers/rest/routers/**/*.py"
   ],
-  "service-communication": [],
+  "service-boundaries": [],
+  "service-modules": [
+    "services/*/*/**/*.py",
+    "services/*/pyproject.toml"
+  ],
   "typescript-imports-and-types": [
     "**/*.ts",
     "**/*.tsx"
@@ -82,8 +99,8 @@
     "apps/web/**"
   ],
   "unit-of-work-scope": [
-    "services/*/*/application/**/*.py",
-    "services/*/tests/application/**/*.py"
+    "services/*/*/**/application/**/*.py",
+    "services/*/tests/**/application/**/*.py"
   ],
   "value-object-str-wraps": [
     "**/*.py"

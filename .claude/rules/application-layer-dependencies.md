@@ -1,7 +1,7 @@
 ---
 paths:
-  - "services/*/*/application/**/*.py"
-  - "services/*/tests/application/**/*.py"
+  - "services/*/*/**/application/**/*.py"
+  - "services/*/tests/**/application/**/*.py"
 ---
 
 ## Application-layer dependencies: use cases never depend on other use cases
@@ -25,7 +25,7 @@ Two clean fixes for a use-case → use-case dependency. The choice is about cohe
 - The logic is cohesive with what the caller is already doing (often a loop step the caller already has the surrounding control flow for).
 - The caller doesn't gain much by hiding the implementation behind another class.
 
-**Extract an application service** in the feature's application `services/` directory. Best when:
+**Extract an application service** in the feature's application `services/` directory, or in the module's application `services/` directory in a module-first service, where it is the module's public surface for other modules (`service-modules`). Best when:
 - Two or more use cases (or other services) genuinely need the same orchestration step.
 - The step is a cohesive unit on its own (e.g. "summarize a note" — has its own name and lifecycle separate from the use cases that trigger it).
 - It owns its own unit-of-work block and reads cleanly as an independent unit.

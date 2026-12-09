@@ -16,7 +16,7 @@ manifest and lockfile, and the components the cloud branches deploy without read
 `infrastructure/docker/services/Dockerfile` (also from the language branch) builds that image from
 build-arg `SERVICE`, and `infrastructure/cli/language/service-components` lists the components each
 service declares. Services talk to each other only through commands and events over the outbox; see
-`.agents/rules/service-communication.md`.
+`.agents/rules/service-boundaries.md`.
 
 `docs/add-service.md` lists every place a new service is registered and `docs/remove-sample.md`
 retires `notes`.

@@ -31,7 +31,9 @@ Shared guidance is canonical under `.agents/`:
 
 ## Service communication
 
-Services talk to each other only through commands and events via the outbox. Synchronous service-to-service calls (REST, gRPC, imported clients) are strictly banned; see `.agents/rules/service-communication.md`.
+Services talk to each other only through commands and events via the outbox. Synchronous service-to-service calls (REST, gRPC, imported clients) and reads of another service's storage are banned; see `.agents/rules/service-boundaries.md`.
+
+A service is laid out layer-first (`services/<svc>/<svc>_service/<layer>/`) until it outgrows that; a large one is split into modules whose imports form a DAG enforced by import contracts (`.agents/rules/service-modules.md`).
 
 ## Product documentation
 
