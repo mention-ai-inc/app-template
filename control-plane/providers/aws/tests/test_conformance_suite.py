@@ -17,6 +17,7 @@ from tests.application.ports.conformance.test_document_store import (
     TestSubcollections,
 )
 from tests.application.ports.conformance.test_event_bus import TestPublishing, TestWhatReachesTheTopic
+from tests.application.ports.conformance.test_idempotency_keys import TestIdempotencyKeys, keys, records
 from tests.application.ports.conformance.test_identity import TestServiceIdentity, TestSignedTokens, TestVerifyingKeys
 from tests.application.ports.conformance.test_job_runner import (
     TestReadingAJob,
@@ -69,6 +70,7 @@ __all__ = [
     "TestExpiry",
     "TestFieldQuery",
     "TestFieldWrites",
+    "TestIdempotencyKeys",
     "TestListing",
     "TestNamedTasks",
     "TestOptimisticConcurrency",
@@ -90,6 +92,8 @@ __all__ = [
     "TestVerifyingKeys",
     "TestWhatReachesTheTopic",
     "TestWritesOutsideTheTransaction",
+    "keys",
+    "records",
     "test_a_limit_caps_the_lines_returned",
     "test_a_scoped_resource_name_carries_the_feature_environment",
     "test_a_scoped_resource_name_keeps_the_resource_name",
@@ -106,3 +110,5 @@ __all__ = [
     "test_the_region_is_a_non_empty_string",
     "test_the_same_headers_identify_the_same_operator",
 ]
+
+NOT_APPLICABLE: dict[str, str] = {}
