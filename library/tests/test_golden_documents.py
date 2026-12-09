@@ -43,7 +43,7 @@ from library.presentation.service.triggers.submit_command import submit_command
 
 FIXTURES = Path(__file__).resolve().parents[2] / "control-plane/tests/fixtures/documents"
 
-FIXED_TIME = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+FIXED_TIME = datetime(2099, 1, 2, 3, 4, 5, tzinfo=UTC)
 ORGANIZATION_ID = OrganizationID("org_golden")
 NOTE_ID = NoteID("note-golden")
 COMMAND_ID = CommandID("command-golden")
@@ -79,7 +79,6 @@ def _golden_environment(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) 
     monkeypatch.delenv("FEATURE_ENVIRONMENT", raising=False)
     for module in CLOCK_MODULES:
         mocker.patch(module, wraps=datetime).now.return_value = FIXED_TIME
-    mocker.patch("control_plane.providers.local.database._has_expired", return_value=False)
     mocker.patch("control_plane.domain.audit.event.AuditEventID", return_value=AUDIT_EVENT_ID)
     LocalDatabase.clear()
     set_cloud_provider(LOCAL_PROVIDER)
@@ -201,5 +200,5 @@ async def test_a_published_message_matches_the_golden_document() -> None:
 
 
 def test_the_fixed_timestamps_are_what_the_fixtures_say() -> None:
-    assert to_jsonable_python(FIXED_TIME) == "2026-01-02T03:04:05Z"
-    assert to_jsonable_python(FIXED_TIME + timedelta(days=1)) == "2026-01-03T03:04:05Z"
+    assert to_jsonable_python(FIXED_TIME) == "2099-01-02T03:04:05Z"
+    assert to_jsonable_python(FIXED_TIME + timedelta(days=1)) == "2099-01-03T03:04:05Z"
