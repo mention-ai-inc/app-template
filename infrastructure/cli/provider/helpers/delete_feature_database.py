@@ -2,20 +2,14 @@ import os
 from typing import Any
 
 import boto3
+from feature_resources import feature_table_name, required_feature_environment
 
 from control_plane_provider_aws.transactions import PARTITION_KEY_ATTRIBUTE, SORT_KEY_ATTRIBUTE
 
-feature_environment = os.environ["FEATURE_ENVIRONMENT"]
-table_name = os.environ.get("DYNAMODB_TABLE_NAME") or f"{feature_environment}acme"
-dynamodb: Any = boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1"))
-table: Any = dynamodb.Table(table_name)
 
-
-def delete_feature_environment() -> None:
-    if not feature_environment or not table_name.startswith(feature_environment):
-        raise SystemExit(
-            f"Refusing to empty '{table_name}': it is not the table of feature environment '{feature_environment}'"
-        )
+def delete_feature_environment(*, feature_environment: str, configured_table_name: str | None, dynamodb: Any) -> int:
+    table_name = feature_table_name(feature_environment, configured=configured_table_name)
+    table: Any = dynamodb.Table(table_name)
 
     print(f"Deleting every document in '{table_name}' for feature environment '{feature_environment}'")
 
@@ -40,7 +34,12 @@ def delete_feature_environment() -> None:
         arguments["ExclusiveStartKey"] = cursor
 
     print(f"Deleted {deleted} documents from '{table_name}'")
+    return deleted
 
 
 if __name__ == "__main__":
-    delete_feature_environment()
+    delete_feature_environment(
+        feature_environment=required_feature_environment(),
+        configured_table_name=os.environ.get("DYNAMODB_TABLE_NAME"),
+        dynamodb=boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1")),
+    )
