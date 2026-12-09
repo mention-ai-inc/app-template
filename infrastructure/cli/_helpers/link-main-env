@@ -1,0 +1,15 @@
+#!/bin/bash
+
+worktree_root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+main_root=$(dirname "$common_dir")
+
+if [ "$common_dir" != "$main_root/.git" ] || [ "$worktree_root" = "$main_root" ]; then
+    exit 0
+fi
+
+if [ -f "$main_root/.env" ] && [ ! -e "$worktree_root/.env" ] && [ ! -L "$worktree_root/.env" ]; then
+    ln -s "$main_root/.env" "$worktree_root/.env"
+fi
+
+exit 0

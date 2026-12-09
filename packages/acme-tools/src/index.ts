@@ -25,6 +25,11 @@ export interface ManifestTool {
   body_fields: string[];
 }
 
+export interface ConfirmationPreview {
+  preview: Record<string, unknown>;
+  confirmation: string;
+}
+
 export interface ToolRequest {
   method: string;
   path: string;
@@ -34,6 +39,8 @@ export interface ToolRequest {
 export class ManifestError extends Error {
   override name = "ManifestError";
 }
+
+const FAILED = "The tool failed.";
 
 const STRING_LIST_FIELDS = [
   "path_params",
@@ -194,4 +201,24 @@ export function buildRequest(
       .map((name) => [name, args[name]]),
   );
   return { method: tool.method, path, body };
+}
+
+export function refusal(text: string): string {
+  try {
+    const detail: unknown = JSON.parse(text)?.detail;
+    if (detail) {
+      return typeof detail === "string" ? detail : JSON.stringify(detail);
+    }
+  } catch {
+    return text || FAILED;
+  }
+  return text || FAILED;
+}
+
+export function isPreview(data: unknown): data is ConfirmationPreview {
+  return (
+    isRecord(data) &&
+    typeof data.confirmation === "string" &&
+    isRecord(data.preview)
+  );
 }
