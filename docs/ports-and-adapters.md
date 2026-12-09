@@ -519,7 +519,10 @@ A key identifies a request by `sha256` of the path, the caller's organization an
 member, organization or route is a different request. The body is not part of it. A first request
 claims the key, and a 2xx answer of at most `IdempotencyKeyPolicy.MAX_KEPT_BYTES` (280 000, so its
 base64 fits a DynamoDB item) is kept; a repeat is answered with it and `Idempotent-Replayed: true`
-without running the handler. A repeat while the first runs polls for ten seconds, then answers 409
+without running the handler. A larger 2xx answer, or one that is streamed rather than held in memory,
+is not kept: the key is released, except on an `at_most_once` route, where the answer was given and
+so the outcome is left unknown and every repeat answers 410 as below; such a route should answer
+small. A repeat while the first runs polls for ten seconds, then answers 409
 with `Retry-After` and `Idempotency-Key-Status: in_progress`. A failure we raise (`ApplicationError`,
 `DomainError`, `InfrastructureError`, `PresentationError`, `HTTPException`, a validation error)
 releases the key. Any other failure releases it too, except on an `at_most_once` route, where it

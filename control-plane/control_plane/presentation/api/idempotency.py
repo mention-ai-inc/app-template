@@ -100,17 +100,16 @@ async def keep_claimed_response(request: Request, /, *, response: Response) -> N
     if held is None:
         return
     body = getattr(response, "body", None)
-    is_kept = (
-        200 <= response.status_code < 300
-        and isinstance(body, bytes)
-        and (held.idempotency.at_most_once or len(body) <= IdempotencyKeyPolicy.MAX_KEPT_BYTES)
-    )
+    succeeded = 200 <= response.status_code < 300
     try:
-        if is_kept and isinstance(body, bytes):
+        if succeeded and isinstance(body, bytes) and len(body) <= IdempotencyKeyPolicy.MAX_KEPT_BYTES:
             await held.keys.keep(
                 held.key_id,
                 response=KeptResponse(status_code=response.status_code, body=body, media_type=response.media_type),
             )
+        elif succeeded and held.idempotency.at_most_once:
+            add_log_context(idempotency_outcome="unknown")
+            await held.keys.leave_unknown(held.key_id)
         else:
             await held.keys.release(held.key_id)
     except Exception as error:

@@ -42,6 +42,9 @@ class Line(BaseModel):
     text: str
 
 
+LONGER_THAN_KEPT = "x" * (IdempotencyKeyPolicy.MAX_KEPT_BYTES + 1)
+
+
 class Calls:
     def __init__(self) -> None:
         self.count = 0
@@ -311,6 +314,29 @@ async def test_an_at_most_once_claim_abandoned_past_its_lease_is_not_taken_over(
     assert calls.count == 1
 
 
+async def test_an_at_most_once_answer_too_large_to_keep_is_never_repeated(
+    keys: InMemoryIdempotencyKeys, calls: Calls
+) -> None:
+    async with __client(keys, calls) as client:
+        first = await client.post("/rest/notes/messages/long", headers=__headers(key="push_1"))
+        retried = await client.post("/rest/notes/messages/long", headers=__headers(key="push_1"))
+
+    assert first.status_code == 200
+    assert retried.status_code == 410
+    assert retried.headers["Idempotency-Key-Status"] == "outcome_unknown"
+    assert calls.count == 1
+
+
+async def test_a_tool_answer_too_large_to_keep_releases_its_key(keys: InMemoryIdempotencyKeys, calls: Calls) -> None:
+    async with __client(keys, calls) as client:
+        await client.post("/rest/notes/long", headers=__headers(key="toolu_1"))
+        retried = await client.post("/rest/notes/long", headers=__headers(key="toolu_1"))
+
+    assert retried.status_code == 200
+    assert calls.count == 2
+    assert keys.claims == {}
+
+
 async def test_a_withheld_route_replays_without_logging_its_words(
     keys: InMemoryIdempotencyKeys, calls: Calls, mocker: MockerFixture
 ) -> None:
@@ -400,6 +426,19 @@ def __router(calls: Calls) -> APIRouter:
     @router.post("/messages", openapi_extra=idempotent(at_most_once=True))
     async def post_message() -> Invited:  # pyright: ignore[reportUnusedFunction]
         return await run()
+
+    @router.post("/messages/long", openapi_extra=idempotent(at_most_once=True))
+    async def post_long_message() -> Line:  # pyright: ignore[reportUnusedFunction]
+        await run()
+        return Line(text=LONGER_THAN_KEPT)
+
+    @router.post(
+        "/long",
+        openapi_extra=tool(name="long", description="Long.", who_may_call=(UserRole.ADMIN,), asks_first=False),
+    )
+    async def long() -> Line:  # pyright: ignore[reportUnusedFunction]
+        await run()
+        return Line(text=LONGER_THAN_KEPT)
 
     @router.post(
         "/lines",
