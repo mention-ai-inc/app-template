@@ -88,3 +88,25 @@ resource "aws_iam_role_policy" "admin-service-assumption" {
   role   = module.admin-task-role.name
   policy = data.aws_iam_policy_document.admin-service-assumption.json
 }
+
+locals {
+  service_signing_key_arns = values(data.terraform_remote_state.services.outputs.service_signing_key_arns)
+}
+
+data "aws_iam_policy_document" "admin-impersonation-signing" {
+  count = length(local.service_signing_key_arns) > 0 ? 1 : 0
+
+  statement {
+    effect    = "Allow"
+    actions   = ["kms:DescribeKey", "kms:Sign"]
+    resources = local.service_signing_key_arns
+  }
+}
+
+resource "aws_iam_role_policy" "admin-impersonation-signing" {
+  count = length(local.service_signing_key_arns) > 0 ? 1 : 0
+
+  name   = "${local.feature_environment}admin-sign-as-services"
+  role   = module.admin-task-role.name
+  policy = data.aws_iam_policy_document.admin-impersonation-signing[0].json
+}

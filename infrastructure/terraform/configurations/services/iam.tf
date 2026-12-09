@@ -1,7 +1,7 @@
 module "permissions" {
   source = "../../modules/permissions"
 
-  services = keys(var.services)
+  services = keys(local.deployables)
 }
 
 module "task-execution-role" {
@@ -17,7 +17,7 @@ module "task-execution-role" {
 
 module "service-task-role" {
   source   = "../../modules/iam-task-role"
-  for_each = toset(keys(var.services))
+  for_each = toset(keys(local.deployables))
 
   role_name = "${local.feature_environment}${each.value}-s"
   actions = concat(
@@ -53,8 +53,8 @@ module "default-task-role" {
 }
 
 output "service_task_role_arns" {
-  description = "ARNs of the per-service task roles, keyed by service name."
-  value       = { for service, role in module.service-task-role : service => role.arn }
+  description = "ARNs of the per-service task roles, keyed by service name. Apps are left out: nothing assumes an app's role."
+  value       = { for service, role in module.service-task-role : service => role.arn if contains(keys(var.services), service) }
 }
 
 output "task_execution_role_arn" {
