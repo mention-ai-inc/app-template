@@ -1,15 +1,17 @@
 import copy
+import math
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, Self, cast
 
 from azure.cosmos.aio import ContainerProxy
-from azure.cosmos.exceptions import CosmosResourceNotFoundError
+from azure.cosmos.exceptions import CosmosResourceExistsError, CosmosResourceNotFoundError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
+    EXPIRY_FIELD,
     ArrayRemove,
     ArrayUnion,
     DocumentID,
@@ -33,20 +35,24 @@ DOCUMENT_ID_FIELD = "documentId"
 ENTITY_ID_FIELD = "entityId"
 PARTITION_KEY_FIELD = "partitionKey"
 ORGANIZATION_FIELD = "organization_id"
+EXPIRES_AT_FIELD = "expiresAt"
 ETAG_FIELD = "_etag"
+TIMESTAMP_FIELD = "_ts"
+NEVER_EXPIRES = -1
+SHORTEST_TIME_TO_LIVE_SECONDS = 1
 SUBCOLLECTION_METADATA_FIELD = "_subcollection_metadata"
 SUBCOLLECTION_SEPARATOR = "|"
-COSMOS_SYSTEM_FIELDS = frozenset({"_rid", "_self", ETAG_FIELD, "_attachments", "_ts"})
+COSMOS_SYSTEM_FIELDS = frozenset({"_rid", "_self", ETAG_FIELD, "_attachments", TIMESTAMP_FIELD})
 RESERVED_FIELDS = COSMOS_SYSTEM_FIELDS | {
     "id",
     DOCUMENT_TYPE_FIELD,
     DOCUMENT_ID_FIELD,
     ENTITY_ID_FIELD,
     PARTITION_KEY_FIELD,
+    EXPIRES_AT_FIELD,
 }
 ILLEGAL_ID_CHARACTERS = ("/", "\\", "?", "#")
 SQL_COMPARISONS = {"==": "=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<="}
-COMPUTED_UPDATES = (Increment, ArrayUnion, ArrayRemove)
 
 NoPartitionSelectedError = InfrastructureError(
     error_type=InfrastructureErrorType.QUERY_ERROR, message="Must select an Organization ID to use this collection"
@@ -59,6 +65,74 @@ def to_cosmos_value(value: Any, /) -> Any:
     if isinstance(value, (list, tuple)):
         return [to_cosmos_value(member) for member in cast(list[Any], value)]
     return value
+
+
+def to_expiry_instant(value: Any, /) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value))
+
+
+def to_seconds_to_live(expires_at: datetime | None, /, *, now: datetime) -> int:
+    if expires_at is None:
+        return NEVER_EXPIRES
+    return max(SHORTEST_TIME_TO_LIVE_SECONDS, math.ceil((expires_at - now).total_seconds()))
+
+
+def to_expiry_fields(expiry: Any, /, *, now: datetime) -> dict[str, Any]:
+    expires_at = to_expiry_instant(expiry)
+    return {
+        EXPIRY_FIELD: to_seconds_to_live(expires_at, now=now),
+        EXPIRES_AT_FIELD: None if expires_at is None else expires_at.astimezone(UTC).isoformat(),
+    }
+
+
+def holds_expiry(item: dict[str, Any], /) -> bool:
+    return EXPIRES_AT_FIELD in item or EXPIRY_FIELD in item
+
+
+def to_stored_expiry(item: dict[str, Any], /) -> datetime | None:
+    if EXPIRES_AT_FIELD in item:
+        return to_expiry_instant(item[EXPIRES_AT_FIELD])
+
+    stored = item.get(EXPIRY_FIELD)
+    if isinstance(stored, str):
+        return to_expiry_instant(stored)
+    if isinstance(stored, int) and not isinstance(stored, bool) and stored > 0 and TIMESTAMP_FIELD in item:
+        return datetime.fromtimestamp(item[TIMESTAMP_FIELD] + stored, UTC)
+    return None
+
+
+def to_stored_field(field: str, /) -> str:
+    return EXPIRES_AT_FIELD if field == EXPIRY_FIELD else field
+
+
+def to_projected_fields(fields: list[str], /) -> list[str]:
+    projected: list[str] = []
+    for field in fields:
+        if field == "id":
+            projected.append(ENTITY_ID_FIELD)
+        elif field == EXPIRY_FIELD:
+            projected.extend([EXPIRES_AT_FIELD, EXPIRY_FIELD, TIMESTAMP_FIELD])
+        else:
+            projected.append(field)
+    return list(dict.fromkeys(projected))
+
+
+def to_selected_fields(item: dict[str, Any], /, *, fields: list[str]) -> dict[str, Any]:
+    selected: dict[str, Any] = {}
+    for field in fields:
+        if field == "id":
+            if ENTITY_ID_FIELD in item:
+                selected[field] = item[ENTITY_ID_FIELD]
+        elif field == EXPIRY_FIELD:
+            if holds_expiry(item):
+                selected[field] = to_stored_expiry(item)
+        elif field in item:
+            selected[field] = item[field]
+    return selected
 
 
 def to_cosmos_id(*, document_type: str, document_id: DocumentID) -> str:
@@ -87,6 +161,8 @@ def to_cosmos_item(
     *, document_type: str, document_id: DocumentID, partition_value: str, record: dict[str, Any]
 ) -> dict[str, Any]:
     body = {field: value for field, value in record.items() if field not in RESERVED_FIELDS}
+    if EXPIRY_FIELD in record:
+        body.update(to_expiry_fields(record[EXPIRY_FIELD], now=datetime.now(UTC)))
     return {
         **body,
         "id": to_cosmos_id(document_type=document_type, document_id=document_id),
@@ -99,14 +175,30 @@ def to_cosmos_item(
 
 def to_record(item: dict[str, Any], /) -> dict[str, Any]:
     record = {field: value for field, value in item.items() if field not in RESERVED_FIELDS}
+    if holds_expiry(item):
+        record[EXPIRY_FIELD] = to_stored_expiry(item)
     record["id"] = item[ENTITY_ID_FIELD]
     return record
 
 
-def to_patch_operations(field_updates: dict[str, FieldUpdate], /, *, item: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
+def to_patch_operations(
+    field_updates: dict[str, FieldUpdate], /, *, item: dict[str, Any], now: datetime
+) -> list[dict[str, Any]]:
+    operations = [
         {"op": "set", "path": f"/{field}", "value": to_patched_value(update, item=item, field=field)}
         for field, update in field_updates.items()
+        if field != EXPIRY_FIELD
+    ]
+
+    if EXPIRY_FIELD in field_updates:
+        expiry: Any = field_updates[EXPIRY_FIELD]
+    elif holds_expiry(item):
+        expiry = to_stored_expiry(item)
+    else:
+        return operations
+
+    return operations + [
+        {"op": "set", "path": f"/{field}", "value": value} for field, value in to_expiry_fields(expiry, now=now).items()
     ]
 
 
@@ -209,11 +301,20 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
     async def get_many(
         self, *, document_ids: list[DocumentID], uow: CosmosTransaction | None = None, ignore_missing: bool = False
     ) -> list[EntityT]:
+        self.__guard_read(uow)
         entities: list[EntityT] = []
         for document_id in document_ids:
-            if ignore_missing and await self.__read(document_id=document_id) is None:
-                continue
-            entities.append(await self.get(document_id=document_id, uow=uow))
+            item = await self.__read(document_id=document_id)
+            self.__record_read(uow, document_id=document_id, item=item)
+            if item is None:
+                if ignore_missing:
+                    continue
+                raise ApplicationError(
+                    error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+                    message=f"{self._collection_id} entity with ID {document_id} not found",
+                    public_message="The requested resource was not found",
+                )
+            entities.append(self._model.model_validate(await self.__hydrate(item=item, deep=True)))
         return entities
 
     async def set(
@@ -268,11 +369,33 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
             partition_value=partition_value,
         )
 
+    async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
+        if self._model.get_subentity_names():
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
+                message=f"{self._model.__name__} has subentities, so it is never created in one write.",
+            )
+
+        record = document_data.model_dump(mode="json")
+        partition_value = self.__resolved_partition_value(record=record)
+        try:
+            await self.__container().create_item(
+                body=to_cosmos_item(
+                    document_type=self._collection_id,
+                    document_id=document_id,
+                    partition_value=partition_value,
+                    record={**record, SUBCOLLECTION_METADATA_FIELD: {}},
+                )
+            )
+        except CosmosResourceExistsError:
+            return False
+        return True
+
     async def update_fields(
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: CosmosTransaction
     ) -> None:
         cosmos_id = to_cosmos_id(document_type=self._collection_id, document_id=document_id)
-        item = None if self.__updates_are_self_contained(field_updates) else await self.__read(document_id=document_id)
+        item = await self.__read(document_id=document_id)
 
         if item is None and self._active_partition_key is None:
             raise ApplicationError(
@@ -289,7 +412,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
                 partition_value=item[PARTITION_KEY_FIELD] if item is not None else self.active_partition_key,
                 operation="patch",
                 item=None,
-                patch_operations=to_patch_operations(field_updates, item=item or {}),
+                patch_operations=to_patch_operations(field_updates, item=item or {}, now=datetime.now(UTC)),
                 etag=uow.read_etags.get((self.container_name, cosmos_id)),
             )
         )
@@ -309,12 +432,12 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         await self.__container().patch_item(
             item=item["id"],
             partition_key=item[PARTITION_KEY_FIELD],
-            patch_operations=to_patch_operations(field_updates, item=item),
+            patch_operations=to_patch_operations(field_updates, item=item, now=datetime.now(UTC)),
         )
 
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:
         item = await self.__read(document_id=document_id)
-        record = {} if item is None else {field: value for field, value in item.items() if field not in RESERVED_FIELDS}
+        record: dict[str, Any] = {"id": document_id} if item is None else to_record(item)
         merged = {**record, **{field: to_cosmos_value(value) for field, value in document_data.items()}}
         partition_value = (
             item[PARTITION_KEY_FIELD] if item is not None else self.__resolved_partition_value(record=merged)
@@ -325,7 +448,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
                 document_type=self._collection_id,
                 document_id=document_id,
                 partition_value=partition_value,
-                record={**merged, "id": item[ENTITY_ID_FIELD] if item is not None else document_id},
+                record={**merged, "id": record["id"]},
             )
         )
 
@@ -405,6 +528,13 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         )
         return [DocumentID(item[DOCUMENT_ID_FIELD]) for item in items]
 
+    async def query_fields(
+        self, *, fields: list[str], filters: list[QueryFilter] | None = None
+    ) -> list[dict[str, Any]]:
+        projection = ", ".join(f"c.{field}" for field in to_projected_fields(fields))
+        items = await self.__run_query(projection=projection, filters=filters, cursor=None, limit=None, sort_by=None)
+        return [to_selected_fields(item, fields=fields) for item in items]
+
     async def query_one(self, *, filters: list[QueryFilter], uow: CosmosTransaction | None = None) -> EntityT | None:
         results = await self.query(filters=filters, uow=uow)
 
@@ -420,8 +550,11 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
 
         return results.entities[0]
 
-    async def exists(self, *, document_id: DocumentID) -> bool:
-        return await self.__read(document_id=document_id) is not None
+    async def exists(self, *, document_id: DocumentID, uow: CosmosTransaction | None = None) -> bool:
+        self.__guard_read(uow)
+        item = await self.__read(document_id=document_id)
+        self.__record_read(uow, document_id=document_id, item=item)
+        return item is not None
 
     def __container(self) -> ContainerProxy:
         return AzureClients.container(self.container_name)
@@ -430,11 +563,6 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         if self._active_partition_key is not None:
             return self._active_partition_key
         return to_partition_value(collection_id=self._collection_id, record=record)
-
-    def __updates_are_self_contained(self, field_updates: dict[str, FieldUpdate], /) -> bool:
-        if self._active_partition_key is None:
-            return False
-        return not any(isinstance(update, COMPUTED_UPDATES) for update in field_updates.values())
 
     async def __read(self, *, document_id: DocumentID) -> dict[str, Any] | None:
         cosmos_id = to_cosmos_id(document_type=self._collection_id, document_id=document_id)
@@ -501,13 +629,15 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         for index, query_filter in enumerate(filters or []):
             name = f"@filter{index}"
             parameters.append({"name": name, "value": to_cosmos_value(query_filter.value)})
-            conditions.append(to_sql_condition(field=query_filter.field, operator=query_filter.operator, name=name))
+            conditions.append(
+                to_sql_condition(field=to_stored_field(query_filter.field), operator=query_filter.operator, name=name)
+            )
 
         comparison = "<" if sort_by is not None and sort_by.direction == "DESCENDING" else ">"
         for index, (field, value) in enumerate((cursor or {}).items()):
             name = f"@cursor{index}"
             parameters.append({"name": name, "value": to_cosmos_value(value)})
-            conditions.append(f"c.{field} {comparison} {name}")
+            conditions.append(f"c.{to_stored_field(field)} {comparison} {name}")
 
         return f" WHERE {' AND '.join(conditions)}", parameters
 
@@ -523,9 +653,10 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         where, parameters = self.__where(filters=filters, cursor=cursor, sort_by=sort_by)
         order_by = ""
         if sort_by is not None:
-            order_by = f" ORDER BY c.{sort_by.field} {'DESC' if sort_by.direction == 'DESCENDING' else 'ASC'}"
+            direction = "DESC" if sort_by.direction == "DESCENDING" else "ASC"
+            order_by = f" ORDER BY c.{to_stored_field(sort_by.field)} {direction}"
         elif cursor:
-            order_by = " ORDER BY " + ", ".join(f"c.{field} ASC" for field in cursor)
+            order_by = " ORDER BY " + ", ".join(f"c.{to_stored_field(field)} ASC" for field in cursor)
 
         page = "" if limit is None else f" OFFSET 0 LIMIT {limit}"
         query = f"SELECT {projection} FROM c{where}{order_by}{page}"
@@ -537,16 +668,18 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
             await self.__container().upsert_item(body=item)
             return
 
+        read_key = (self.container_name, item["id"])
+        seen_absent = read_key in uow.read_etags and uow.read_etags[read_key] is None
         uow.has_written = True
         uow.writes.append(
             BufferedWrite(
                 container_name=self.container_name,
                 cosmos_id=item["id"],
                 partition_value=partition_value,
-                operation="upsert",
+                operation="create" if seen_absent else "upsert",
                 item=item,
                 patch_operations=None,
-                etag=uow.read_etags.get((self.container_name, item["id"])),
+                etag=uow.read_etags.get(read_key),
             )
         )
 

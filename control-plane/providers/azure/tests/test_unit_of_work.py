@@ -81,6 +81,17 @@ class TestTheBatch:
         operations, _ = batches[0]
         assert operations[0][2] == {"if_match_etag": "etag-1"}
 
+    async def test_a_document_seen_absent_is_written_as_a_create_that_fails_if_it_appeared(
+        self, batches: list[tuple[list[tuple[str, tuple[object, ...], dict[str, object]]], str]]
+    ) -> None:
+        transaction = CosmosTransaction()
+        transaction.writes = [buffered(cosmos_id="a", operation="create")]
+
+        await commit(transaction)
+
+        operations, _ = batches[0]
+        assert operations == [("create", ({"id": "a"},), {})]
+
     async def test_writing_the_same_document_twice_collapses_to_its_last_state(
         self, batches: list[tuple[list[tuple[str, tuple[object, ...], dict[str, object]]], str]]
     ) -> None:

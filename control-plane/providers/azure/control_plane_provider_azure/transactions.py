@@ -10,7 +10,7 @@ class BufferedWrite:
     container_name: str
     cosmos_id: str
     partition_value: str
-    operation: Literal["upsert", "delete", "patch"]
+    operation: Literal["create", "upsert", "delete", "patch"]
     item: dict[str, Any] | None
     patch_operations: list[dict[str, Any]] | None
     etag: str | None
@@ -21,6 +21,8 @@ class BufferedWrite:
             return ("delete", (self.cosmos_id,), conditions)
         if self.operation == "patch":
             return ("patch", (self.cosmos_id, self.patch_operations or []), conditions)
+        if self.operation == "create":
+            return ("create", (self.item or {},), {})
         return ("upsert", (self.item or {},), conditions)
 
 

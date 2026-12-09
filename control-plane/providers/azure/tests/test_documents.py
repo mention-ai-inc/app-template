@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -9,14 +9,19 @@ from control_plane_provider_azure.documents import (
     DOCUMENT_ID_FIELD,
     DOCUMENT_TYPE_FIELD,
     ENTITY_ID_FIELD,
+    EXPIRES_AT_FIELD,
+    NEVER_EXPIRES,
     PARTITION_KEY_FIELD,
     CosmosDocumentStore,
     to_cosmos_id,
     to_cosmos_item,
     to_cosmos_value,
+    to_expiry_fields,
     to_partition_value,
     to_patch_operations,
+    to_projected_fields,
     to_record,
+    to_selected_fields,
     to_sql_condition,
     to_subcollection_type,
 )
@@ -25,6 +30,8 @@ from tests.infrastructure.persistence.mocks import CompositeSubId, IntSubId, Mai
 
 ORGANIZATION_ID = "org_1"
 DOCUMENT_ID = DocumentID("main_1")
+NOW = datetime(2026, 1, 1, 12, 0, 0, 400000, tzinfo=UTC)
+EXPIRES_AT = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
 
 
 def store(*, collection: str = "simple") -> CosmosDocumentStore[MainEntity, MockPartitionKey]:
@@ -128,24 +135,89 @@ class TestIdentities:
 
 class TestFieldUpdates:
     def test_an_increment_is_resolved_against_the_value_that_was_read(self) -> None:
-        operations = to_patch_operations({"counter": Increment(3)}, item={"counter": 4})
+        operations = to_patch_operations({"counter": Increment(3)}, item={"counter": 4}, now=NOW)
 
         assert operations == [{"op": "set", "path": "/counter", "value": 7}]
 
     def test_an_increment_of_an_absent_field_starts_from_zero(self) -> None:
-        assert to_patch_operations({"counter": Increment(3)}, item={}) == [
+        assert to_patch_operations({"counter": Increment(3)}, item={}, now=NOW) == [
             {"op": "set", "path": "/counter", "value": 3}
         ]
 
     def test_an_array_union_does_not_duplicate_a_member_that_is_already_there(self) -> None:
-        operations = to_patch_operations({"tags": ArrayUnion(["x", "y"])}, item={"tags": ["x"]})
+        operations = to_patch_operations({"tags": ArrayUnion(["x", "y"])}, item={"tags": ["x"]}, now=NOW)
 
         assert operations == [{"op": "set", "path": "/tags", "value": ["x", "y"]}]
 
     def test_an_array_remove_drops_the_named_members(self) -> None:
-        operations = to_patch_operations({"tags": ArrayRemove(["x"])}, item={"tags": ["x", "y"]})
+        operations = to_patch_operations({"tags": ArrayRemove(["x"])}, item={"tags": ["x", "y"]}, now=NOW)
 
         assert operations == [{"op": "set", "path": "/tags", "value": ["y"]}]
+
+
+class TestExpiry:
+    def test_the_expiry_becomes_whole_seconds_to_live_beside_the_absolute_instant(self) -> None:
+        fields = to_expiry_fields(EXPIRES_AT, now=NOW)
+
+        assert fields == {"ttl": 86400, EXPIRES_AT_FIELD: "2026-01-02T12:00:00+00:00"}
+
+    def test_an_expiry_already_past_lives_the_shortest_time_cosmos_allows(self) -> None:
+        assert to_expiry_fields(NOW - timedelta(hours=1), now=NOW)["ttl"] == 1
+
+    def test_no_expiry_never_expires(self) -> None:
+        assert to_expiry_fields(None, now=NOW) == {"ttl": NEVER_EXPIRES, EXPIRES_AT_FIELD: None}
+
+    def test_an_item_reads_back_the_absolute_instant_rather_than_the_seconds(self) -> None:
+        item = to_cosmos_item(
+            document_type="notes_expiring",
+            document_id=DOCUMENT_ID,
+            partition_value=ORGANIZATION_ID,
+            record={"id": "main_1", "ttl": "2026-01-02T12:00:00Z"},
+        )
+
+        assert isinstance(item["ttl"], int)
+        assert to_record({**item, "_ts": 1})["ttl"] == EXPIRES_AT
+
+    def test_an_item_written_with_an_iso_string_ttl_still_reads_back_its_instant(self) -> None:
+        item = {ENTITY_ID_FIELD: "main_1", "ttl": "2026-01-02T12:00:00+00:00", "_ts": 1}
+
+        assert to_record(item)["ttl"] == EXPIRES_AT
+
+    def test_an_item_holding_only_seconds_to_live_reads_back_from_its_last_write(self) -> None:
+        item = {ENTITY_ID_FIELD: "main_1", "ttl": 60, "_ts": int(EXPIRES_AT.timestamp()) - 60}
+
+        assert to_record(item)["ttl"] == EXPIRES_AT
+
+    def test_a_patch_that_leaves_the_expiry_alone_restarts_its_seconds_from_now(self) -> None:
+        stored = {"ttl": 5, EXPIRES_AT_FIELD: "2026-01-02T12:00:00+00:00"}
+
+        operations = to_patch_operations({"name": "renamed"}, item=stored, now=NOW)
+
+        assert {"op": "set", "path": "/ttl", "value": 86400} in operations
+        assert {"op": "set", "path": f"/{EXPIRES_AT_FIELD}", "value": "2026-01-02T12:00:00+00:00"} in operations
+
+    def test_a_patch_of_a_document_without_expiry_adds_none(self) -> None:
+        assert to_patch_operations({"name": "renamed"}, item={"name": "x"}, now=NOW) == [
+            {"op": "set", "path": "/name", "value": "renamed"}
+        ]
+
+    def test_a_patch_that_sets_the_expiry_stores_it_natively(self) -> None:
+        operations = to_patch_operations({"ttl": EXPIRES_AT}, item={}, now=NOW)
+
+        assert operations == [
+            {"op": "set", "path": "/ttl", "value": 86400},
+            {"op": "set", "path": f"/{EXPIRES_AT_FIELD}", "value": "2026-01-02T12:00:00+00:00"},
+        ]
+
+
+class TestFieldSelection:
+    def test_the_entity_id_and_the_expiry_are_projected_from_where_they_are_stored(self) -> None:
+        assert to_projected_fields(["id", "ttl", "name"]) == [ENTITY_ID_FIELD, EXPIRES_AT_FIELD, "ttl", "_ts", "name"]
+
+    def test_a_projected_item_comes_back_in_the_port_form(self) -> None:
+        item = {ENTITY_ID_FIELD: "main_1", EXPIRES_AT_FIELD: "2026-01-02T12:00:00+00:00", "ttl": 9, "_ts": 1}
+
+        assert to_selected_fields(item, fields=["id", "ttl", "name"]) == {"id": "main_1", "ttl": EXPIRES_AT}
 
 
 class TestQueryTranslation:
