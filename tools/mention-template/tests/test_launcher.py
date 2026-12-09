@@ -393,3 +393,15 @@ def test_invalid_resume_does_not_launch(product: Path) -> None:
     shutil.rmtree(product / ".git")
     with pytest.raises(ValueError):
         agents.validate_project(product)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_web_sentry_follows_the_monitoring_choice(product: Path, enabled: bool) -> None:
+    config = setup.load(product / setup.CONFIG)
+    config["monitoring"]["sentry"] = enabled
+    setup.save(product / setup.CONFIG, config)
+    with patch.object(setup, "regenerate"):
+        setup.configure(product, True)
+    assert setup.load(product / "infrastructure/terraform/configurations/web/project.auto.tfvars.json") == {
+        "enable_sentry": enabled
+    }

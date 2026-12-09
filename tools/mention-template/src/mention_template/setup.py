@@ -389,6 +389,9 @@ def render(root: Path, config: dict[str, Any], files: dict[str, str]) -> dict[st
         outputs[f"infrastructure/terraform/configurations/{component}/project.auto.tfvars.json"] = (
             json.dumps(settings, indent=2) + "\n"
         ).encode()
+    outputs["infrastructure/terraform/configurations/web/project.auto.tfvars.json"] = (
+        json.dumps({"enable_sentry": settings["enable_sentry"]}, indent=2) + "\n"
+    ).encode()
     return outputs
 
 

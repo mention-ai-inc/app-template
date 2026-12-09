@@ -109,7 +109,7 @@ m doctor -- --stage demo
 
 Creation deploys services and the configured surfaces. Health polling stops after ten minutes with an error; inspect the deployment logs and retry after fixing the cause. Terraform or build failures must stop the sequence.
 
-Open the web URL reported by deployment. Sign in, select an organization, create a note, and wait for a nonempty summary. Reload to verify persistence. Record the revision and actual results in `docs/setup-verification.md`; health checks alone are not a successful walkthrough.
+Open the web URL reported by deployment. Sign in, select an organization, create a note, and wait for a nonempty summary. Reload to verify persistence. Record the revision and actual results in `docs/setup-verification.md`; health checks alone are not a successful walkthrough. Once walk users exist in the development Clerk instance, `FEATURE_ENVIRONMENT=demo m run-walk` repeats the sign-in and note path (`W-001`) in a browser; `apps/web/README.md` lists the variables it needs. It does not wait for the summary.
 
 For a failed deployment, retain the environment while diagnosing. To remove demo when you are ready:
 
