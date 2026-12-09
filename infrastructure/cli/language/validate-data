@@ -1,0 +1,61 @@
+#!/bin/bash
+
+unset VIRTUAL_ENV
+
+source infrastructure/cli/language/helpers/packages.sh
+
+SERVICES=()
+ORGANIZATION_ARGUMENTS=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --service)
+            SERVICES+=("$2")
+            shift 2
+            ;;
+        --service=*)
+            SERVICES+=("${1#--service=}")
+            shift
+            ;;
+        --organization-id)
+            ORGANIZATION_ARGUMENTS+=(--organization-id "$2")
+            shift 2
+            ;;
+        --organization-id=*)
+            ORGANIZATION_ARGUMENTS+=(--organization-id "${1#--organization-id=}")
+            shift
+            ;;
+        *)
+            echo "Unknown argument $1. Usage: validate-data [--service <name>]... [--organization-id <id>]..." >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ ${#SERVICES[@]} -eq 0 ]; then
+    for package in $(service_packages); do
+        SERVICES+=("${package#services/}")
+    done
+fi
+
+for service in "${SERVICES[@]}"; do
+    if [ ! -f "services/$service/pyproject.toml" ]; then
+        echo "No service named $service under services/." >&2
+        exit 2
+    fi
+done
+
+EXIT_CODE=0
+for service in "${SERVICES[@]}"; do
+    if [ ! -d "services/$service/.venv" ]; then
+        infrastructure/cli/language/create-virtual-environment "services/$service" >&2 || exit 2
+    fi
+    SERVICE="$service" uv run --project "services/$service" python -m library.presentation.validate_data \
+        --service "$service" "${ORGANIZATION_ARGUMENTS[@]}"
+    SERVICE_EXIT_CODE=$?
+    if [ $SERVICE_EXIT_CODE -gt $EXIT_CODE ]; then
+        EXIT_CODE=$SERVICE_EXIT_CODE
+    fi
+done
+
+exit $EXIT_CODE

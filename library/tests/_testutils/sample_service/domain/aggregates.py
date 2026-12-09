@@ -1,4 +1,5 @@
 from abc import abstractmethod
+from typing import Any
 
 from control_plane.domain.events.base import EventPayload
 from control_plane.domain.value_objects.core import IDValueObject
@@ -24,3 +25,6 @@ class Shipment(Aggregate[ParcelID, EventPayload, CommandPayload]):
 class Crate(Shipment):
     def destination(self) -> str:
         return "depot"
+
+
+AGGREGATES: list[type[Aggregate[Any, Any, Any]]] = [Parcel, Crate]
