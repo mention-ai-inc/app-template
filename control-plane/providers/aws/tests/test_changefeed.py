@@ -18,6 +18,10 @@ class Note(BaseModel):
     revisions: int
 
 
+class ExpiringNote(Note):
+    ttl: datetime
+
+
 def _request(payload: Any) -> Request:
     body = json.dumps(payload).encode()
 
@@ -69,6 +73,15 @@ class TestDocumentChangeFeed:
         feed = DynamoDbStreamRecord(Note)
 
         assert await feed(_request({"Records": [_record(NEW_IMAGE)]})) == Note(id="note_1", title="A note", revisions=2)
+
+    async def test_a_native_expiry_comes_back_as_the_same_instant(self) -> None:
+        expires_at = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+        feed = DynamoDbStreamRecord(ExpiringNote)
+
+        expiring = await feed(_request(_record({**NEW_IMAGE, "ttl": {"N": str(int(expires_at.timestamp()))}})))
+
+        assert expiring is not None
+        assert expiring.ttl == expires_at
 
     async def test_a_removal_carries_no_new_image_and_yields_nothing(self) -> None:
         feed = DynamoDbStreamRecord(Note)

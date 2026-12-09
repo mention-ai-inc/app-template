@@ -6,7 +6,10 @@ from tests.application.ports.conformance.test_blob_store import (
 )
 from tests.application.ports.conformance.test_document_store import (
     TestCollectionNaming,
+    TestCreateIfAbsent,
     TestDocumentIdentifiers,
+    TestExpiry,
+    TestFieldQuery,
     TestFieldWrites,
     TestPartitioning,
     TestQuerying,
@@ -43,8 +46,10 @@ from tests.application.ports.conformance.test_secret_store import (
     test_accessing_a_secret_version_returns_a_string,
     test_an_explicit_version_is_accepted,
 )
-from tests.application.ports.conformance.test_task_queue import TestEnqueueing, TestTaskUrls
+from tests.application.ports.conformance.test_task_queue import TestEnqueueing, TestNamedTasks, TestTaskUrls
 from tests.application.ports.conformance.test_transactions import (
+    TestAbsentReads,
+    TestAfterCommit,
     TestAtomicity,
     TestOptimisticConcurrency,
     TestUnitOfWorkLifecycle,
@@ -53,13 +58,19 @@ from tests.application.ports.conformance.test_transactions import (
 )
 
 __all__ = [
+    "TestAbsentReads",
+    "TestAfterCommit",
     "TestAtomicity",
     "TestCollectionNaming",
     "TestContent",
+    "TestCreateIfAbsent",
     "TestDocumentIdentifiers",
     "TestEnqueueing",
+    "TestExpiry",
+    "TestFieldQuery",
     "TestFieldWrites",
     "TestListing",
+    "TestNamedTasks",
     "TestOptimisticConcurrency",
     "TestPartitioning",
     "TestPathConventions",

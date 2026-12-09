@@ -28,20 +28,64 @@ One DynamoDB table holds every collection.
 | --- | --- |
 | `pk` | `<feature environment><service>_<collection>#<document id>` |
 | `sk` | `root` for the document, `sub#<subentity name>#<subdocument id>` for a subentity |
-| `_collection` | the collection id, on root items only — the hash key of the `collection-index` GSI |
+| `_collection` | the collection id, on root items only — the hash key of the collection GSI (`gsi1`) |
 | `_document_id` | the document id — the range key of that GSI |
 | `_version` | an integer bumped on every write; the optimistic-concurrency token |
 | `_subcollection_metadata` | subdocument ids per subentity name, as on the other providers |
+| `ttl` | the port's `EXPIRY_FIELD`, as a Number of whole epoch seconds; the table's TTL attribute |
 
 A document and its subentities share one partition key, so reading a document deeply is one `Query`
 and writing it is one transaction. Collection-wide reads (`query`, `count`, `query_ids`) go through
-the sparse `collection-index` GSI, which only root items enter.
+the sparse collection GSI, which only root items enter.
 
 A unit of work buffers its writes and commits them with one `TransactWriteItems`. Every document
 read inside the block is pinned: a write to that document carries `ConditionExpression
 _version = <the version that was read>`, and a document that was only read gets a `ConditionCheck`.
 DynamoDB cancels the transaction if any condition fails, and the adapter turns that into
 `ApplicationError(TRANSACTION_CONFLICT)`.
+
+`exists(..., uow=...)` pins what it saw the same way. A document seen absent is pinned at version 0,
+which becomes `attribute_not_exists(pk)` on the write or on a `ConditionCheck`, so two blocks that
+both see a document absent and both `set` it end with one commit and one conflict.
+
+`create` is a single `PutItem` with `attribute_not_exists(pk)` outside any unit of work; a failed
+condition answers `False`. A model with subentities is refused, because its subdocuments are
+separate items that one conditional put cannot cover.
+
+`query_fields` reads the collection GSI with a `ProjectionExpression` naming the requested fields
+and the filtered ones, filters in the adapter, and returns only the requested fields.
+
+### Expiry
+
+`to_item`, `from_item` and the update expressions treat the `ttl` field specially: an aware
+`datetime` is written as a Number of epoch seconds, rounded up so a document never expires before
+the instant it was given, and a Number is read back as the aware `datetime`. The change feed
+converts it back too. The table's TTL is enabled on `ttl` in
+`infrastructure/terraform/modules/dynamodb-table/`. DynamoDB deletes an expired item within a few
+days, not at the instant, so an expired document may still be read until then.
+
+Items written before this conversion hold `ttl` as an ISO string. They read back as the same aware
+`datetime`, but DynamoDB never expires them; they expire once something rewrites their `ttl`.
+
+## Named tasks
+
+`SqsTaskQueue.add_task(..., name=...)` sends to the same standard queue as an unnamed task, so a
+named task keeps its delay. Before sending it claims the name with a conditional `PutItem` in the
+document table, at `pk = <feature environment>task-name#<service>#<task>#<name>`, `sk = root`. The
+item has no `_collection`, so it stays out of the collection GSI, and no trigger's partition prefix
+matches it. A claim that already exists means the task was already submitted: the call returns
+without sending. A failed send deletes the claim so a retry can submit again.
+
+A claim holds its name for one hour after the later of submission and the task's scheduled time.
+It carries that instant as its `ttl`, so DynamoDB removes it, and the claim condition
+(`attribute_not_exists(pk) OR ttl < now`) treats a claim past it as gone even before DynamoDB has
+deleted it. An hour covers the port's five-minute floor and every outbox re-submission of a
+delayed command up to its delivery, and matches what Cloud Tasks keeps a name for.
+
+The pool driver honours a scheduled time beyond the 15-minute `DelaySeconds` ceiling: a command
+received before its `scheduled_time` is sent back to its queue with the remaining delay, up to 15
+minutes at a time, and the received copy is deleted. It is not delivered early, and the deferral
+does not count against the queue's receive limit.
 
 ## Configuration
 
@@ -50,7 +94,8 @@ DynamoDB cancels the transaction if any condition fails, and the adapter turns t
 | `AWS_REGION` | Region for every client. |
 | `AWS_ACCOUNT_ID` | Deployment id; looked up with STS when absent. |
 | `AWS_ENDPOINT_URL` | Points every client at a local emulator. Presigning ignores it. |
-| `DYNAMODB_TABLE_NAME` | The one document table. |
+| `DYNAMODB_TABLE_NAME` | The one document table, which also holds named-task claims. |
+| `DYNAMODB_COLLECTION_INDEX` | The collection GSI; `gsi1` by default. |
 | `EVENT_TOPIC_ARNS_JSON` | Topic name to topic ARN, for the event bus. |
 | `SQS_EXECUTOR_QUEUES_JSON` | `"<service>:<command>"` to queue URL. |
 | `SQS_LISTENER_QUEUES_JSON` | `"<service>:<listener>"` to the list of queue URLs. |
@@ -68,7 +113,8 @@ for the routes the pool serves, and dispatches each message into the same FastAP
 over `httpx.ASGITransport`, at the path the cloud would have called.
 
 - A command message is an envelope from `SqsTaskQueue.add_task`, so the driver unwraps it and
-  restores the body, query parameters, and headers the executor route expects.
+  restores the body, query parameters, and headers the executor route expects. A command whose
+  `scheduled_time` has not arrived goes back on its queue delayed instead (see Named tasks).
 - A listener message is the SNS notification, posted through unchanged for `SnsMessageParser`.
 - A trigger message is an EventBridge Pipes batch of DynamoDB stream records, so the driver posts
   each record separately and keeps the message until every one of them is accepted.
@@ -91,8 +137,12 @@ dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS c
 - **`ArrayUnion` and `ArrayRemove` cost a read.** DynamoDB cannot deduplicate a list server side, so
   the adapter reads the document, computes the new list, and writes it back under a version
   condition. `Increment` and plain assignments are native `ADD` and `SET` and cost nothing extra.
-- **Scheduled tasks reach 15 minutes.** `DelaySeconds` caps there, and the adapter clamps to it.
-  Anything further out wants EventBridge Scheduler rather than a delayed message.
+- **A task scheduled further out than 15 minutes costs a round trip per 15 minutes.**
+  `DelaySeconds` caps there, so the pool driver re-sends an early command with the remaining delay
+  until its time arrives.
+- **Named-task de-duplication is the adapter's, not SQS's.** SQS FIFO de-duplicates but takes no
+  per-message delay, so names are claimed in DynamoDB and the queue stays standard. SQS standard
+  still delivers at least once, so an executor must still tolerate a rare repeat delivery.
 - **`ITaskQueue.get_url` names a pool that does not listen.** An ECS pool has no inbound address at
   all — it polls. The URL identifies the pool and the command, and is the path the driver replays.
 - **`IIdentity.id_token` is a KMS-signed JWT.** AWS has no equivalent of GCP's minted ID token; a

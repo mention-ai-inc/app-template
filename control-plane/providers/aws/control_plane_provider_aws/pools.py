@@ -1,9 +1,11 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import signal
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 import httpx
@@ -12,6 +14,7 @@ from fastapi import FastAPI
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane_provider_aws.clients import client
+from control_plane_provider_aws.messaging import MAXIMUM_DELAY_SECONDS
 
 type ComponentKind = Literal["executor", "listener", "trigger"]
 
@@ -136,6 +139,8 @@ class SqsPoolDriver:
     ) -> None:
         async with permits:
             try:
+                if subscription.kind == "executor" and await self.__defer_if_early(message, subscription=subscription):
+                    return
                 delivered = await self.__deliver(message, subscription=subscription, dispatcher=dispatcher)
             except Exception as error:
                 self._logger.error(f"{subscription.path} raised while handling an SQS message: {error}")
@@ -162,6 +167,25 @@ class SqsPoolDriver:
                 )
                 return False
 
+        return True
+
+    async def __defer_if_early(self, message: dict[str, Any], /, *, subscription: QueueSubscription) -> bool:
+        body = str(message.get("Body", ""))
+        scheduled_time = json.loads(body).get("scheduled_time")
+        if scheduled_time is None:
+            return False
+
+        remaining = math.ceil((datetime.fromisoformat(str(scheduled_time)) - datetime.now(UTC)).total_seconds())
+        if remaining <= 0:
+            return False
+
+        async with client("sqs") as sqs:
+            await sqs.send_message(
+                QueueUrl=subscription.queue_url,
+                MessageBody=body,
+                DelaySeconds=min(remaining, MAXIMUM_DELAY_SECONDS),
+            )
+        await self.__acknowledge(message, subscription=subscription)
         return True
 
     async def __post_command(

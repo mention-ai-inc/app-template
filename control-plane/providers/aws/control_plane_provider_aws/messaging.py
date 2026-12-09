@@ -1,18 +1,33 @@
 import base64
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
+from botocore.exceptions import ClientError
+
+from control_plane.application.ports.documents import EXPIRY_FIELD
 from control_plane.application.ports.eventbus import OutboundMessage
+from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
 from control_plane.conventions import COMMAND_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_aws.clients import client, get_account_id, get_region, scope_resource_name
+from control_plane_provider_aws.clients import (
+    client,
+    error_code,
+    get_account_id,
+    get_document_table_name,
+    get_region,
+    scope_resource_name,
+)
+from control_plane_provider_aws.serialization import to_attribute_value, to_epoch_seconds, to_item
+from control_plane_provider_aws.transactions import PARTITION_KEY_ATTRIBUTE, ROOT_SORT_KEY, SORT_KEY_ATTRIBUTE
 
 PUBLISH_BATCH_LIMIT = 10
 MAXIMUM_DELAY_SECONDS = 900
 POOL_HOST_SUFFIX = "ecs.internal"
+TASK_NAME_WINDOW = timedelta(hours=1)
+TASK_NAME_PARTITION_PREFIX = "task-name#"
 
 
 class SnsEventBus:
@@ -82,7 +97,13 @@ class SqsTaskQueue:
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
         scheduled_time: datetime | None = None,
+        name: str | None = None,
     ) -> None:
+        if name is not None and not await self.__claim_name(
+            service=service, task=task, name=name, scheduled_time=scheduled_time
+        ):
+            return
+
         payload = {
             "service": service,
             "task": task,
@@ -90,14 +111,20 @@ class SqsTaskQueue:
             "params": params,
             "headers": headers,
             "scheduled_time": None if scheduled_time is None else scheduled_time.isoformat(),
+            "name": name,
         }
 
-        async with client("sqs") as sqs:
-            await sqs.send_message(
-                QueueUrl=await self.queue_url(service=service, task=task),
-                MessageBody=json.dumps(payload),
-                DelaySeconds=self.delay_seconds(scheduled_time),
-            )
+        try:
+            async with client("sqs") as sqs:
+                await sqs.send_message(
+                    QueueUrl=await self.queue_url(service=service, task=task),
+                    MessageBody=json.dumps(payload),
+                    DelaySeconds=self.delay_seconds(scheduled_time),
+                )
+        except BaseException:
+            if name is not None:
+                await self.__release_name(service=service, task=task, name=name)
+            raise
 
     def delay_seconds(self, scheduled_time: datetime | None, /) -> int:
         if scheduled_time is None:
@@ -116,3 +143,53 @@ class SqsTaskQueue:
 
     def queue_name(self, *, service: str, task: str) -> str:
         return scope_resource_name(f"{service.replace('_', '-')}-c-{task.replace('_', '-')}")
+
+    def name_partition_key(self, *, service: str, task: str, name: str) -> str:
+        return scope_resource_name(f"{TASK_NAME_PARTITION_PREFIX}{service}#{task}#{name}")
+
+    async def __claim_name(self, *, service: str, task: str, name: str, scheduled_time: datetime | None) -> bool:
+        if TASK_NAME_PATTERN.fullmatch(name) is None:
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.VALIDATION_ERROR,
+                message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
+            )
+
+        now = datetime.now(UTC)
+        delivered_by = now if scheduled_time is None else max(now, scheduled_time)
+        item = to_item(
+            {
+                PARTITION_KEY_ATTRIBUTE: self.name_partition_key(service=service, task=task, name=name),
+                SORT_KEY_ATTRIBUTE: ROOT_SORT_KEY,
+                EXPIRY_FIELD: delivered_by + TASK_NAME_WINDOW,
+            }
+        )
+
+        try:
+            async with client("dynamodb") as dynamodb:
+                await dynamodb.put_item(
+                    TableName=get_document_table_name(),
+                    Item=item,
+                    ConditionExpression="attribute_not_exists(#partition_key_name) OR #expiry_name < :now",
+                    ExpressionAttributeNames={
+                        "#partition_key_name": PARTITION_KEY_ATTRIBUTE,
+                        "#expiry_name": EXPIRY_FIELD,
+                    },
+                    ExpressionAttributeValues={":now": to_attribute_value(to_epoch_seconds(now))},
+                )
+        except ClientError as error:
+            if error_code(error) == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
+
+    async def __release_name(self, *, service: str, task: str, name: str) -> None:
+        async with client("dynamodb") as dynamodb:
+            await dynamodb.delete_item(
+                TableName=get_document_table_name(),
+                Key={
+                    PARTITION_KEY_ATTRIBUTE: to_attribute_value(
+                        self.name_partition_key(service=service, task=task, name=name)
+                    ),
+                    SORT_KEY_ATTRIBUTE: to_attribute_value(ROOT_SORT_KEY),
+                },
+            )

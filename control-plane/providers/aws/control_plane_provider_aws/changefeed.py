@@ -6,7 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane_provider_aws.dynamodb import INTERNAL_ATTRIBUTES
-from control_plane_provider_aws.serialization import from_attribute_value
+from control_plane_provider_aws.serialization import from_field_attribute_value
 
 NEW_IMAGE_FIELD = "NewImage"
 OLD_IMAGE_FIELD = "OldImage"
@@ -30,7 +30,7 @@ class DynamoDbStreamRecord[DataT: BaseModel]:
             return None
 
         document = {
-            name: from_attribute_value(attribute_value)
+            name: from_field_attribute_value(name, attribute_value)
             for name, attribute_value in image.items()
             if name not in INTERNAL_ATTRIBUTES
         }

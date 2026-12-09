@@ -11,6 +11,8 @@ from tests.application.ports.conformance.conftest import (
     blob_store,  # noqa: F401
     conformance_job,  # noqa: F401
     event_bus,  # noqa: F401
+    expiring_store,  # noqa: F401
+    expiry_probe,  # noqa: F401
     identity,  # noqa: F401
     job_runner,  # noqa: F401
     log_reader,  # noqa: F401
@@ -32,6 +34,8 @@ __all__ = [
     "blob_store",
     "conformance_job",
     "event_bus",
+    "expiring_store",
+    "expiry_probe",
     "identity",
     "job_runner",
     "log_reader",

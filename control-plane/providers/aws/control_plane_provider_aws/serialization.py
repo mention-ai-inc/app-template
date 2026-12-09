@@ -1,11 +1,14 @@
+import math
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Any, cast
 from uuid import UUID
 
 from boto3.dynamodb.types import TypeDeserializer, TypeSerializer
+
+from control_plane.application.ports.documents import EXPIRY_FIELD
 
 AttributeValue = dict[str, Any]
 
@@ -23,11 +26,43 @@ def from_attribute_value(attribute_value: AttributeValue, /) -> Any:
 
 
 def to_item(document: Mapping[str, Any], /) -> dict[str, AttributeValue]:
-    return {name: to_attribute_value(value) for name, value in document.items()}
+    return {name: to_field_attribute_value(name, value) for name, value in document.items()}
 
 
 def from_item(item: Mapping[str, AttributeValue], /) -> dict[str, Any]:
-    return {name: from_attribute_value(attribute_value) for name, attribute_value in item.items()}
+    return {name: from_field_attribute_value(name, attribute_value) for name, attribute_value in item.items()}
+
+
+def to_field_attribute_value(name: str, value: Any, /) -> AttributeValue:
+    if name == EXPIRY_FIELD and isinstance(value, datetime):
+        return to_attribute_value(to_epoch_seconds(value))
+    return to_attribute_value(value)
+
+
+def from_field_attribute_value(name: str, attribute_value: AttributeValue, /) -> Any:
+    value = from_attribute_value(attribute_value)
+    if name != EXPIRY_FIELD:
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return datetime.fromtimestamp(value, UTC)
+    if isinstance(value, str):
+        return _from_legacy_iso_expiry(value)
+    return value
+
+
+def to_epoch_seconds(instant: datetime, /) -> int:
+    return math.ceil(_as_aware(instant).timestamp())
+
+
+def _from_legacy_iso_expiry(value: str, /) -> datetime | str:
+    try:
+        return _as_aware(datetime.fromisoformat(value))
+    except ValueError:
+        return value
+
+
+def _as_aware(instant: datetime, /) -> datetime:
+    return instant if instant.tzinfo is not None else instant.replace(tzinfo=UTC)
 
 
 def to_storable(value: Any, /) -> Any:
