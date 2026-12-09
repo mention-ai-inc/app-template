@@ -57,6 +57,23 @@ locals {
     }
     individual_roles = {}
   }
+  apps = {
+    roles = {
+      host = [
+        "roles/artifactregistry.reader",
+        "roles/cloudtasks.viewer",
+        "roles/compute.networkUser",
+        "roles/logging.logWriter",
+        "roles/pubsub.subscriber",
+        "roles/pubsub.publisher",
+        "roles/run.invoker",
+        "roles/secretmanager.secretAccessor",
+      ]
+      operations = [
+        "roles/secretmanager.secretAccessor",
+      ]
+    }
+  }
   github_actions = {
     roles = {
       host = [

@@ -79,6 +79,12 @@ variable "services" {
   description = "A map of service names to the infrastructure settings for their components."
 }
 
+variable "apps" {
+  type        = any
+  description = "A map of backend app names (deployables under apps/ that own no aggregates and store nothing) to the infrastructure settings for their servers, pools, listeners, executors and jobs, shaped like a service's entry without triggers or firestore_indexes."
+  default     = {}
+}
+
 # events
 variable "topics" {
   type        = map(map(string))

@@ -16,6 +16,30 @@ module "service-service-account" {
   user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
 }
 
+module "app-service-account" {
+  source   = "../../modules/service-account"
+  for_each = toset(keys(var.apps))
+
+  project_id         = local.project
+  account_id         = "${local.feature_environment}${each.value}-a"
+  roles              = module.permissions.app_roles.host
+  user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
+}
+
+resource "google_project_iam_member" "app-operations-permissions" {
+  for_each = {
+    for pair in flatten([
+      for app in keys(var.apps) : [
+        for role in module.permissions.app_roles.operations : { app = app, role = role, key = "${app}-${role}" }
+      ]
+    ]) : pair.key => pair
+  }
+
+  project = var.operations_project_id
+  role    = each.value.role
+  member  = "serviceAccount:${module.app-service-account[each.value.app].email}"
+}
+
 # grant service account permissions in the operations project
 resource "google_project_iam_member" "service-operations-permissions" {
   for_each = {
@@ -54,6 +78,20 @@ resource "google_service_account_iam_member" "cross-service-impersonation" {
   service_account_id = module.service-service-account[each.value.target_service].account_uri
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${module.service-service-account[each.value.impersonator_service].email}"
+}
+
+resource "google_service_account_iam_member" "app-impersonation-by-services" {
+  for_each = {
+    for pair in flatten([
+      for app in keys(var.apps) : [
+        for service in keys(var.services) : { app = app, service = service, key = "${app}-impersonated-by-${service}" }
+      ]
+    ]) : pair.key => pair
+  }
+
+  service_account_id = module.app-service-account[each.value.app].account_uri
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${module.service-service-account[each.value.service].email}"
 }
 
 module "persistence-service-account" {

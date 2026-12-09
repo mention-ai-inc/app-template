@@ -1,3 +1,7 @@
+locals {
+  routed_name = var.server_name == "rest" ? var.service_name : "${var.service_name}-${var.server_name}"
+}
+
 module "cloud-run-name" {
   source    = "../cloud-run-name"
   full_name = join("", [var.feature_environment, var.service_name, "-s-", var.server_name])

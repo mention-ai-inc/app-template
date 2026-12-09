@@ -1,7 +1,7 @@
 resource "google_compute_region_network_endpoint_group" "network-endpoint-group" {
   project               = var.project_id
-  name                  = "${var.feature_environment}${replace(var.service_name, "_", "-")}-network-endpoint-group"
-  description           = "Network endpoint group for the ${var.service_name} service."
+  name                  = "${var.feature_environment}${replace(local.routed_name, "_", "-")}-network-endpoint-group"
+  description           = "Network endpoint group for the ${local.routed_name} service."
   network_endpoint_type = "SERVERLESS"
   region                = var.region
 

@@ -12,9 +12,7 @@ for service_directory in services/*/; do
     [ -d "$service_directory" ] || continue
     SERVICES+=("$(basename "$service_directory")")
 done
-for service in "${SERVICES[@]}"; do
-    infrastructure/cli/provider/deployment/deploy "$service"
-done
+infrastructure/cli/provider/deployment/deploy all
 if [ "$PROJECT_ENABLE_MCP" = true ]; then
     OPTIND=1
     source infrastructure/cli/provider/deployment/run-terraform -f mcp -o apply

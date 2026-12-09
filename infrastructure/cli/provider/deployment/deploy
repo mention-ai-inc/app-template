@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+
 source infrastructure/cli/_helpers/load-project-settings
 
 source infrastructure/cli/_helpers/set-feature-environment
@@ -15,11 +16,19 @@ else
     CI_FLAGS="--quiet"
 fi
 
+is_python_app() {
+    [ -f "apps/$1/pyproject.toml" ]
+}
+
 build_image() {
     SERVICE_NAME=$1
 
     echo "Building Docker image for $SERVICE_NAME..."
-    source infrastructure/cli/provider/deployment/build-service $SERVICE_NAME
+    if is_python_app $SERVICE_NAME; then
+        source infrastructure/cli/provider/deployment/build-app $SERVICE_NAME
+    else
+        source infrastructure/cli/provider/deployment/build-service $SERVICE_NAME
+    fi
 }
 
 load_deployable_components() {
@@ -53,16 +62,20 @@ component_field() {
 }
 
 service_image_uri() {
-    echo "us-central1-docker.pkg.dev/${GOOGLE_CLOUD_PROJECT}/${FEATURE_ENVIRONMENT}services/$1:main"
+    if is_python_app $1; then
+        echo "us-central1-docker.pkg.dev/${GOOGLE_CLOUD_PROJECT}/${FEATURE_ENVIRONMENT}apps/$1:main"
+    else
+        echo "us-central1-docker.pkg.dev/${GOOGLE_CLOUD_PROJECT}/${FEATURE_ENVIRONMENT}services/$1:main"
+    fi
 }
 
 deploy_component() {
     SERVICE_NAME=$1
     COMPONENT_KEY=$2
 
-    CLOUD_RUN_NAME=$(component_field "$COMPONENT_KEY" cloud_run_name) || { FAILED=1; return 1; }
-    COMPONENT_COMMAND=$(component_field "$COMPONENT_KEY" command) || { FAILED=1; return 1; }
-    COMPONENT_KIND=$(component_field "$COMPONENT_KEY" kind) || { FAILED=1; return 1; }
+    CLOUD_RUN_NAME=$(component_field "$COMPONENT_KEY" cloud_run_name) || return 1
+    COMPONENT_COMMAND=$(component_field "$COMPONENT_KEY" command) || return 1
+    COMPONENT_KIND=$(component_field "$COMPONENT_KEY" kind) || return 1
     IMAGE_URI=$(service_image_uri $SERVICE_NAME)
 
     if [ "$COMPONENT_KIND" == "job" ]; then
@@ -78,10 +91,6 @@ deploy_component() {
             --region=us-central1 \
             --project=$GOOGLE_CLOUD_PROJECT
     fi
-
-    if [ $? -ne 0 ]; then
-        FAILED=1
-    fi
 }
 
 deploy_service() {
@@ -91,11 +100,15 @@ deploy_service() {
 
     build_image "$SERVICE_NAME" || return 1
 
+    PIDS=()
     for COMPONENT_KEY in $(jq -r --arg prefix "${SERVICE_NAME}-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS"); do
         echo "Deploying $COMPONENT_KEY to $FEATURE_ENVIRONMENT environment..."
-        deploy_component "$SERVICE_NAME" "$COMPONENT_KEY" || return 1
+        deploy_component "$SERVICE_NAME" "$COMPONENT_KEY" &
+        PIDS+=($!)
     done
-    wait
+    for PID in "${PIDS[@]}"; do
+        wait $PID || FAILED=1
+    done
 }
 
 build_and_deploy_component() {
@@ -103,15 +116,61 @@ build_and_deploy_component() {
     COMPONENT_TYPE=$2
     COMPONENT_NAME=$3
 
-    build_image "$SERVICE_NAME" || return 1
+    build_image $SERVICE_NAME || return 1
     load_deployable_components || return 1
-    deploy_component $SERVICE_NAME "${SERVICE_NAME}-${COMPONENT_TYPE}-${COMPONENT_NAME}"
+    deploy_component $SERVICE_NAME "${SERVICE_NAME}-${COMPONENT_TYPE}-${COMPONENT_NAME}" || FAILED=1
 }
 
 build_and_deploy_service() {
     FAILED=0
     SERVICE_NAME=$1
     deploy_service $SERVICE_NAME || return 1
+    [ "$FAILED" != "1" ]
+}
+
+has_components() {
+    [ -n "$(jq -r --arg prefix "$1-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS")" ]
+}
+
+per_environment_deployables() {
+    for DEPLOYABLE_PATH in services/*/ apps/*/; do
+        [ -d "$DEPLOYABLE_PATH" ] || continue
+        DEPLOYABLE_NAME=$(basename "$DEPLOYABLE_PATH")
+        if [[ "$DEPLOYABLE_PATH" == apps/* ]] && ! is_python_app "$DEPLOYABLE_NAME"; then
+            continue
+        fi
+        if has_components "$DEPLOYABLE_NAME"; then
+            echo "$DEPLOYABLE_NAME"
+        fi
+    done
+}
+
+deploy_in_background() {
+    DEPLOYABLE_NAME=$1
+
+    if ! has_components "$DEPLOYABLE_NAME"; then
+        echo "Skipping $DEPLOYABLE_NAME: terraform has published no components for it in '${FEATURE_ENVIRONMENT:-production}'."
+        return
+    fi
+    BUILT_SOMETHING=1
+    build_and_deploy_service "$DEPLOYABLE_NAME" &
+    DEPLOY_PIDS+=($!)
+}
+
+wait_for_deploys() {
+    for DEPLOY_PID in "${DEPLOY_PIDS[@]}"; do
+        wait $DEPLOY_PID || FAILED=1
+    done
+}
+
+deploy_everything() {
+    load_deployable_components || return 1
+
+    DEPLOY_PIDS=()
+    for DEPLOYABLE in $(per_environment_deployables); do
+        deploy_in_background "$DEPLOYABLE"
+    done
+    wait_for_deploys
 }
 
 deploy_web() {
@@ -147,36 +206,45 @@ main() {
             deploy_web
         elif [ $1 == "mcp" ]; then
             deploy_mcp
+        elif [ $1 == "all" ]; then
+            deploy_everything || FAILED=1
         else
-            build_and_deploy_service $1
+            build_and_deploy_service $1 || FAILED=1
         fi
     elif [ $# -eq 0 ]; then
         CHANGED=$(uv run python infrastructure/cli/_helpers/get_changed.py --compare-to=${DEPLOY_COMPARE_TO:-previous})
-        for service_directory in services/*/; do
-            [ -d "$service_directory" ] || continue
-            service=$(basename "$service_directory")
-            if [[ $(jq -r ".services[] | select(. == \"${service}\")" <<< $CHANGED) == "${service}" || $(jq -r ".library or .control_plane" <<< $CHANGED) == "true" ]]; then
-                BUILT_SOMETHING=1
-                build_and_deploy_service $service
+        SHARED_CHANGED=$(jq -r ".library or .control_plane" <<< "$CHANGED")
+        CHANGED_DEPLOYABLES=$(jq -r "(.services + .python_apps)[]" <<< "$CHANGED")
+        DEPLOY_PIDS=()
+        if [[ "$SHARED_CHANGED" == "true" || -n "$CHANGED_DEPLOYABLES" ]]; then
+            load_deployable_components || exit 1
+            if [[ "$SHARED_CHANGED" == "true" ]]; then
+                CHANGED_DEPLOYABLES=$(per_environment_deployables)
             fi
-        done
-        if [[ "$PROJECT_ENABLE_WEB" == true && $(jq -r ".web" <<< $CHANGED) == "true" ]]; then
-            BUILT_SOMETHING=1
-            deploy_web
+            for DEPLOYABLE in $CHANGED_DEPLOYABLES; do
+                deploy_in_background "$DEPLOYABLE"
+            done
         fi
-        if [[ "$PROJECT_ENABLE_MCP" == true && $(jq -r ".mcp" <<< $CHANGED) == "true" ]]; then
+        if [[ "$PROJECT_ENABLE_WEB" == true && $(jq -r ".web" <<< "$CHANGED") == "true" ]]; then
             BUILT_SOMETHING=1
-            deploy_mcp
+            deploy_web &
+            DEPLOY_PIDS+=($!)
         fi
-        wait
+        if [[ "$PROJECT_ENABLE_MCP" == true && $(jq -r ".mcp" <<< "$CHANGED") == "true" ]]; then
+            BUILT_SOMETHING=1
+            deploy_mcp &
+            DEPLOY_PIDS+=($!)
+        fi
+        wait_for_deploys
         if [ -z "$BUILT_SOMETHING" ]; then
-            echo "No changes found in any services according to Git status, so not deploying any of them."
+            echo "No changes found in any services or apps according to Git status, so not deploying any of them."
         fi
     else
-        # Invalid number of arguments
         echo "Invalid number of arguments. Use either:"
         echo "  deploy <service_name> <component_type> <component_name>   # To deploy a specific component"
         echo "  deploy <service_name>                                     # To deploy all components of a service"
+        echo "  deploy <app_name>                                         # To deploy a backend app under apps/"
+        echo "  deploy all                                                # To deploy every service and app terraform has published for this environment"
         echo "  deploy web                                                # To deploy the web app"
         echo "  deploy mcp                                                # To deploy the MCP server"
         exit 1

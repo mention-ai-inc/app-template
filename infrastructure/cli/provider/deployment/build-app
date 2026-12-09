@@ -1,0 +1,20 @@
+#!/bin/bash
+
+build_app_image() {
+    APP_NAME=$1
+
+    TAG="us-central1-docker.pkg.dev/$GOOGLE_CLOUD_PROJECT/${FEATURE_ENVIRONMENT}apps/$APP_NAME:main"
+    CACHE_TAG="us-central1-docker.pkg.dev/$OPERATIONS_PROJECT_ID/docker-cache/app-$APP_NAME:main"
+
+    gcloud builds submit \
+        --config infrastructure/docker/provider/apps/cloudbuild.yaml \
+        --substitutions _APP=$APP_NAME,_FEATURE_ENVIRONMENT=$FEATURE_ENVIRONMENT,_TAG=$TAG,_CACHE_TAG=$CACHE_TAG \
+        --project $GOOGLE_CLOUD_PROJECT \
+        --region us-central1 \
+        --service-account projects/$GOOGLE_CLOUD_PROJECT/serviceAccounts/${FEATURE_ENVIRONMENT}cloud-build@$GOOGLE_CLOUD_PROJECT.iam.gserviceaccount.com \
+        --polling-interval=5 \
+        .
+
+}
+
+build_app_image $@
