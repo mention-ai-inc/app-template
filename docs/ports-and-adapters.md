@@ -339,11 +339,19 @@ path to the same guarantee that every adapter would have to implement.
 ### Absent reads
 
 `IDocumentStore.exists(*, document_id, uow=None)` takes a unit of work like every other read. Inside
-one it records what it saw, present or absent, and the commit fails with `TRANSACTION_CONFLICT` if
-the document has since changed — including being created after it was seen absent. That extends the
-optimistic guarantee existing reads gave present documents to absent ones, which is what makes
-"create it unless it exists" safe when two blocks race: both see it absent, both write, one commits
-and the other conflicts.
+one it records what it saw, present or absent, so a write the block makes after seeing a document
+absent never overwrites a document someone else created in between. That extends the guarantee
+existing reads gave present documents to absent ones, and it is what makes "create it unless it
+exists" (`exists` then `set` in one block) safe when it races another block or an outside `create`:
+at most one contender writes the document, and what is stored is that contender's document in full.
+
+Which contender loses is the backend's choice. On an optimistic store (local, DynamoDB, Cosmos DB)
+the block that commits second fails with `TRANSACTION_CONFLICT`. On a lock-based store (Firestore)
+the block holds a lock on the absent document, so the outside writer may be the loser — its `create`
+waits and then answers `False`, or fails — and two blocks holding read locks can deadlock so that
+both fail with `TRANSACTION_CONFLICT` and nobody has written yet. A block that loses always fails with
+`TRANSACTION_CONFLICT`; an outside `create` that loses answers `False` or fails. Retrying the
+conflicted contenders, as the request-level retry does, settles on exactly one writer.
 
 ### Field queries
 
@@ -419,8 +427,12 @@ What each cloud provider must now implement, and the conformance classes that ch
    read; an absent read becomes a commit-time condition that the document is still absent
    (DynamoDB `ConditionCheck` with `attribute_not_exists`, Cosmos a batch operation that fails if the
    item appeared, Firestore a transactional read), and a failed condition raises
-   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path: two
-   blocks that both see a document absent and both `set` it end with one commit and one conflict.
+   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path. The
+   suite asserts safety, not which contender loses: after blocks that all saw the document absent
+   race each other, or one races an outside `create`, at most one has written, the stored document is
+   that one's in full, every losing block raised `TRANSACTION_CONFLICT`, and an outside loser answered
+   `False` or failed; once the conflicted contenders are retried there is exactly one writer. A
+   lock-based backend may make the outside writer the loser, or abort every block in a deadlock.
    `TestAbsentReads`.
 3. `query_fields`: a projection query (Firestore `select`, DynamoDB `ProjectionExpression`, Cosmos
    `SELECT c.a, c.b`) whose values are converted back to the port's form. `TestFieldQuery`.
@@ -514,8 +526,8 @@ document id the 64-character hex key id. Its shape is `tests/fixtures/documents/
 `status` (`claimed`, `done`, `outcome_unknown`), `claimed_at`, `response` (`status_code`,
 `body_base64`, `media_type`, or `null`) and `ttl`, a week after the record's last write. A first
 claim is one `create`; taking over an expired or abandoned claim is a unit of work that reads it with
-`exists` and `get` and replaces it with `set`, so two takers end with one commit and one
-`TRANSACTION_CONFLICT`, which the route's retry absorbs. A record whose `ttl` has passed counts as
+`exists` and `get` and replaces it with `set`, so of two takers at most one commits and every other
+fails with `TRANSACTION_CONFLICT`, which the route's retry absorbs. A record whose `ttl` has passed counts as
 absent even before the backend purges it.
 
 ### Adapter checklist

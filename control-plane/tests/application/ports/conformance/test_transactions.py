@@ -1,10 +1,11 @@
 import asyncio
 import inspect
+from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 
 import pytest
 
-from control_plane._testutils.concurrency import race, transaction_conflicts
+from control_plane._testutils.concurrency import race
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import DocumentID, Increment, QueryFilter
 from control_plane.application.ports.provider import ICloudProvider
@@ -201,9 +202,9 @@ class TestWritesOutsideTheTransaction:
         assert (await simple_store.get(document_id=document_id)).name == "after"
 
 
-async def _set_if_absent_after_both_have_looked(
+async def _write_after_seeing_it_absent(
     provider: ICloudProvider, store: SimpleStore, barrier: asyncio.Barrier, *, entity: SimpleEntity
-) -> None:
+) -> bool:
     document_id = store.to_document_id(entity.id)
     async with provider.unit_of_work():
         uow = provider.current_transaction()
@@ -211,45 +212,114 @@ async def _set_if_absent_after_both_have_looked(
         await barrier.wait()
         if absent:
             await store.set(document_id=document_id, document_data=entity, uow=uow)
+    return absent
+
+
+async def _create_outside_a_block(store: SimpleStore, barrier: asyncio.Barrier, *, entity: SimpleEntity) -> bool:
+    await barrier.wait()
+    return await store.create(document_id=store.to_document_id(entity.id), document_data=entity)
+
+
+def _is_conflict(outcome: object, /) -> bool:
+    return (
+        isinstance(outcome, (ApplicationError, InfrastructureError))
+        and outcome.error_type.value == ApplicationErrorType.TRANSACTION_CONFLICT.value
+    )
+
+
+async def _rerun_the_conflicted(
+    contenders: Sequence[Callable[[asyncio.Barrier], Awaitable[bool]]], outcomes: Sequence[object]
+) -> list[object]:
+    return [
+        await contender(asyncio.Barrier(1)) if _is_conflict(outcome) else outcome
+        for contender, outcome in zip(contenders, outcomes, strict=True)
+    ]
+
+
+async def _assert_at_most_one_writer_and_it_is_stored_in_full(
+    store: SimpleStore, *, entities: Sequence[SimpleEntity], outcomes: Sequence[object]
+) -> list[SimpleEntity]:
+    assert all(outcome is True or outcome is False or _is_conflict(outcome) for outcome in outcomes), outcomes
+    writers = [entity for entity, outcome in zip(entities, outcomes, strict=True) if outcome is True]
+    assert len(writers) <= 1, writers
+    document_id = store.to_document_id(entities[0].id)
+    if writers:
+        assert await store.get(document_id=document_id) == writers[0]
+    else:
+        assert await store.exists(document_id=document_id) is False
+    return writers
+
+
+def _contenders_racing_an_outside_create(
+    provider: ICloudProvider, store: SimpleStore, *, inside: SimpleEntity, outside: SimpleEntity
+) -> list[Callable[[asyncio.Barrier], Awaitable[bool]]]:
+    return [
+        partial(_write_after_seeing_it_absent, provider, store, entity=inside),
+        partial(_create_outside_a_block, store, entity=outside),
+    ]
+
+
+def _blocks_racing_each_other(
+    provider: ICloudProvider, store: SimpleStore, *, entities: Sequence[SimpleEntity]
+) -> list[Callable[[asyncio.Barrier], Awaitable[bool]]]:
+    return [partial(_write_after_seeing_it_absent, provider, store, entity=entity) for entity in entities]
+
+
+def _rivals(*names: str) -> list[SimpleEntity]:
+    entity_id = MainId()
+    return [SimpleEntity(id=entity_id, name=name) for name in names]
 
 
 class TestAbsentReads:
-    async def test_a_document_created_since_it_was_seen_absent_aborts_the_commit(
+    async def test_a_create_racing_a_block_that_saw_it_absent_never_overwrites_the_winner(
         self, provider: ICloudProvider, simple_store: SimpleStore
     ) -> None:
-        entity = SimpleEntity(id=MainId(), name="mine")
-        document_id = simple_store.to_document_id(entity.id)
-
-        with pytest.raises(ApplicationError) as exc_info:
-            async with provider.unit_of_work():
-                uow = provider.current_transaction()
-                assert await simple_store.exists(document_id=document_id, uow=uow) is False
-                await simple_store.set(document_id=document_id, document_data=SimpleEntity(id=entity.id, name="theirs"))
-                await simple_store.set(document_id=document_id, document_data=entity, uow=uow)
-
-        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
-        assert (await simple_store.get(document_id=document_id)).name == "theirs"
-
-    async def test_of_two_blocks_that_both_saw_it_absent_one_commits_and_one_conflicts(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        entity_id = MainId()
-
-        outcomes = await race(
-            *(
-                partial(
-                    _set_if_absent_after_both_have_looked,
-                    provider,
-                    simple_store,
-                    entity=SimpleEntity(id=entity_id, name=name),
-                )
-                for name in ("a", "b")
-            )
+        entities = _rivals("inside", "outside")
+        contenders = _contenders_racing_an_outside_create(
+            provider, simple_store, inside=entities[0], outside=entities[1]
         )
 
-        assert outcomes.count(None) == 1
-        assert len(transaction_conflicts(outcomes)) == 1
-        assert await simple_store.count() == 1
+        outcomes = await race(*contenders)
+
+        await _assert_at_most_one_writer_and_it_is_stored_in_full(simple_store, entities=entities, outcomes=outcomes)
+
+    async def test_a_create_racing_a_block_that_saw_it_absent_settles_on_one_writer_once_conflicts_retry(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        entities = _rivals("inside", "outside")
+        contenders = _contenders_racing_an_outside_create(
+            provider, simple_store, inside=entities[0], outside=entities[1]
+        )
+
+        settled = await _rerun_the_conflicted(contenders, await race(*contenders))
+
+        writers = await _assert_at_most_one_writer_and_it_is_stored_in_full(
+            simple_store, entities=entities, outcomes=settled
+        )
+        assert len(writers) == 1
+
+    async def test_of_blocks_that_all_saw_it_absent_at_most_one_commits_and_the_rest_conflict(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        entities = _rivals("a", "b", "c")
+
+        outcomes = await race(*_blocks_racing_each_other(provider, simple_store, entities=entities))
+
+        await _assert_at_most_one_writer_and_it_is_stored_in_full(simple_store, entities=entities, outcomes=outcomes)
+        assert all(outcome is True or _is_conflict(outcome) for outcome in outcomes), outcomes
+
+    async def test_blocks_that_all_saw_it_absent_settle_on_one_writer_once_conflicts_retry(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        entities = _rivals("a", "b", "c")
+        contenders = _blocks_racing_each_other(provider, simple_store, entities=entities)
+
+        settled = await _rerun_the_conflicted(contenders, await race(*contenders))
+
+        writers = await _assert_at_most_one_writer_and_it_is_stored_in_full(
+            simple_store, entities=entities, outcomes=settled
+        )
+        assert len(writers) == 1
 
     async def test_an_uncontended_absent_read_then_write_commits(
         self, provider: ICloudProvider, simple_store: SimpleStore
