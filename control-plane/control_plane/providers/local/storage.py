@@ -1,10 +1,11 @@
 import base64
 import hashlib
+import hmac
 import json
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from control_plane.domain.value_objects.common import PresignedURL
 from control_plane.domain.value_objects.users import OrganizationID
@@ -91,17 +92,39 @@ class LocalIdentity:
     async def sign_jwt(self, *, identity: str, payload: dict[str, Any]) -> str:
         header = self.__encode({"alg": "none", "kid": self.signing_key, "typ": "JWT"})
         body = self.__encode({**payload, "iss": identity})
-        signature = hashlib.sha256(f"{self.signing_key}.{header}.{body}".encode()).hexdigest()
-        return f"{header}.{body}.{signature}"
+        return f"{header}.{body}.{self.__signature(header=header, body=body)}"
 
     async def id_token(self, *, identity: str, audience: str) -> str:
         return await self.sign_jwt(identity=identity, payload={"aud": audience})
 
+    async def verify_id_token(self, *, token: str, audience: str) -> str | None:
+        header, _, remainder = token.partition(".")
+        body, _, signature = remainder.partition(".")
+        if not hmac.compare_digest(self.__signature(header=header, body=body), signature):
+            return None
+        try:
+            claims = self.__decode(body)
+        except ValueError:
+            return None
+        identity = claims.get("iss")
+        if claims.get("aud") != audience or not isinstance(identity, str):
+            return None
+        return identity
+
     async def verifying_keys(self, *, identity: str, refresh: bool = False) -> dict[str, str]:  # noqa: ARG002
         return {self.signing_key: f"local-public-key-for-{identity}"}
 
+    def __signature(self, *, header: str, body: str) -> str:
+        return hashlib.sha256(f"{self.signing_key}.{header}.{body}".encode()).hexdigest()
+
     def __encode(self, claims: dict[str, Any], /) -> str:
         return base64.urlsafe_b64encode(json.dumps(claims, default=str, sort_keys=True).encode()).decode().rstrip("=")
+
+    def __decode(self, segment: str, /) -> dict[str, Any]:
+        claims = json.loads(base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4)).decode())
+        if not isinstance(claims, dict):
+            raise ValueError("The token body is not a JSON object")
+        return cast(dict[str, Any], claims)
 
 
 @dataclass

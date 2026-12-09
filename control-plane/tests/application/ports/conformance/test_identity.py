@@ -5,6 +5,7 @@ from typing import Any
 from control_plane.application.ports.identity import IIdentity
 
 SERVICE = "notes"
+AUDIENCE = "https://conformance.invalid"
 PAYLOAD: dict[str, Any] = {"sub": "conformance", "scope": "read"}
 
 
@@ -49,3 +50,34 @@ class TestVerifyingKeys:
 
         assert len(keys) > 0
         assert all(isinstance(key, str) and isinstance(value, str) for key, value in keys.items())
+
+
+class TestVerifyingIdTokens:
+    async def test_an_id_token_verifies_to_the_identity_it_was_issued_for(self, identity: IIdentity) -> None:
+        caller = identity.service_identity(service=SERVICE)
+        token = await identity.id_token(identity=caller, audience=AUDIENCE)
+
+        assert await identity.verify_id_token(token=token, audience=AUDIENCE) == caller
+
+    async def test_an_id_token_for_another_audience_does_not_verify(self, identity: IIdentity) -> None:
+        token = await identity.id_token(identity=identity.service_identity(service=SERVICE), audience=AUDIENCE)
+
+        assert await identity.verify_id_token(token=token, audience="https://elsewhere.invalid") is None
+
+    async def test_a_tampered_id_token_does_not_verify(self, identity: IIdentity) -> None:
+        token = await identity.id_token(identity=identity.service_identity(service=SERVICE), audience=AUDIENCE)
+        header, body, signature = token.split(".")
+        claims = _decode_segment(body)
+        forged = base64.urlsafe_b64encode(
+            json.dumps({**claims, "iss": identity.service_identity(service="other")}).encode()
+        )
+
+        assert (
+            await identity.verify_id_token(
+                token=f"{header}.{forged.decode().rstrip('=')}.{signature}", audience=AUDIENCE
+            )
+            is None
+        )
+
+    async def test_something_that_is_not_a_token_does_not_verify(self, identity: IIdentity) -> None:
+        assert await identity.verify_id_token(token="not-a-token", audience=AUDIENCE) is None
