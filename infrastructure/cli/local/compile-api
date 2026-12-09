@@ -1,26 +1,36 @@
 #!/bin/bash
 set -eo pipefail
 
-PACKAGE_DIR=packages/acme-api
-OUTPUT_DIR=${API_CONTRACT_OUTPUT:-$PACKAGE_DIR}
+API_PACKAGE=packages/acme-api
+TOOLS_PACKAGE=packages/acme-tools
+OUTPUT_ROOT=${API_CONTRACT_OUTPUT:-.}
 GENERATOR=infrastructure/cli/language/generate-openapi
 CANONICALIZER=infrastructure/cli/_helpers/canonicalize_openapi.py
-SPECIFICATION=$OUTPUT_DIR/openapi.json
-CLIENT=$OUTPUT_DIR/src/api.d.ts
+TOOL_MANIFEST_GENERATOR=infrastructure/cli/_helpers/generate_tool_manifest.py
+SPECIFICATION=$OUTPUT_ROOT/$API_PACKAGE/openapi.json
+CLIENT=$OUTPUT_ROOT/$API_PACKAGE/src/api.d.ts
+MANIFEST=$OUTPUT_ROOT/$TOOLS_PACKAGE/manifest.json
 
-mkdir -p "$OUTPUT_DIR/src"
+mkdir -p "$OUTPUT_ROOT/$API_PACKAGE/src" "$OUTPUT_ROOT/$TOOLS_PACKAGE"
 
 if [ -x "$GENERATOR" ]; then
+    RAW_SPECIFICATION=$(mktemp)
+    trap 'rm -f "$RAW_SPECIFICATION"' EXIT
     echo "Generating OpenAPI specification for API..."
-    "$GENERATOR" | python3 "$CANONICALIZER" --output "$SPECIFICATION"
+    "$GENERATOR" > "$RAW_SPECIFICATION"
+    python3 "$CANONICALIZER" --output "$SPECIFICATION" < "$RAW_SPECIFICATION"
     echo "OpenAPI specification for API generated successfully."
-elif [ -f "$PACKAGE_DIR/openapi.json" ]; then
-    echo "No backend language installed: compiling the committed $PACKAGE_DIR/openapi.json."
-    if [ "$SPECIFICATION" != "$PACKAGE_DIR/openapi.json" ]; then
-        cp "$PACKAGE_DIR/openapi.json" "$SPECIFICATION"
+    echo "Generating tool manifest..."
+    python3 "$TOOL_MANIFEST_GENERATOR" --output "$MANIFEST" < "$RAW_SPECIFICATION"
+    echo "Tool manifest generated successfully."
+elif [ -f "$API_PACKAGE/openapi.json" ] && [ -f "$TOOLS_PACKAGE/manifest.json" ]; then
+    echo "No backend language installed: compiling the committed $API_PACKAGE/openapi.json and keeping the committed $TOOLS_PACKAGE/manifest.json."
+    if [ "$OUTPUT_ROOT" != "." ]; then
+        cp "$API_PACKAGE/openapi.json" "$SPECIFICATION"
+        cp "$TOOLS_PACKAGE/manifest.json" "$MANIFEST"
     fi
 else
-    echo "No backend language installed and no committed $PACKAGE_DIR/openapi.json, so there is no API to compile."
+    echo "No backend language installed and no committed $API_PACKAGE/openapi.json and $TOOLS_PACKAGE/manifest.json, so there is no API to compile."
     exit 1
 fi
 

@@ -41,7 +41,7 @@ backend's kernel.
 | File | What |
 | --- | --- |
 | `pyproject.toml` (root) | Nothing: the ruff `src` globs already cover `services/*`. The type-checker environment for the new package is section 3 of `docs/add-service.language.md`. |
-| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts` | Nothing to edit: the language slot's generator discovers every `services/*` package, and `m compile-api` merges the service's REST routes into the contract and the client. Regenerate and commit both files as `docs/cloud-providers.md` describes; `m check-api-contract` fails until they match. |
+| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts`, `packages/acme-tools/manifest.json` | Nothing to edit: the language slot's generator discovers every `services/*` package, and `m compile-api` merges the service's REST routes into the contract and the client, and its tool routes into the manifest. Regenerate and commit the three files as `docs/cloud-providers.md` describes; `m check-api-contract` fails until they match. |
 
 The build, deploy, change-detection, and test scripts are generic. `m deploy-<name>` and
 `m deploy-<name>-<type>-<component>` work as soon as Terraform knows the service, where
@@ -95,6 +95,9 @@ Routes appear in the generated client after `m compile-api`. Query hooks and key
 `packages/acme-api-client/src/`, web routes under `apps/web/src/routes/`, mobile screens under
 `apps/mobile/app/`, and MCP tools under `apps/mcp/src/tools/` registered in `tools/index.ts`. The
 `build-feature`, `web-frontend`, and `mobile-frontend` skills cover these.
+
+A route declared with `openapi_extra=tool(...)` also lands in `packages/acme-tools/manifest.json`
+after `m compile-api`; `docs/cloud-providers.md` (The API contract) describes the entry.
 
 ## 8. Verify
 
