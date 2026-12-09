@@ -1,5 +1,5 @@
 ---
-globs: "admin/**/*.py","services/**/*.py"
+globs: "internal/admin/**/*.py","services/**/*.py"
 alwaysApply: false
 ---
 

@@ -90,7 +90,7 @@ deployed.
 
 `seed run` provisions the seed admin (`seed.admin+clerk_test@acme.example.com`) in Clerk, resolves
 the organization — `--organization-id`, else `FEATURE_ENVIRONMENT_SEED_ORGANIZATION_ID`, else one it
-creates and records under `admin/data/seed/<env>.json` for the next run — makes the admin an
+creates and records under `internal/admin/data/seed/<env>.json` for the next run — makes the admin an
 `org:admin` there, mints an impersonation token for the notes service, and writes three notes through
 `POST /rest/notes/notes`. It is idempotent: a note whose title already exists is skipped. The job
 needs `CLERK_SECRET_KEY`, and its identity must be able to sign JWTs as `{env}notes-s`.

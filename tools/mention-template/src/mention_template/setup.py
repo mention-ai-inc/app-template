@@ -40,7 +40,7 @@ SCOPES = [
     "control-plane/**",
     "library/**",
     "services/**",
-    "admin/**",
+    "internal/**",
     "backfills/**",
     "infrastructure/**",
     ".github/**",
@@ -80,6 +80,17 @@ def save(path: Path, value: dict[str, Any]) -> None:
 
 def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def services(root: Path) -> list[str]:
+    directory = root / "services"
+    if not directory.is_dir():
+        return []
+    return sorted(entry.name for entry in directory.iterdir() if entry.is_dir() and not entry.name.startswith("."))
+
+
+def product_package(relative: str, slug: str) -> str:
+    return re.sub(r"^packages/acme-(?=[^/]+/)", f"packages/{slug}-", relative)
 
 
 def provider(root: Path) -> dict[str, Any]:
@@ -361,7 +372,7 @@ def render(root: Path, config: dict[str, Any], files: dict[str, str]) -> dict[st
             if "android" in app["expo"]:
                 app["expo"]["android"]["package"] = identifier
             content = json.dumps(app, indent=2) + "\n"
-        target = relative.replace("packages/acme-api", f"packages/{config['slug']}-api")
+        target = product_package(relative, config["slug"])
         if content != original or target != relative:
             outputs[target] = content.encode()
     settings = {
@@ -424,7 +435,7 @@ def configure(root: Path, apply: bool) -> None:
             )
         changes[relative] = expected
     for relative in files:
-        if relative.startswith("packages/acme-api") and config["slug"] != "acme" and (root / relative).exists():
+        if product_package(relative, config["slug"]) != relative and (root / relative).exists():
             if (root / relative).read_bytes() != files[relative].encode():
                 raise ValueError(f"Manual edits conflict with package rename: {relative}")
             changes[relative] = None
@@ -605,13 +616,14 @@ def doctor(root: Path, stage: str, as_json: bool) -> int:
                     }
                 )
         if stage == "demo" and config["domain"]:
-            url = f"https://demoapi.{config['domain']}/rest/notes/health"
-            try:
-                with urllib.request.urlopen(url, timeout=15) as response:
-                    healthy = response.status == 200
-            except (OSError, urllib.error.URLError):
-                healthy = False
-            checks.append({"check": "notes-health", "status": "pass" if healthy else "blocked", "detail": url})
+            for service in services(root):
+                url = f"https://demoapi.{config['domain']}/rest/{service}/health"
+                try:
+                    with urllib.request.urlopen(url, timeout=15) as response:
+                        healthy = response.status == 200
+                except (OSError, urllib.error.URLError):
+                    healthy = False
+                checks.append({"check": f"{service}-health", "status": "pass" if healthy else "blocked", "detail": url})
             checks.append(
                 {
                     "check": "authenticated-walkthrough",

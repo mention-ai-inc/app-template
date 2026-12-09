@@ -7,9 +7,9 @@ uv sync --all-extras
 pnpm install
 
 uv --project control-plane sync --all-extras
-uv --project admin sync --all-extras
+uv --project internal/admin sync --all-extras
 
-infrastructure/cli/env-setup/install-cloud-providers admin
+infrastructure/cli/env-setup/install-cloud-providers internal/admin
 uv run python infrastructure/cli/_helpers/pyright_config.py
 
 if [ -x infrastructure/cli/language/init ]; then

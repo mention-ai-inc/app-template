@@ -44,11 +44,11 @@ done
 echo "Running tests for admin..."
 if changed admin || changed control_plane
 then
-    if [ ! -d admin/.venv ]
+    if [ ! -d internal/admin/.venv ]
     then
         infrastructure/cli/env-setup/create-virtual-environment admin
     fi
-    run_tests admin
+    run_tests internal/admin
 else
     echo "No admin changes detected, skipping tests."
 fi

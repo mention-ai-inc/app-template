@@ -34,8 +34,6 @@ init:
 	@infrastructure/cli/env-setup/init
 create-venv-%:
 	@infrastructure/cli/env-setup/create-virtual-environment $*
-update-local-dependencies:
-	@infrastructure/cli/env-setup/update-local-dependencies
 
 # code quality
 run-checks:
@@ -57,7 +55,7 @@ test-control-plane:
 test-provider-%:
 	@infrastructure/cli/code-quality/run-pytest control-plane/providers/$* $(ARGS)
 test-admin:
-	@infrastructure/cli/code-quality/run-pytest admin $(ARGS)
+	@infrastructure/cli/code-quality/run-pytest internal/admin $(ARGS)
 
 # agentic coding
 sync-agent-parity:

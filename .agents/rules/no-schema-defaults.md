@@ -23,7 +23,7 @@ follows it to completion, so the work happens inside the environment's own netwo
 touch Redis work in every environment, production included. The job runs the deployed `backfills`
 image, so deploy it first — `m deploy-admin` in a feature environment, or the **Deployment** workflow's
 `admin` input for production — and run the backfill *before* the deployment that depends on it. See
-`backfills/README.md` and `admin/README.md`.
+`backfills/README.md` and `internal/admin/README.md`.
 
 ### Event and command payloads
 

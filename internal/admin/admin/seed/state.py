@@ -1,9 +1,10 @@
 """Persistence of what the seed provisioned, so re-runs reuse it instead of creating it again.
 
 The organization the seed created (when no `--organization-id` was given) and its admin user are
-written to `admin/data/seed/<env>.json` as soon as they exist, so a resumed run in the same working
-tree targets the same organization. `admin/data` is gitignored and empty in a fresh admin image, so
-a run from a new job container starts without state unless it is given an organization explicitly.
+written to `internal/admin/data/seed/<env>.json` as soon as they exist, so a resumed run in the same
+working tree targets the same organization. `internal/admin/data` is gitignored and empty in a fresh
+admin image, so a run from a new job container starts without state unless it is given an
+organization explicitly.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-GENERATED_DATA_DIR = Path("admin/data/seed")
+GENERATED_DATA_DIR = Path("internal/admin/data/seed")
 
 
 @dataclass

@@ -24,9 +24,9 @@ With nothing installed it falls back to the built-in `local` provider; with exac
 uses that one; with more than one, `CLOUD_PROVIDER` says which.
 
 Everything that installs a Python environment loops over this directory and installs whatever it
-finds — `infrastructure/cli/env-setup/install-cloud-providers`,
-`infrastructure/cli/env-setup/update-local-dependencies`, `infrastructure/docker/services/Dockerfile`,
-and `infrastructure/docker/admin/Dockerfile`. Every one of those loops is a no-op on `main`, where
+finds — `infrastructure/cli/env-setup/install-cloud-providers` (editable, so provider edits are
+live in every dependant), `infrastructure/docker/services/Dockerfile`, and
+`infrastructure/docker/admin/Dockerfile`. Every one of those loops is a no-op on `main`, where
 this directory holds only this file, and installs exactly one provider on a cloud branch.
 
 Adding a cloud means adding a directory here on that cloud's branch. `docs/ports-and-adapters.md`

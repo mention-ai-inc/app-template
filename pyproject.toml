@@ -12,7 +12,7 @@ exclude = [
 ]
 force-exclude = true
 line-length = 120
-src = [".", "admin", "control-plane", "control-plane/providers/*", "library", "services/*", "backfills"]
+src = [".", "internal/admin", "control-plane", "control-plane/providers/*", "library", "services/*", "backfills"]
 
 [tool.ruff.lint]
 select = [ "E", "F", "I", "UP", "ANN", "FAST", "ARG" ]
@@ -39,8 +39,8 @@ executionEnvironments = [
     { root = "tools/mention-template", extraPaths = ["tools/mention-template/src"] },
     { root = "infrastructure/cli/tests", extraPaths = ["tools/mention-template/src"] },
     { root = "control-plane", extraPaths = [ "control-plane/.venv/lib/python3.13/site-packages" ] },
-    { root = "admin", extraPaths = [ "admin/.venv/lib/python3.13/site-packages" ], reportUnknownArgumentType = "none", reportUnknownLambdaType = "none" },
-    { root = "infrastructure/cli/_helpers", extraPaths = [ "tools/mention-template/src", "control-plane/.venv/lib/python3.13/site-packages", "control-plane" ] },
+    { root = "internal/admin", extraPaths = [ "control-plane", "control-plane/.venv/lib/python3.13/site-packages", "internal/admin/.venv/lib/python3.13/site-packages" ], reportUnknownArgumentType = "none", reportUnknownLambdaType = "none" },
+    { root = "infrastructure/cli/_helpers", extraPaths = [ "tools/mention-template/src", "control-plane", "control-plane/.venv/lib/python3.13/site-packages" ] },
 ]
 stubPath = ".stubs"
 

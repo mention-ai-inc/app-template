@@ -35,6 +35,9 @@ def template(tmp_path: Path, request: pytest.FixtureRequest) -> tuple[Path, str]
             "infrastructure/cli/Makefile": "init:\n\t@true\n",
             "packages/acme-api/package.json": '{"name":"@packages/acme-api"}',
             "packages/acme-api-client/package.json": '{"name":"@packages/acme-api-client"}',
+            "packages/acme-tools/pyproject.toml": '[project]\nname = "acme-tools"\n',
+            "packages/acme-tools/acme_tools/__init__.py": "",
+            "internal/admin/pyproject.toml": '[project]\ndependencies = ["acme-tools"]\n',
             "apps/web/index.html": "<title>acme</title>",
             "apps/mobile/app.json": '{"expo":{"name":"Acme","slug":"acme"}}',
             "README.md": "Acme uses acme at mention-ai-inc/app-template",
@@ -158,6 +161,13 @@ def test_apply_renames_and_preserves_protocol_constants(product: Path) -> None:
         == "@packages/new-product-api"
     )
     assert not (product / "packages/acme-api/package.json").exists()
+    assert not (product / "packages/acme-tools/pyproject.toml").exists()
+    assert (product / "packages/new-product-tools/pyproject.toml").read_text() == (
+        '[project]\nname = "new-product-tools"\n'
+    )
+    assert (product / "packages/new-product-tools/acme_tools/__init__.py").is_file()
+    assert (product / "packages/new-product-api-client/package.json").is_file()
+    assert '"new-product-tools"' in (product / "internal/admin/pyproject.toml").read_text()
     assert 'account = "123456789012"' in (product / "infrastructure/terraform/settings.tf").read_text()
     assert (
         "00000000-0000-0000-0000-000000000000"
@@ -256,6 +266,23 @@ def test_local_doctor_reports_missing_tools_without_cloud_calls(
         command.assert_not_called()
     result = json.loads(capsys.readouterr().out)
     assert any(check["status"] == "blocked" for check in result["checks"])
+
+
+@pytest.mark.parametrize("names", [[], ["notes"], ["billing", "notes"]])
+def test_demo_doctor_checks_the_health_of_every_service(
+    product: Path, capsys: pytest.CaptureFixture[str], names: list[str]
+) -> None:
+    for name in names:
+        (product / "services" / name).mkdir(parents=True)
+    capsys.readouterr()
+    with (
+        patch.object(setup, "provider_diagnostics", return_value=[]),
+        patch.object(setup.urllib.request, "urlopen", side_effect=OSError("offline")),
+    ):
+        setup.doctor(product, "demo", True)
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    health = {check["check"]: check["detail"] for check in checks if check["check"].endswith("-health")}
+    assert health == {f"{name}-health": f"https://demoapi.product.example.org/rest/{name}/health" for name in names}
 
 
 def test_regeneration_stops_on_first_failed_command(product: Path) -> None:
