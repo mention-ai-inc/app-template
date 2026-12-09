@@ -1,9 +1,4 @@
-import {
-  canUseOrgAdminTools,
-  decodeOrgRole,
-  MEMBER_ACCESS,
-  toolAccessFrom,
-} from "@/roles";
+import { decodeOrgRole, roleFrom, roleOf } from "@/roles";
 import { describe, expect, it } from "vitest";
 
 function makeToken(payload: object): string {
@@ -34,13 +29,20 @@ describe("decodeOrgRole", () => {
   });
 });
 
-describe("toolAccessFrom", () => {
-  it("marks org admins", () => {
-    expect(canUseOrgAdminTools(toolAccessFrom("org:admin"))).toBe(true);
+describe("roleFrom", () => {
+  it("makes an org admin an admin", () => {
+    expect(roleFrom("org:admin")).toBe("admin");
   });
 
-  it("treats members and unknown roles as member-only", () => {
-    expect(canUseOrgAdminTools(toolAccessFrom("org:member"))).toBe(false);
-    expect(toolAccessFrom(null)).toEqual(MEMBER_ACCESS);
+  it("treats members and unknown roles as members", () => {
+    expect(roleFrom("org:member")).toBe("member");
+    expect(roleFrom(null)).toBe("member");
+  });
+});
+
+describe("roleOf", () => {
+  it("reads the role from the token", () => {
+    expect(roleOf(makeToken({ org_role: "org:admin" }))).toBe("admin");
+    expect(roleOf("garbage")).toBe("member");
   });
 });
