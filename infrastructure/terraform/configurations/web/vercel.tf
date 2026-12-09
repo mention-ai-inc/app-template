@@ -2,8 +2,29 @@ data "vercel_project_directory" "web-app" {
   path = "../../../.."
 }
 
-data "aws_secretsmanager_secret_version" "clerk-secret-key" {
-  secret_id = terraform.workspace == "default" ? "production/CLERK_SECRET_KEY" : "feature/CLERK_SECRET_KEY"
+data "aws_secretsmanager_secret_version" "sentry-auth-token" {
+  count     = var.sentry_auth_token_secret_name == "" ? 0 : 1
+  secret_id = var.sentry_auth_token_secret_name
+}
+
+locals {
+  sentry_environment = concat(
+    var.sentry_dsn == "" ? [] : [
+      {
+        key    = "VITE_SENTRY_DSN"
+        target = ["production"]
+        value  = var.sentry_dsn
+      },
+    ],
+    var.sentry_auth_token_secret_name == "" ? [] : [
+      {
+        key       = "SENTRY_AUTH_TOKEN"
+        target    = ["production"]
+        value     = data.aws_secretsmanager_secret_version.sentry-auth-token[0].secret_string
+        sensitive = true
+      },
+    ],
+  )
 }
 
 resource "vercel_project" "web-app" {
@@ -19,12 +40,7 @@ resource "vercel_project" "web-app" {
     function_default_timeout = var.function_default_timeout
   }
 
-  environment = [
-    {
-      key    = terraform.workspace == "default" ? "production/CLERK_SECRET_KEY" : "feature/CLERK_SECRET_KEY"
-      target = ["production"]
-      value  = data.aws_secretsmanager_secret_version.clerk-secret-key.secret_string
-    },
+  environment = concat([
     {
       key    = "VITE_CLERK_PUBLISHABLE_KEY"
       target = ["production"]
@@ -35,7 +51,7 @@ resource "vercel_project" "web-app" {
       target = ["production"]
       value  = local.feature_environment
     }
-  ]
+  ], local.sentry_environment)
 }
 
 resource "vercel_project_domain" "web-app" {

@@ -4,3 +4,6 @@ vercel_team_id   = "team_0000000000000000"
 
 app_domain               = "app.acme.example.com"
 function_default_timeout = 60
+
+sentry_dsn                    = ""
+sentry_auth_token_secret_name = ""

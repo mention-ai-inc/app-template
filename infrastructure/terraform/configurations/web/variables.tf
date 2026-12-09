@@ -28,3 +28,15 @@ variable "frontend_framework" {
   description = "The frontend framework to be supplied to Vercel."
   default     = "vite"
 }
+
+variable "sentry_dsn" {
+  type        = string
+  description = "Public DSN the web app reports errors to, built in as VITE_SENTRY_DSN. Empty builds the web app without Sentry."
+  default     = ""
+}
+
+variable "sentry_auth_token_secret_name" {
+  type        = string
+  description = "Name of the Secrets Manager secret holding the Sentry auth token the web build uploads source maps with. Empty uploads none."
+  default     = ""
+}
