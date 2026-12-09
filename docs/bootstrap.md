@@ -5,7 +5,7 @@ following this guide. The selected cloud is already on your product's main branc
 as the nonsecret setup input and use configure-project after each group of new identifiers.
 
 The foundation steps below are manual account setup. They are not performed by new-project or doctor.
-A first deployment is demo with web and notes; optional integrations are disabled. New accounts have
+A first deployment is demo with web and every service; optional integrations are disabled. New accounts have
 provider quotas and resource charges: inspect plans and review them before applying infrastructure.
 
 ## 1. AWS, by hand

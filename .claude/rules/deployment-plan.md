@@ -20,7 +20,7 @@ GitHub Actions workflow, which the `deploy-branch` skill drives end to end.
 | `apps/web/**` | `m deploy-web` (this also applies the web Terraform) |
 | `apps/mcp/**` | `m deploy-mcp` |
 | `apps/mobile/**` | no `m deploy-*` target; mobile ships via `mobile-deployment.yaml` |
-| `admin/**` | `m deploy-admin` |
+| `internal/admin/**` | `m deploy-admin` |
 | `infrastructure/terraform/configurations/services/**` | `m terraform-services` |
 | `infrastructure/terraform/configurations/operations/**` | `m terraform-operations` |
 | `infrastructure/terraform/configurations/mcp/**` | `m terraform-mcp` |

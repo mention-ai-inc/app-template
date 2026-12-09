@@ -38,8 +38,6 @@ A partial manual demo run does not advance the full demo deployment baseline.
 
 - Confirm the branch is not `main` and `git status` is understood. Show the user the diff summary
   (`git diff --stat origin/main...HEAD` plus uncommitted work) before committing anything.
-- If the branch touched `library/`, run `m update-local-dependencies` — checks otherwise fail with
-  spurious "partially unknown" errors.
 - If it touched `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, or `.cursor/`, run
   `m sync-agent-parity` then `m check-agent-parity`.
 - Run `m run-code-formatting`, then the narrowest validator from `AGENTS.md` (`m run-checks-frontend`,
@@ -54,7 +52,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library checkbox, so tick each service by hand) |
+| `library/**` | **every** service deploys (demo does this automatically; production has no library input, so name each service) |
 | `control-plane/providers/aws/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
@@ -99,7 +97,8 @@ Backfills (in order, run as an ECS task against `admin-j-backfill` by an enginee
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] notes
+Services: <space-separated service names, or "none">
+
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -110,8 +109,9 @@ Order: <e.g. "backfill `foo` (apply) → deploy notes + web", or "deploy web →
 Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, platform=ios">
 ```
 
-Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
-`deployment.yaml`, so check that file rather than trusting this list. Tick `admin` whenever the
+Name only the services and tick only the boxes the diff requires — they are exactly the
+`workflow_dispatch` inputs in `deployment.yaml` (`services` is one space-separated text input), so
+check that file rather than trusting this list. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -210,10 +210,10 @@ blanks it only on `main`, so a `workflow_dispatch` on any other ref silently bec
 deploy: images build into `<branch>services` and `<branch>admin` ECR repositories that do not exist,
 while the terraform steps still apply against production. Pass `--ref main` explicitly.
 
-**`m admin` does not work on this branch at all.** `admin/admin/client/api.py` lives on `main` and
-still imports `library.infrastructure.cloud` — the GCP IAM, Secret Manager and Cloud Run modules — so
-every `m admin` subcommand fails on import before it reaches AWS. Do not try to make it work; run the
-job directly.
+**`m admin` cannot launch the job from a laptop on AWS.** It resolves the aws provider's
+`EcsJobRunner`, which reads `ECS_CLUSTER_ARN` and `ECS_SUBNET_IDS` from the environment; only the
+deployed admin task carries them, so every `m admin -- backfill` subcommand stops before it reaches
+ECS. Run the job directly.
 
 **Run the backfill as an ECS task.** That is what the admin API would do once it had authenticated,
 minus the audit event, and it runs as the caller's own AWS identity. The task definition family is
@@ -251,10 +251,10 @@ The task runs the **deployed** `backfills` image, which the admin deploy ships, 
 deployed first — see the two-dispatch ordering below. Add `--organization-id` when the plan narrows
 the run. Finish one backfill before starting the next; do not fan them out.
 
-**Deployment.** One dispatch with the ticked boxes:
+**Deployment.** One dispatch with the named services and ticked boxes:
 
 ```bash
-gh workflow run deployment.yaml --ref main -f notes=true -f web=true
+gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
@@ -265,7 +265,7 @@ migration *after* the code that depends on it, which is backwards. Split it:
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
    latter carrying the migration. This also applies services terraform, which is usually what you want first anyway.
 2. Run the backfill (see above).
-3. `gh workflow run deployment.yaml --ref main -f <services> -f web=true`.
+3. `gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true`.
 
 Keep the gap between 2 and 3 short, and say plainly in the plan what can happen inside it: the old
 code is still live and can write documents back in the old shape, undoing part of the backfill. Note
@@ -285,7 +285,7 @@ Notes that bite:
 - `terraform_operations=true` applies operations terraform — shared infrastructure, and the account's
   only VPC, ECS cluster and hosted zone live in it. Confirm with the user before including it even if
   the diff implies it.
-- There is no library checkbox. Library changes mean ticking every service explicitly.
+- There is no library input. Library changes mean naming every service in `services`.
 - A deploy leaves the previous task definition revision in place. Rolling back is
   `aws ecs update-service --cluster acme --service <name> --task-definition <family>:<previous revision>`,
   which is faster than re-running the workflow on an older ref.
