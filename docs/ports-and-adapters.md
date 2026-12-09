@@ -314,3 +314,128 @@ that pass turned up. `library/library/infrastructure/cloud/` had survived only b
 it, so it left `main` with admin; and the CLI's route to a feature environment had to change, because
 GCP's answer — impersonate the terraform service account for an IAP token — has no AWS or Azure
 equivalent. The CLI now launches jobs through the ports rather than through the API.
+
+## 9. Persistence contracts added after the cut
+
+The product the template was cut from later gained persistence mechanics the first set of ports could
+not express: outbox writes that must not duplicate on a re-delivered trigger, "create only if absent"
+under concurrency, field-limited reads, de-duplicated task submission, document expiry, and work that
+runs only once a unit of work has committed. The ports now carry them. The conformance suite holds
+every provider to each one.
+
+### Create if absent
+
+`IDocumentStore.create(*, document_id, document_data) -> bool` writes the document only if no
+document with that id exists, and answers whether it wrote it. It is one atomic conditional write and
+never joins a unit of work. Of any number of concurrent creators of the same id exactly one gets
+`True`; the rest get `False`, and the stored document is the winner's, never overwritten. A model
+with subentities is refused with `InfrastructureError(ENVIRONMENT_ERROR)`: a document and its
+subcollections are never created in one conditional write on every backend.
+
+Inside a unit of work, create-if-absent is `exists(uow=...)` followed by `set(uow=...)`, which the
+absent read below makes safe. There is deliberately no transactional `create`: it would be a second
+path to the same guarantee that every adapter would have to implement.
+
+### Absent reads
+
+`IDocumentStore.exists(*, document_id, uow=None)` takes a unit of work like every other read. Inside
+one it records what it saw, present or absent, and the commit fails with `TRANSACTION_CONFLICT` if
+the document has since changed — including being created after it was seen absent. That extends the
+optimistic guarantee existing reads gave present documents to absent ones, which is what makes
+"create it unless it exists" safe when two blocks race: both see it absent, both write, one commits
+and the other conflicts.
+
+### Field queries
+
+`IDocumentStore.query_fields(*, fields, filters=None) -> list[dict[str, Any]]` returns one record per
+matching document holding only the requested fields. A field a document lacks is left out of its
+record. Order is unspecified. It reads outside any unit of work. Values come back in the port's
+`Primitive` form, so an adapter converts back whatever it stored natively, `ttl` included. Subentity
+fields are not selectable.
+
+### Expiry: the `ttl` field
+
+`EXPIRY_FIELD = "ttl"` in `ports/documents.py` is the expiry contract. A document whose `ttl` field
+holds a timezone-aware `datetime` expires at that instant; a document without one, or with `None`,
+never does. The adapter owns the stored representation and must store it in exactly the form its
+backend's native expiry acts on, and convert it back to the same aware `datetime` on every read path
+(`get`, `get_many`, `query`, `query_one`, `query_fields`):
+
+| Store | Stored as | Backend setting |
+| --- | --- | --- |
+| local | the `datetime` itself | purged on the next access to it or its collection |
+| Firestore | `Timestamp` | a TTL policy on field `ttl` for the collection group |
+| DynamoDB | `Number`, whole epoch seconds | table TTL enabled on attribute `ttl` |
+| Cosmos DB | integer `ttl`, seconds after the item's `_ts` | container default TTL on (`-1`) |
+
+Serialising the `datetime` as an ISO string, the default for a JSON-shaped store, stores something no
+backend ever expires. Backends purge on their own schedule — Firestore within about a day, DynamoDB
+within a few days — so an expired document may still be read, and still makes `create` answer
+`False`, until it is gone. A caller that cares compares `ttl` itself. Cosmos measures `ttl` from the
+last write, so its adapter must also keep the absolute instant to give back the same `datetime`.
+
+### Named tasks
+
+`ITaskQueue.add_task(..., name=None)` takes an optional name. Two tasks with the same name for the
+same `service` and `task` are delivered once: the second call is accepted and dropped, returns `None`
+and raises nothing, because a re-submission is the case it exists for and the caller treats it as
+success. A named task with a `scheduled_time` must be both de-duplicated and delivered no earlier
+than that time: the outbox submits every delayed command that way (name = command id, schedule =
+now plus its delay). An adapter whose queue cannot do both natively keeps the delay and
+de-duplicates the name itself; it never drops either. Unnamed tasks are never de-duplicated. A name must match `TASK_NAME_PATTERN`
+(`[A-Za-z0-9_-]{1,128}`, the characters and length Cloud Tasks, SQS and Service Bus all accept); any
+other is refused with `InfrastructureError(VALIDATION_ERROR)` before anything is sent. The guarantee
+holds for at least five minutes after the first submission, the shortest window any backend offers
+(SQS FIFO); Cloud Tasks keeps a name for about an hour after the task finishes.
+
+### After-commit callbacks and the active transaction
+
+`control_plane/infrastructure/unit_of_work.py` is provider-neutral and built on
+`ICloudProvider.unit_of_work()` and `current_transaction()`; no provider implements anything for it.
+
+- `after_commit(callback)` registers an async callback on the innermost open `unit_of_work()`.
+  Callbacks run once that block's transaction has committed, in registration order, outside the
+  transaction. A block that raises — the use case's own error or a commit conflict — drops them. A
+  retry is a new block, so it runs only the callbacks it registers itself. An inner `unit_of_work()`
+  is a transaction of its own and runs its callbacks when it commits, before the outer block's. A
+  callback that raises stops the ones after it; the transaction has already committed. Registering
+  with no block open raises `InfrastructureError(ENVIRONMENT_ERROR)`.
+- `collect_after_commit()` is the collecting half on its own, for a test double that opens no
+  transaction.
+- `active_uow()` answers the transaction of the innermost open `unit_of_work()`, or `None` outside
+  one, for a read that joins a transaction when there is one (`Repository.exists`). It needed no new
+  provider method: `unit_of_work()` records what `current_transaction()` returned when it opened.
+  Code that opens `provider.unit_of_work()` directly, as the conformance suite does, is not seen by
+  it. `get_current_uow()` still raises outside a block.
+
+### Adapter checklist
+
+What each cloud provider must now implement, and the conformance classes that check it:
+
+1. `create` on every `IDocumentStore` (including the blob-backed one), with no `uow` parameter: one
+   atomic conditional create (Firestore `create`, DynamoDB `PutItem` with `attribute_not_exists`,
+   Cosmos `create_item` catching 409). `TestCreateIfAbsent`.
+2. `exists(..., uow=None)`: inside a unit of work it obeys the read-before-write guard and records the
+   read; an absent read becomes a commit-time condition that the document is still absent
+   (DynamoDB `ConditionCheck` with `attribute_not_exists`, Cosmos a batch operation that fails if the
+   item appeared, Firestore a transactional read), and a failed condition raises
+   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path: two
+   blocks that both see a document absent and both `set` it end with one commit and one conflict.
+   `TestAbsentReads`.
+3. `query_fields`: a projection query (Firestore `select`, DynamoDB `ProjectionExpression`, Cosmos
+   `SELECT c.a, c.b`) whose values are converted back to the port's form. `TestFieldQuery`.
+4. `ttl`: stored natively as in the table above on every write path (`set`, `create`, `set_merge`,
+   `field_set`, `mutate_fields`, `update_fields`), converted back on every read path, and the
+   backend's expiry enabled in the provider's Terraform. The provider supplies an `ExpiryProbe` in its
+   `ProviderUnderTest`: `read_stored_expiry(collection_id, document_id)` returns the raw stored value
+   and `is_native_expiry(raw, expires_at)` says whether it is the backend's native form of that
+   instant. A provider without a probe fails, it does not skip. `TestExpiry`.
+5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(service, task, name)` — Cloud
+   Tasks task name (409 is success), Service Bus `MessageId` with duplicate detection on (window of at
+   least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. A named task with a
+   `scheduled_time` must honour both. SQS FIFO queues accept no per-message delay, so an AWS adapter
+   sends scheduled tasks to a standard queue and de-duplicates the name itself (a conditional write
+   on the name before sending). The provider's `RecordedTask` carries the name. `TestNamedTasks`.
+6. Nothing for `after_commit` or `active_uow`, but `TestAfterCommit` runs against every provider
+   through the registry, so a provider whose `unit_of_work()` does not commit before it returns, or
+   does not raise on a conflict, fails it.
