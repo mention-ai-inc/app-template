@@ -27,6 +27,11 @@ the trigger pool is the kernel's, run unchanged.
 | `control-plane/control_plane/domain/value_objects/common.py` | Add the service to the `Service` enum. Aggregates and commands resolve their owning service from the `SERVICE` environment variable through this enum, and the test runner sets it from the directory name, so the value must equal the directory name. In the template this is a `main` edit. |
 | `control-plane/control_plane/infrastructure/persistence/storage.py` | Add a `SERVICE_BUCKETS` entry only if the service reads or writes a bucket. |
 
+A deployable that owns no aggregates is an app under `apps/<name>`, not a service. It goes in the `App`
+enum beside `Service` instead, with its value equal to its directory name; the template declares no
+app, so `App` starts empty. A command payload names the `Service` or `App` that handles it, and the
+stored command and its task carry that value as `handled_by`.
+
 Section 2 of `docs/add-service.language.md`: the ID value objects other services or surfaces will
 reference, the event payloads the service publishes, and the command payloads it executes, in the
 backend's kernel.

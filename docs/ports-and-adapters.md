@@ -377,7 +377,7 @@ last write, so its adapter must also keep the absolute instant to give back the 
 ### Named tasks
 
 `ITaskQueue.add_task(..., name=None)` takes an optional name. Two tasks with the same name for the
-same `service` and `task` are delivered once: the second call is accepted and dropped, returns `None`
+same `handled_by` and `task` are delivered once: the second call is accepted and dropped, returns `None`
 and raises nothing, because a re-submission is the case it exists for and the caller treats it as
 success. A named task with a `scheduled_time` must be both de-duplicated and delivered no earlier
 than that time: the outbox submits every delayed command that way (name = command id, schedule =
@@ -430,7 +430,7 @@ What each cloud provider must now implement, and the conformance classes that ch
    `ProviderUnderTest`: `read_stored_expiry(collection_id, document_id)` returns the raw stored value
    and `is_native_expiry(raw, expires_at)` says whether it is the backend's native form of that
    instant. A provider without a probe fails, it does not skip. `TestExpiry`.
-5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(service, task, name)` — Cloud
+5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(handled_by, task, name)` — Cloud
    Tasks task name (409 is success), Service Bus `MessageId` with duplicate detection on (window of at
    least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. A named task with a
    `scheduled_time` must honour both. SQS FIFO queues accept no per-message delay, so an AWS adapter
