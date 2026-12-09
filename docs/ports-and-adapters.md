@@ -458,7 +458,9 @@ What each cloud provider must now implement, and the conformance classes that ch
    least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. A named task with a
    `scheduled_time` must honour both. SQS FIFO queues accept no per-message delay, so an AWS adapter
    sends scheduled tasks to a standard queue and de-duplicates the name itself (a conditional write
-   on the name before sending). The provider's `RecordedTask` carries the name. `TestNamedTasks`.
+   on the name before sending). The provider's `RecordedTask` carries the name. `TestNamedTasks`, which
+   also sends one name to two handlers (`notes` and `other`), so the harness provisions a queue for
+   `other` too.
 6. Nothing for `after_commit` or `active_uow`, but `TestAfterCommit` runs against every provider
    through the registry, so a provider whose `unit_of_work()` does not commit before it returns, or
    does not raise on a conflict, fails it.
