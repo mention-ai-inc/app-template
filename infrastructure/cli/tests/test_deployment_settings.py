@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -90,21 +91,51 @@ def test_invalid_environment_is_rejected() -> None:
         plan({"surfaces": {}}, "workflow_dispatch", {"inputs": {"environment": "unexpected"}}, [])
 
 
+def _service(root: Path, name: str) -> None:
+    if not (root / ".git").exists():
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / "services" / name).mkdir(parents=True, exist_ok=True)
+    (root / "services" / name / "README.md").write_text(f"{name}\n")
+
+
 @pytest.mark.parametrize("names", [[], ["notes"], ["billing", "notes"]])
-def test_services_are_the_directories_under_services(tmp_path: Path, names: list[str]) -> None:
+def test_services_are_the_directories_under_services_holding_a_file_git_sees(tmp_path: Path, names: list[str]) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     (tmp_path / "services").mkdir()
     (tmp_path / "services/README.md").write_text("slot\n")
-    (tmp_path / "services/.cache").mkdir()
+    (tmp_path / "services/.cache/notes").mkdir(parents=True)
+    (tmp_path / "services/.cache/notes/x").write_text("x\n")
+    (tmp_path / "services/empty").mkdir()
     for name in names:
-        (tmp_path / "services" / name).mkdir()
+        _service(tmp_path, name)
     assert services(tmp_path) == names
+
+
+def test_a_removed_service_whose_ignored_files_remain_is_not_a_service(tmp_path: Path) -> None:
+    _service(tmp_path, "notes")
+    _service(tmp_path, "billing")
+    (tmp_path / ".gitignore").write_text(".venv/\nnode_modules/\n")
+    (tmp_path / "services/notes/.venv/lib").mkdir(parents=True)
+    (tmp_path / "services/notes/.venv/lib/site.py").write_text("x\n")
+    (tmp_path / "services/notes/node_modules").mkdir()
+    (tmp_path / "services/notes/node_modules/x.js").write_text("x\n")
+    (tmp_path / "services/notes/README.md").unlink()
+    assert services(tmp_path) == ["billing"]
+
+
+def test_a_service_git_tracks_counts_until_its_files_are_gone(tmp_path: Path) -> None:
+    _service(tmp_path, "notes")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    assert services(tmp_path) == ["notes"]
+    (tmp_path / "services/notes/README.md").unlink()
+    assert services(tmp_path) == []
 
 
 def test_main_emits_the_derived_services(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for name in ("notes", "billing"):
-        (tmp_path / "services" / name).mkdir(parents=True)
+        _service(tmp_path, name)
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"pull_request": {"merged": True}}))
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
@@ -143,14 +174,14 @@ def test_backend_apps_are_the_apps_with_a_python_manifest(tmp_path: Path) -> Non
 
 
 def test_deployables_are_services_and_backend_apps(tmp_path: Path) -> None:
-    (tmp_path / "services/notes").mkdir(parents=True)
+    _service(tmp_path, "notes")
     assert deployables(tmp_path) == ["notes"]
     _app(tmp_path, "channels")
     assert deployables(tmp_path) == ["channels", "notes"]
 
 
 def test_a_name_that_is_both_a_service_and_an_app_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "services/channels").mkdir(parents=True)
+    _service(tmp_path, "channels")
     _app(tmp_path, "channels")
     with pytest.raises(ValueError, match="Both a service and an app: channels"):
         deployables(tmp_path)
@@ -169,7 +200,7 @@ def test_a_manual_run_names_a_backend_app() -> None:
 def test_main_emits_services_and_backend_apps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "services/notes").mkdir(parents=True)
+    _service(tmp_path, "notes")
     _app(tmp_path, "channels")
     (tmp_path / "apps/web").mkdir()
     event = tmp_path / "event.json"
@@ -181,7 +212,7 @@ def test_main_emits_services_and_backend_apps(
 
 
 def test_main_refuses_a_directory_that_is_not_a_backend_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "services/notes").mkdir(parents=True)
+    _service(tmp_path, "notes")
     (tmp_path / "apps/web").mkdir(parents=True)
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"inputs": {"environment": "production", "services": "web"}}))
