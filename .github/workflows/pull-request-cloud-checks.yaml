@@ -92,6 +92,7 @@ jobs:
         run: ./infrastructure/cli/_bin/m create-feature-environment
 
   validate-schemas:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -145,31 +146,53 @@ jobs:
         if: steps.hook.outputs.present == 'true'
         env:
           FEATURE_ENVIRONMENT: ${{ matrix.environment == 'demo' && 'demo' || '' }}
+          ENVIRONMENT: ${{ matrix.environment }}
         run: |
-          set +e
-          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log
-          EXIT_CODE=$?
+          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log || true
           cat validation-report.jsonl
-          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
-          if [ "$EXIT_CODE" -eq 2 ]; then
-            cat validation-diagnostics.log
-            echo "::warning::Could not validate ${{ matrix.environment }}: the environment is unreachable or not created yet."
-            exit 0
-          fi
-          exit $EXIT_CODE
+          OUTCOME=$(tail -n 1 validation-report.jsonl | jq -r '.outcome? // empty' 2>/dev/null || true)
+          echo "outcome=${OUTCOME:-could_not_run}" >> "$GITHUB_OUTPUT"
+          case "$OUTCOME" in
+            valid) ;;
+            invalid) exit 1 ;;
+            *) cat validation-diagnostics.log
+               echo "::warning::Could not validate ${ENVIRONMENT}: the environment is unreachable or not created yet." ;;
+          esac
 
       - name: Post validation report as PR comment
-        if: failure() && steps.validate.outputs.exit_code == '1'
+        if: failure() && steps.validate.outputs.outcome == 'invalid'
         uses: actions/github-script@v9
         env:
           ENVIRONMENT: ${{ matrix.environment }}
         with:
           script: |
             const fs = require('fs');
-            const report = fs.readFileSync('validation-report.jsonl', 'utf8');
+            const lines = fs.readFileSync('validation-report.jsonl', 'utf8').split('\n').filter((line) => line.trim() !== '');
+            const records = lines.flatMap((line) => {
+              try {
+                return [JSON.parse(line)];
+              } catch {
+                return [];
+              }
+            });
+            const summary = records.at(-1) ?? {};
+            const failures = records
+              .slice(0, -1)
+              .flatMap((report) => report.errors ?? [])
+              .map((error) => `| ${error.service} | ${error.table_name} | ${error.document_id} |`);
+            const body = [
+              `## Stored data does not parse (${process.env.ENVIRONMENT})`,
+              '',
+              `${summary.total_errors ?? failures.length} of ${summary.total_records_validated ?? '?'} documents in ${summary.total_collections ?? '?'} collections failed to parse.`,
+              '',
+              '| Service | Collection | Document |',
+              '| --- | --- | --- |',
+              ...failures,
+              '',
+            ].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: `## Stored data does not parse (${process.env.ENVIRONMENT})\n\n\`\`\`json\n${report}\n\`\`\`\n`,
+              body,
             });

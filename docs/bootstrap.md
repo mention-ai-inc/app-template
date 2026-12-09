@@ -186,6 +186,18 @@ an explicit Deployment workflow dispatch: configure the production Clerk publish
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.
 
+Pull Request Cloud Checks' `validate-schemas` job runs `m validate-data` against production and demo
+on every pull request. It runs the pull request's own code with the Terraform service account, which can
+read production and demo data. Only branches of this repository run it: a pull request from a fork skips
+the job, because a fork's code must never hold those credentials. Anyone who can push a branch here can
+therefore make the job read stored data. The report and the pull-request comment carry counts and
+document ids, never stored values, but the code that produces them is the pull request's. To require
+approval first: create a GitHub environment (for example `stored-data`) with required reviewers and
+`environment: stored-data` on the job; in `operations/iam.tf`, map `attribute.environment =
+"assertion.environment"`, give the job its own read-only service account (`roles/datastore.viewer` on
+the production and feature projects) bound only to tokens whose `attribute.environment` is
+`stored-data`, and point the job's `service_account` at it instead of `TERRAFORM_SERVICE_ACCOUNT`.
+
 ## 9. Optional surfaces and cleanup
 
 Enable admin, MCP, mobile, Sentry, or Logfire in project.json when needed, supply their credentials, then
