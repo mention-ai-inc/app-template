@@ -5,6 +5,8 @@ from datetime import datetime
 from typing import Any
 
 from control_plane.application.ports.eventbus import OutboundMessage
+from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
+from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 
 
 @dataclass
@@ -23,6 +25,7 @@ class EnqueuedTask:
     params: dict[str, str] | None
     headers: dict[str, str] | None
     scheduled_time: datetime | None
+    name: str | None
 
 
 class LocalEventBus:
@@ -51,6 +54,7 @@ class LocalEventBus:
 @dataclass
 class LocalTaskQueue:
     enqueued: list[EnqueuedTask] = field(default_factory=list[EnqueuedTask])
+    names: set[tuple[str, str, str]] = field(default_factory=set[tuple[str, str, str]])
 
     def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str:
         query = "" if params is None else "?" + "&".join(f"{key}={value}" for key, value in params.items())
@@ -65,7 +69,17 @@ class LocalTaskQueue:
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
         scheduled_time: datetime | None = None,
+        name: str | None = None,
     ) -> None:
+        if name is not None:
+            if TASK_NAME_PATTERN.fullmatch(name) is None:
+                raise InfrastructureError(
+                    error_type=InfrastructureErrorType.VALIDATION_ERROR,
+                    message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
+                )
+            if (service, task, name) in self.names:
+                return
+            self.names.add((service, task, name))
         self.enqueued.append(
             EnqueuedTask(
                 service=service,
@@ -74,5 +88,10 @@ class LocalTaskQueue:
                 params=params,
                 headers=headers,
                 scheduled_time=scheduled_time,
+                name=name,
             )
         )
+
+    def clear(self) -> None:
+        self.enqueued.clear()
+        self.names.clear()

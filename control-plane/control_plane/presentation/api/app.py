@@ -2,15 +2,18 @@ import logging
 import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, Response
+import logfire
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.params import Depends as DependsParam
 from fastapi.routing import APIRoute
+from fastapi.security import HTTPAuthorizationCredentials
 from starlette.routing import BaseRoute
 from starlette.types import StatelessLifespan
+from starlette.websockets import WebSocket
 
 from control_plane.conventions import (
     APP_DOMAIN,
@@ -20,11 +23,13 @@ from control_plane.conventions import (
     TRIGGER_PATH_PREFIX,
 )
 from control_plane.infrastructure.persistence.cache.base import aclose_cache_pool
-from control_plane.logs import SIMPLE_LOGGER_NAME
+from control_plane.logs import SIMPLE_LOGGER_NAME, words_withheld
 from control_plane.presentation.api.commands import publish_command_result
 from control_plane.presentation.api.environment import ComponentType
 from control_plane.presentation.api.error_handling import ExceptionHandlingRoute
 from control_plane.presentation.api.health import HEALTH_PATH, HealthResponse, health_handler
+from control_plane.presentation.auth.types import AuthenticatedUser
+from control_plane.presentation.withheld_words import withheld_words
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 VALIDATION_ERROR_STATUS = "422"
@@ -46,6 +51,7 @@ class Entrypoint:
     kind: ComponentType
     preloader: Callable[[], Awaitable[None]] | None = None
     on_shutdown: Callable[[], Awaitable[None]] | None = None
+    openapi_extra: dict[str, Any] | None = None
 
 
 class ServerApp(FastAPI):
@@ -102,6 +108,7 @@ def create_server_app(
         CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
     )
 
+    __instrument(api=api)
     return api
 
 
@@ -123,6 +130,10 @@ def executor(
     on_shutdown: Callable[[], Awaitable[None]] | None = None,
 ) -> Entrypoint:
     return Entrypoint(handler=handler, kind=ComponentType.EXECUTOR, preloader=preloader, on_shutdown=on_shutdown)
+
+
+def withholding_words(entrypoint: Entrypoint, /) -> Entrypoint:
+    return replace(entrypoint, openapi_extra={**(entrypoint.openapi_extra or {}), **withheld_words()})
 
 
 def trigger(
@@ -181,7 +192,12 @@ def __pool(
     router = APIRouter()
 
     for name, entrypoint in entrypoints.items():
-        router.post(f"{path_prefix}/{name}", name=name, dependencies=dependencies or [])(entrypoint.handler)
+        router.post(
+            f"{path_prefix}/{name}",
+            name=name,
+            dependencies=dependencies or [],
+            openapi_extra=entrypoint.openapi_extra,
+        )(entrypoint.handler)
         if dead_letter:
             router.post(f"{path_prefix}/{name}{DEAD_LETTER_PATH_SUFFIX}", name=f"{name}_dead_letter")(
                 __acknowledge_dead_letter
@@ -194,6 +210,7 @@ def __pool(
     __add_health_route(router=router)
     api.include_router(router)
 
+    __instrument(api=api)
     return api
 
 
@@ -243,8 +260,38 @@ def __wrap_route_in_exception_handling(*, route: APIRoute) -> BaseRoute:
         responses=route.responses,
         response_model=route.response_model,
         tags=route.tags,
+        openapi_extra=route.openapi_extra,
     )
     return new_route
+
+
+def __instrument(*, api: FastAPI) -> None:
+    logfire.instrument_fastapi(
+        api, excluded_urls=f".*{HEALTH_PATH}$", request_attributes_mapper=__request_attributes_to_record
+    )
+
+
+def __request_attributes_to_record(
+    request: Request | WebSocket,  # noqa: ARG001
+    attributes: dict[str, Any],
+) -> dict[str, Any] | None:
+    if words_withheld():
+        return None
+    values = attributes.get("values", {})
+    return {
+        **attributes,
+        "values": {
+            name: __without_credentials(value)
+            for name, value in values.items()
+            if not isinstance(value, HTTPAuthorizationCredentials)
+        },
+    }
+
+
+def __without_credentials(value: Any, /) -> Any:
+    if isinstance(value, AuthenticatedUser):
+        return value.model_dump(mode="json", exclude={"token"})
+    return value
 
 
 def __add_health_route(*, router: APIRouter | FastAPI) -> None:
