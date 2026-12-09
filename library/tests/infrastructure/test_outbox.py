@@ -4,14 +4,14 @@ from typing import Any
 
 import pytest
 
-from control_plane.domain.events.base import EventPayload
+from control_plane.domain.events.base import EventID, EventPayload
 from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.unit_of_work import unit_of_work
 from control_plane.providers.local.database import LocalDatabase
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
 from control_plane.providers.registry import reset_cloud_provider, set_cloud_provider
-from library.domain.commands.base import CommandPayload
+from library.domain.commands.base import CommandID, CommandPayload
 from library.infrastructure.outbox import CommandDispatcher, EventPublisher
 
 ORGANIZATION_ID = OrganizationID("org_outbox")
@@ -19,7 +19,7 @@ OTHER_ORGANIZATION_ID = OrganizationID("org_other")
 
 
 class SummarizeNote(CommandPayload):
-    SERVICE = Service.NOTES
+    HANDLED_BY = Service.NOTES
 
     note_id: str
 
@@ -120,3 +120,43 @@ async def test_quick_save_writes_without_a_unit_of_work() -> None:
     command_id = await dispatcher.quick_save(SummarizeNote(note_id="note-1"), organization_id=ORGANIZATION_ID)
 
     assert command_id in _stored("commands")
+
+
+async def test_a_command_saved_if_absent_is_created_once_and_never_overwritten() -> None:
+    dispatcher = CommandDispatcher()
+    command_id = CommandID.from_json("summarize:note-1")
+
+    first = await dispatcher.save_if_absent(
+        SummarizeNote(note_id="note-1"), organization_id=ORGANIZATION_ID, command_id=command_id, delay_seconds=30
+    )
+    second = await dispatcher.save_if_absent(
+        SummarizeNote(note_id="note-2"), organization_id=ORGANIZATION_ID, command_id=command_id, delay_seconds=0
+    )
+
+    assert (first, second) == (True, False)
+    stored = _stored("commands")[command_id]
+    assert (stored["payload"]["note_id"], stored["delay_seconds"]) == ("note-1", 30)
+
+
+async def test_a_stored_command_names_the_deployable_its_payload_is_handled_by() -> None:
+    dispatcher = CommandDispatcher()
+
+    async with unit_of_work():
+        command_id = await dispatcher.save(SummarizeNote(note_id="note-1"), organization_id=ORGANIZATION_ID)
+
+    assert _stored("commands")[command_id]["handled_by"] == Service.NOTES
+
+
+async def test_an_event_saved_if_absent_is_created_once_and_never_overwritten() -> None:
+    publisher = EventPublisher()
+    event_id = EventID.from_json("summarized:note-1")
+
+    first = await publisher.save_if_absent(
+        NoteSummarized(note_id="note-1"), organization_id=ORGANIZATION_ID, event_id=event_id
+    )
+    second = await publisher.save_if_absent(
+        NoteSummarized(note_id="note-2"), organization_id=ORGANIZATION_ID, event_id=event_id
+    )
+
+    assert (first, second) == (True, False)
+    assert _stored("events")[event_id]["payload"]["note_id"] == "note-1"

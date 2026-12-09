@@ -37,5 +37,5 @@ def test_summarize_note_command_targets_the_notes_service(monkeypatch: pytest.Mo
         payload=SummarizeNote(organization_id=OrganizationID("org_test"), note_id=NoteID()),
     )
 
-    assert SummarizeNote.SERVICE == Service.NOTES
+    assert SummarizeNote.HANDLED_BY == Service.NOTES
     assert command.executor_name == "summarize_note"

@@ -79,6 +79,7 @@ def _golden_environment(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) 
     monkeypatch.delenv("FEATURE_ENVIRONMENT", raising=False)
     for module in CLOCK_MODULES:
         mocker.patch(module, wraps=datetime).now.return_value = FIXED_TIME
+    mocker.patch("control_plane.providers.local.database._has_expired", return_value=False)
     mocker.patch("control_plane.domain.audit.event.AuditEventID", return_value=AUDIT_EVENT_ID)
     LocalDatabase.clear()
     set_cloud_provider(LOCAL_PROVIDER)
@@ -149,13 +150,13 @@ async def emit_task() -> dict[str, Any]:
             collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=Service.NOTES
         ),
         task_queue=task_queue,
-        cache=FakeAsyncCache(),
         service=Service.NOTES,
     )
     (task,) = task_queue.enqueued
     return {
-        "service": task.service,
+        "handled_by": task.handled_by,
         "task": task.task,
+        "name": task.name,
         "body": task.body,
         "params": task.params,
         "headers": task.headers,

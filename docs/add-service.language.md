@@ -38,7 +38,7 @@ with `SERVICE` set from the directory name.
 | --- | --- |
 | `library/library/domain/value_objects/<name>.py` | ID value objects other services or surfaces will reference. |
 | `library/library/domain/events/<name>.py` | Event payloads the service publishes, subclassing `EventPayload`. |
-| `library/library/domain/commands/<name>.py` | Command payloads the service executes, subclassing `CommandPayload`, each with `SERVICE: ClassVar[Service]` set to the new member of the `Service` enum in `control-plane`. |
+| `library/library/domain/commands/<name>.py` | Command payloads the service executes, subclassing `CommandPayload`, each with `HANDLED_BY: ClassVar[Service \| App]` set to the new member of the `Service` enum in `control-plane` (or of `App`, for a command an app executes). |
 
 The `Service` enum itself and `SERVICE_BUCKETS` are in `control-plane`, as `docs/add-service.md`
 section 2 says.
