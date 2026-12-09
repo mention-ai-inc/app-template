@@ -18,7 +18,7 @@ resource "google_firestore_backup_schedule" "daily-backup" {
 }
 
 locals {
-  expiring_collections = ["events", "commands", "audit", "_idempotency_keys"]
+  expiring_collections = ["events", "commands", "audit", "idempotency_keys"]
   expiring_collection_ids = {
     for pair in setproduct(keys(var.services), local.expiring_collections) :
     "${pair[0]}_${pair[1]}" => "${local.feature_environment}${pair[0]}_${pair[1]}"

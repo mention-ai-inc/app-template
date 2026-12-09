@@ -5,12 +5,9 @@ import httpx
 import pytest
 
 from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
-from control_plane.application.ports.provider import ICloudProvider
 from control_plane_provider_gcp.firestore import Firestore
 from control_plane_provider_gcp.provider import GcpProvider
-from tests.application.ports.conformance import test_transactions
 from tests.application.ports.conformance.providers import ExpiryProbe, ProviderUnderTest
-from tests.application.ports.conformance.stores import SimpleStore
 from tests.application.ports.conformance.test_document_store import (
     TestCollectionNaming,
     TestCreateIfAbsent,
@@ -23,7 +20,9 @@ from tests.application.ports.conformance.test_document_store import (
     TestRoundTrip,
     TestSubcollections,
 )
+from tests.application.ports.conformance.test_idempotency_keys import TestIdempotencyKeys, keys, records
 from tests.application.ports.conformance.test_transactions import (
+    TestAbsentReads,
     TestAfterCommit,
     TestAtomicity,
     TestOptimisticConcurrency,
@@ -34,14 +33,6 @@ from tests.application.ports.conformance.test_transactions import (
 
 EMULATOR_HOST_VARIABLE = "FIRESTORE_EMULATOR_HOST"
 EMULATOR_AUTHORIZATION = {"Authorization": "Bearer owner"}
-EMULATOR_LOCKS = (
-    "The emulator locks a document a transaction saw absent and, after a two second lock timeout, aborts "
-    "the other writer instead of the transaction: the outside writer loses, not the transaction"
-)
-EMULATOR_DEADLOCK = (
-    "Two transactions that both saw a document absent deadlock on the emulator's locks until its lock "
-    "timeout, which sometimes aborts both"
-)
 
 
 def _emulator_database_url() -> str:
@@ -79,20 +70,6 @@ FIRESTORE_EMULATOR = ProviderUnderTest(
 )
 
 
-class TestAbsentReads(test_transactions.TestAbsentReads):
-    @pytest.mark.xfail(strict=True, reason=EMULATOR_LOCKS)
-    async def test_a_document_created_since_it_was_seen_absent_aborts_the_commit(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        await super().test_a_document_created_since_it_was_seen_absent_aborts_the_commit(provider, simple_store)
-
-    @pytest.mark.xfail(strict=False, reason=EMULATOR_DEADLOCK)
-    async def test_of_two_blocks_that_both_saw_it_absent_one_commits_and_one_conflicts(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        await super().test_of_two_blocks_that_both_saw_it_absent_one_commits_and_one_conflicts(provider, simple_store)
-
-
 pytestmark = pytest.mark.parametrize(
     "provider_under_test", [FIRESTORE_EMULATOR], ids=[FIRESTORE_EMULATOR.name], indirect=True
 )
@@ -113,6 +90,7 @@ __all__ = [
     "TestExpiry",
     "TestFieldQuery",
     "TestFieldWrites",
+    "TestIdempotencyKeys",
     "TestOptimisticConcurrency",
     "TestPartitioning",
     "TestQuerying",
@@ -121,4 +99,6 @@ __all__ = [
     "TestUnitOfWorkLifecycle",
     "TestUpdateFields",
     "TestWritesOutsideTheTransaction",
+    "keys",
+    "records",
 ]

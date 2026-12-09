@@ -65,15 +65,31 @@ How this provider meets `docs/ports-and-adapters.md` section 9:
 - **Field queries** are a `select` projection.
 - **Expiry** needs no conversion: a `datetime` is stored as a Firestore `Timestamp`, which is the
   form TTL acts on. `configurations/services/persistence.tf` puts a TTL policy on field `ttl` for
-  each service's `events`, `commands`, `audit` and `_idempotency_keys` collection groups
+  each service's `events`, `commands`, `audit` and `idempotency_keys` collection groups
   (`local.expiring_collections`). A TTL policy names a collection group by its id, so a partitioned
   collection (`{service}_{partition}_{collection}`) cannot carry one; keep expiring collections
   unpartitioned, and add a new one to that list.
 - **Named tasks** become Cloud Tasks task names (`<queue>/tasks/<name>`). There is one queue per
-  service and command, so the queue scopes the name to `(service, task)`. A duplicate answers
+  handler and command, so the queue scopes the name to `(handled_by, task)`. A duplicate answers
   `409 ALREADY_EXISTS`, which is success. Cloud Tasks keeps a name for about an hour after its task
   ran or was deleted, so a re-submission inside that window is dropped and one after it is delivered
   again. A scheduled named task is both delayed and de-duplicated natively.
+
+## Addressing a deployable
+
+A command's handler (`handled_by`) and a token's issuer are a service or an app, both named by their
+`Service` or `App` value. The adapter addresses a deployable called `<name>` in feature environment
+`<env>` (empty in production) as:
+
+| What | Service | App (`App.includes(name)`) |
+| --- | --- | --- |
+| Service account (`service_identity`, `sign_jwt`, `verifying_keys`, the task's OIDC token) | `<env><name>-s@<project>.iam.gserviceaccount.com` | `<env><name>-a@<project>.iam.gserviceaccount.com` |
+| Pool URL (`get_url`, task target) | `https://<env><name>-p-<pool>-<project number>.<region>.run.app` | the same |
+| Queue | `<env><name>-<task>-<random hex>`, found through `CLOUD_TASKS_QUEUES_JSON["<name>:<task>"]` | the same |
+| Pool of a command | `EXECUTOR_POOLS_JSON["<name>:<task>"]` | the same |
+
+Underscores become hyphens in the URL and queue name. `cloud/project.py`'s
+`deployable_service_account` is the one place the suffix is chosen.
 
 ## Tests
 
@@ -90,6 +106,6 @@ docker run -d --name firestore-emulator -p 127.0.0.1:8681:8681 \
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8681 m test-provider-gcp
 ```
 
-Two absent-read tests are expected failures there: the emulator settles lock contention by timing out
-after two seconds, which aborts an outside writer instead of the transaction and can abort both of two
-contending transactions.
+The emulator settles lock contention by timing out after two seconds, which can abort an outside
+writer instead of the transaction, or every contending transaction; `TestAbsentReads` allows both, so
+it passes there as written.
