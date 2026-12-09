@@ -29,10 +29,21 @@ if [ "$PROJECT_ENABLE_WEB" = true ]; then
     OPTIND=1
     source infrastructure/cli/provider/deployment/run-terraform -f web -o apply
 fi
+source infrastructure/cli/provider/helpers/terraform-output
+DEPLOYABLE_COMPONENTS=$(terraform_output services deployable_components)
+API_FQDN=$(terraform_output services api_fqdn | jq -r '.')
+if [ -z "$DEPLOYABLE_COMPONENTS" ] || [ -z "$API_FQDN" ]; then
+    echo "Terraform has published no deployable components or API hostname for '$FEATURE_ENVIRONMENT'."
+    exit 1
+fi
+REST_SERVERS=()
+while IFS= read -r deployable; do
+    [ -n "$deployable" ] && REST_SERVERS+=("$deployable")
+done < <(jq -r 'keys[] | select(test("-server-")) | sub("-server-.*$"; "")' <<< "$DEPLOYABLE_COMPONENTS" | sort -u)
 START_TIME=$SECONDS
 HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-600}
-for service in "${SERVICE_NAMES[@]}"; do
-    URL="https://${FEATURE_ENVIRONMENT}api.acme.example.com/rest/${service}/health"
+for service in "${REST_SERVERS[@]}"; do
+    URL="https://${API_FQDN}/rest/${service}/health"
     until [ "$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' "$URL" || true)" = 200 ]; do
         if [ $((SECONDS-START_TIME)) -ge "$HEALTH_TIMEOUT_SECONDS" ]; then
             echo "API did not become healthy within $HEALTH_TIMEOUT_SECONDS seconds: $URL. Inspect service logs and retry."
