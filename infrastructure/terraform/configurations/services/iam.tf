@@ -74,3 +74,33 @@ resource "azurerm_key_vault_key" "service-signing" {
   key_size     = 2048
   key_opts     = ["sign", "verify"]
 }
+
+locals {
+  signing_key_ids = {
+    for deployable in keys(local.deployables) : deployable => "${local.key_vault_id}/keys/${azurerm_key_vault_key.service-signing[deployable].name}"
+  }
+  signing_key_verifiers = {
+    for pair in setproduct(keys(local.deployables), keys(local.deployables)) : "${pair[0]}|${pair[1]}" => {
+      signer   = pair[0]
+      verifier = pair[1]
+    } if pair[0] != pair[1]
+  }
+}
+
+resource "azurerm_role_assignment" "signing-key-signer" {
+  for_each = toset(keys(local.deployables))
+
+  scope                = local.signing_key_ids[each.value]
+  role_definition_name = module.permissions.signing_key_roles.sign
+  principal_id         = module.service-identity[each.value].principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "signing-key-verifier" {
+  for_each = local.signing_key_verifiers
+
+  scope                = local.signing_key_ids[each.value.signer]
+  role_definition_name = module.permissions.signing_key_roles.verify
+  principal_id         = module.service-identity[each.value.verifier].principal_id
+  principal_type       = "ServicePrincipal"
+}

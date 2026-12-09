@@ -95,9 +95,10 @@ queue is created, so turning it on replaces every existing queue.
 - a user-assigned managed identity `{feature_environment}<name>-s`, which `service_identity` answers
   and which a caller's `client_of` admits as the token's `iss`;
 - an RSA 2048 Key Vault key `{feature_environment}<name>-s-signing` with `sign` and `verify`, the
-  identity holding `Key Vault Crypto User` to sign with it. `sign_jwt` names the key version in `kid`
-  and `verifying_keys(identity=iss)` lists the enabled versions of that same key, so a verifier needs
-  read access to the key and nothing else.
+  identity holding `Key Vault Crypto User` on that key alone to sign with it. `sign_jwt` names the key
+  version in `kid` and `verifying_keys(identity=iss)` reads the enabled versions of that same key
+  (`Microsoft.KeyVault/vaults/keys/read`), so every other deployable of the environment holds
+  `Key Vault Reader` on the key, which reads its public half and signs nothing.
 
 **Pools consume instead of being pushed.** Service Bus has no push delivery, so `pool_driver()`
 returns a driver that receives from the queue or subscription, then replays the push that never

@@ -36,7 +36,6 @@ locals {
         "AcrPull",
         "Azure Service Bus Data Receiver",
         "Azure Service Bus Data Sender",
-        "Key Vault Crypto User",
         "Key Vault Secrets User",
         "Monitoring Metrics Publisher",
         "Storage Blob Data Contributor",
@@ -54,7 +53,6 @@ locals {
         "AcrPull",
         "Azure Service Bus Data Receiver",
         "Azure Service Bus Data Sender",
-        "Key Vault Crypto User",
         "Key Vault Secrets User",
         "Monitoring Metrics Publisher",
       ]
@@ -79,6 +77,10 @@ locals {
         "Key Vault Secrets User",
       ]
     }
+  }
+  signing_key_roles = {
+    sign   = "Key Vault Crypto User"
+    verify = "Key Vault Reader"
   }
   cosmos_data_roles = {
     reader      = "00000000-0000-0000-0000-000000000001"

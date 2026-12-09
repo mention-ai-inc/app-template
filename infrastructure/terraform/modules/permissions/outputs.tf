@@ -28,7 +28,7 @@ output "service_roles" {
 }
 
 output "app_roles" {
-  description = "Roles every backend app's identity holds. An app stores nothing, so it has no Cosmos DB data role and no storage role; it signs its own tokens and verifies its callers' with Key Vault Crypto User."
+  description = "Roles every backend app's identity holds. An app stores nothing, so it has no Cosmos DB data role and no storage role. Its signing roles are granted per key, as `signing_key_roles` describes."
   value = {
     host       = local.apps.roles.host
     operations = local.apps.roles.operations
@@ -41,6 +41,11 @@ output "github_actions_roles" {
     feature_only = local.github_actions.roles.feature_only,
     operations   = local.github_actions.roles.operations
   }
+}
+
+output "signing_key_roles" {
+  description = "Roles granted on a single Key Vault key, never on the vault or the resource group: `sign` to the deployable the key belongs to (and to admin on the keys it impersonates with), `verify` to every other deployable of the same environment, which reads the public key and can sign with nothing."
+  value       = local.signing_key_roles
 }
 
 output "cosmos_data_roles" {

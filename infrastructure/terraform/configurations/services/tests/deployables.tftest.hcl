@@ -89,8 +89,28 @@ run "one_app" {
     error_message = "an app owns no container, data role or storage container"
   }
   assert {
-    condition     = contains(local.deployable_roles["channels"].host, "Key Vault Crypto User") && contains(local.deployable_roles["ledger"].host, "Key Vault Crypto User")
-    error_message = "every deployable signs its own tokens and reads its callers' public keys"
+    condition     = alltrue([for deployable, roles in local.deployable_roles : !contains(concat(roles.host, roles.operations), "Key Vault Crypto User") && !contains(concat(roles.host, roles.operations), "Key Vault Reader")])
+    error_message = "no deployable holds a key role on the resource group, where it would reach every key of every environment"
+  }
+  assert {
+    condition     = azurerm_role_assignment.signing-key-signer["ledger"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/ledger-s-signing" && azurerm_role_assignment.signing-key-signer["ledger"].role_definition_name == "Key Vault Crypto User"
+    error_message = "a deployable signs with its own key and holds sign on that key alone"
+  }
+  assert {
+    condition     = toset(keys(azurerm_role_assignment.signing-key-signer)) == toset(["channels", "ledger"])
+    error_message = "every deployable, app or service, signs with its own key"
+  }
+  assert {
+    condition     = toset(keys(azurerm_role_assignment.signing-key-verifier)) == toset(["channels|ledger", "ledger|channels"])
+    error_message = "every deployable reads every other deployable's public key, and nothing reads its own twice"
+  }
+  assert {
+    condition     = azurerm_role_assignment.signing-key-verifier["ledger|channels"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/ledger-s-signing" && azurerm_role_assignment.signing-key-verifier["ledger|channels"].role_definition_name == "Key Vault Reader"
+    error_message = "a verifier reads the signer's key, and cannot sign with it"
+  }
+  assert {
+    condition     = output.signing_key_ids["ledger"] == azurerm_role_assignment.signing-key-signer["ledger"].scope
+    error_message = "admin is given the key ids the deployables sign with"
   }
   assert {
     condition     = !contains(local.deployable_roles["channels"].host, "Storage Blob Data Contributor")
@@ -133,4 +153,29 @@ run "name_clash" {
     apps     = { ledger = {} }
   }
   expect_failures = [var.apps]
+}
+
+run "feature_environment_keys" {
+  command = plan
+  variables {
+    services = { ledger = {} }
+    apps     = { channels = {} }
+  }
+  override_module {
+    target = module.environment
+    outputs = {
+      settings = {
+        resource_group_name = "acme-feature-0000"
+        feature_environment = "issue12"
+        tokens = {
+          clerk_jwks_url        = "https://feature.clerk.example.com/.well-known/jwks.json"
+          clerk_publishable_key = "pk_test_REPLACE_ME"
+        }
+      }
+    }
+  }
+  assert {
+    condition     = endswith(azurerm_role_assignment.signing-key-signer["ledger"].scope, "/keys/issue12ledger-s-signing") && endswith(azurerm_role_assignment.signing-key-verifier["channels|ledger"].scope, "/keys/issue12channels-s-signing")
+    error_message = "in a vault feature environments share, a deployable's key roles name its own environment's keys and no other's"
+  }
 }

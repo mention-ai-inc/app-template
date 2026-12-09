@@ -60,10 +60,16 @@ never edit the shared file here.
   `SERVICE_BUS_QUEUES_JSON`, but no Cosmos DB container, data role, storage container or trigger. Its
   image is `<env>apps/<app>` built from `infrastructure/docker/apps/Dockerfile` with `APP`.
 - **Every deployable signs with its own Key Vault key.** `IIdentity.sign_jwt` signs as
-  `{env}<name>-s` with the key `{env}<name>-s-signing`, and verifying reads the caller's key. Services
-  and apps hold Key Vault Crypto User on their environment's resource group, which holds its vault, so
-  each can sign with its own key and read every other's public key. Admin signs impersonation tokens
-  with the impersonated service's key under the same role and has no key of its own.
+  `{env}<name>-s` with the key `{env}<name>-s-signing`, and verifying reads the caller's key. Feature
+  environments share one vault, so no key role is granted on the vault or the resource group: each
+  deployable holds Key Vault Crypto User on its own key alone, and Key Vault Reader (the public key,
+  `keys/read`, no `sign`) on each other deployable's key in its environment. Admin has no key of its
+  own; it holds Key Vault Crypto User on exactly the keys of the services named in its
+  `impersonated_services` (`notes`, the service `internal/admin/admin/seed/auth.py` signs as). The
+  first services and admin applies on an environment created before this remove the resource-group
+  Crypto User assignments and add the per-key ones in the same apply; Terraform may delete before it
+  creates, and Azure RBAC takes minutes to propagate, so signing and verifying can fail for those
+  minutes. Apply in a quiet window, services before admin.
 - **Task queues deduplicate.** A named task is a Service Bus message id on a queue with duplicate
   detection (`PT1H`). A queue gets duplicate detection only when it is created, so the first apply on
   an environment whose queues predate it replaces every task queue; `deploy-branch` section 7 has the

@@ -4,14 +4,8 @@ module "permissions" {
   services = []
 }
 
-module "admin-identity" {
-  source = "../../modules/managed-identity"
-
-  name                = "${local.feature_environment}admin-s"
-  resource_group_name = local.resource_group_name
-  location            = var.preferred_region
-
-  role_assignments = [
+locals {
+  admin_role_assignments = [
     {
       role  = "Reader"
       scope = local.resource_group_id
@@ -22,10 +16,6 @@ module "admin-identity" {
     },
     {
       role  = "Azure Service Bus Data Sender"
-      scope = local.resource_group_id
-    },
-    {
-      role  = "Key Vault Crypto User"
       scope = local.resource_group_id
     },
     {
@@ -49,6 +39,25 @@ module "admin-identity" {
       scope = local.operations.operations_resource_group_id
     },
   ]
+}
+
+module "admin-identity" {
+  source = "../../modules/managed-identity"
+
+  name                = "${local.feature_environment}admin-s"
+  resource_group_name = local.resource_group_name
+  location            = var.preferred_region
+
+  role_assignments = local.admin_role_assignments
+}
+
+resource "azurerm_role_assignment" "admin-impersonation-signer" {
+  for_each = toset(var.impersonated_services)
+
+  scope                = local.services.signing_key_ids[each.value]
+  role_definition_name = module.permissions.signing_key_roles.sign
+  principal_id         = module.admin-identity.principal_id
+  principal_type       = "ServicePrincipal"
 }
 
 resource "azurerm_cosmosdb_sql_role_assignment" "admin-data" {

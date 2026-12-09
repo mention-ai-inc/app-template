@@ -51,6 +51,11 @@ output "service_identity_ids" {
   value       = { for service, identity in module.service-identity : service => identity.id }
 }
 
+output "signing_key_ids" {
+  description = "Resource IDs of the per-deployable signing keys, keyed by service or app name. A role assignment scoped to one of these grants on that key alone, which is how admin is given sign on the keys it impersonates with."
+  value       = local.signing_key_ids
+}
+
 output "service_identity_principal_ids" {
   description = "Object IDs of the per-deployable user-assigned managed identities, keyed by service or app name."
   value       = { for service, identity in module.service-identity : service => identity.principal_id }
