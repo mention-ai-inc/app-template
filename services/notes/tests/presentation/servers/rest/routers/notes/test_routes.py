@@ -102,7 +102,7 @@ def test_every_notes_route_is_a_tool_any_member_may_call() -> None:
     assert {key: (tool["name"], tool["who_may_call"], tool["asks_first"]) for key, tool in tools.items()} == {
         ("GET", "/notes"): ("list_notes", ["admin", "member"], False),
         ("POST", "/notes"): ("create_note", ["admin", "member"], False),
-        ("DELETE", "/notes/{note_id}"): ("remove_note", ["admin", "member"], True),
+        ("POST", "/notes/{note_id}/remove"): ("remove_note", ["admin", "member"], True),
     }
 
 
@@ -128,10 +128,10 @@ async def test_remove_note_previews_then_removes_once_confirmed() -> None:
     app = __build_app(note_repository=note_repository)
 
     async with __client(app) as client:
-        asked = await client.request("DELETE", f"/rest/notes/notes/{note.id}", json={"confirmation": None})
+        asked = await client.post(f"/rest/notes/notes/{note.id}/remove", json={"confirmation": None})
         kept = await note_repository.exists(note.id, organization_id=__org())
-        removed = await client.request(
-            "DELETE", f"/rest/notes/notes/{note.id}", json={"confirmation": asked.json()["confirmation"]}
+        removed = await client.post(
+            f"/rest/notes/notes/{note.id}/remove", json={"confirmation": asked.json()["confirmation"]}
         )
 
     assert asked.status_code == 200
@@ -155,9 +155,9 @@ async def test_remove_note_refuses_a_confirmation_for_another_note() -> None:
     app = __build_app(note_repository=note_repository)
 
     async with __client(app) as client:
-        asked = await client.request("DELETE", f"/rest/notes/notes/{first.id}", json={"confirmation": None})
-        refused = await client.request(
-            "DELETE", f"/rest/notes/notes/{second.id}", json={"confirmation": asked.json()["confirmation"]}
+        asked = await client.post(f"/rest/notes/notes/{first.id}/remove", json={"confirmation": None})
+        refused = await client.post(
+            f"/rest/notes/notes/{second.id}/remove", json={"confirmation": asked.json()["confirmation"]}
         )
 
     assert refused.status_code >= 400

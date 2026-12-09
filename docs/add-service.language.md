@@ -29,8 +29,8 @@ Create `services/<name>/` with `pyproject.toml`, `README.md`, `<name>_service/`,
   with `who_may_call` matching the route's auth dependency, as `list_notes` in
   `notes_service/presentation/servers/rest/routers/notes/routes.py` does. A route that removes or
   sends something declares `asks_first=True` and answers through `ConfirmationTokens.ask_first`:
-  `remove_note` takes `{"confirmation": null}` and answers a preview and a token, then acts when
-  called again with that token. A non-GET tool route honours `Idempotency-Key` without declaring
+  `remove_note` (`POST /rest/notes/notes/{note_id}/remove`) takes `{"confirmation": null}` and
+  answers a preview and a token, then acts when called again with that token. A non-GET tool route honours `Idempotency-Key` without declaring
   it; declare `idempotent(at_most_once=True)` only on a route whose effect reaches outside.
 - `<name>_service/domain/aggregates/__init__.py` lists every stored aggregate in `AGGREGATES`, and
   `tests/domain/test_aggregates_registry.py` asserts it equals

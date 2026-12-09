@@ -71,8 +71,8 @@ async def create_note(
     )
 
 
-@notes_router.delete(
-    "/{note_id}",
+@notes_router.post(
+    "/{note_id}/remove",
     summary="Remove a note",
     openapi_extra=tool(
         name="remove_note",
