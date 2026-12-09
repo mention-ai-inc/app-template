@@ -11,7 +11,7 @@ from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.audit.publisher import AuditEventPublisher
 from control_plane.infrastructure.audit.snapshot import recall, remember
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane.infrastructure.unit_of_work import get_current_uow
+from control_plane.infrastructure.unit_of_work import active_uow, get_current_uow
 from control_plane.providers.registry import get_cloud_provider
 from library.domain.aggregates import Aggregate
 from library.domain.audit.diff import diff_aggregate
@@ -83,7 +83,7 @@ class Repository[
     async def exists(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> bool:
         with self._aggregate_store.connect_to_partition(organization_id) as store:
             document_id = store.to_document_id(aggregate_id)
-            return await store.exists(document_id=document_id)
+            return await store.exists(document_id=document_id, uow=active_uow())
 
     async def list_ids(self, *, organization_id: OrganizationID) -> list[IdentityT]:
         with self._aggregate_store.connect_to_partition(organization_id) as store:
@@ -134,6 +134,25 @@ class Repository[
             document = await store.get(document_id=document_id)
         remember(document, document_id=document_id)
         return document
+
+    async def quick_get_all(self, *, organization_id: OrganizationID) -> list[AggregateT]:
+        with self._aggregate_store.connect_to_partition(organization_id) as store:
+            documents = await store.query(mode="deep")
+        self.__remember_all(documents.entities)
+        return documents.entities
+
+    async def quick_get_many_existing(
+        self, aggregate_ids: list[IdentityT], /, *, organization_id: OrganizationID
+    ) -> list[AggregateT]:
+        if not aggregate_ids:
+            return []
+        with self._aggregate_store.connect_to_partition(organization_id) as store:
+            documents = await store.get_many(
+                document_ids=[store.to_document_id(aggregate_id) for aggregate_id in aggregate_ids],
+                ignore_missing=True,
+            )
+        self.__remember_all(documents)
+        return documents
 
     async def save(self, aggregate: AggregateT, /) -> None:
         with self._aggregate_store.connect_to_partition(aggregate.organization_id) as store:
