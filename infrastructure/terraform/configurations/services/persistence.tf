@@ -58,7 +58,7 @@ resource "google_firestore_index" "service-index" {
     for_each = each.value.fields
     content {
       field_path   = fields.value.path
-      order        = lookup(fields.value, "array", null) == null && lookup(fields.value, "vector_dimension", null) == null ? "ASCENDING" : null
+      order        = lookup(fields.value, "array", null) == null && lookup(fields.value, "vector_dimension", null) == null ? lookup(fields.value, "order", "ASCENDING") : null
       array_config = lookup(fields.value, "array", null)
 
       dynamic "vector_config" {
