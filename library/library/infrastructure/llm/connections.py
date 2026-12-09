@@ -40,10 +40,6 @@ class PerEventLoop[KeyT, ValueT]:
             built[key] = self.__build(key)
         return built[key]
 
-    def cache_clear(self) -> None:
-        self.__built.clear()
-        self.__until_loop_finishes.clear()
-
     async def __release_when_loop_finishes(self, loop: asyncio.AbstractEventLoop, /) -> AsyncGenerator[None]:
         try:
             yield
