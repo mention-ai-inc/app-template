@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -28,6 +28,10 @@ class Part(Entity[PartID]):
     label: str
 
 
+class Lease(Entity[WidgetID]):
+    ttl: datetime
+
+
 class Widget(Entity[WidgetID]):
     name: str
     size: int
@@ -42,6 +46,10 @@ def _empty_database() -> None:
 
 def _store() -> LocalDocumentStore[Widget, PartitionKey]:
     return LocalDocumentStore(collection="widgets", model=Widget, partition_key_type=PartitionKey, service="notes")
+
+
+def _lease_store() -> LocalDocumentStore[Lease, PartitionKey]:
+    return LocalDocumentStore(collection="leases", model=Lease, partition_key_type=PartitionKey, service="notes")
 
 
 def _widget(*, name: str = "a", size: int = 1, parts: list[Part] | None = None) -> Widget:
@@ -336,3 +344,36 @@ class TestTransactions:
     def test_asking_for_a_transaction_outside_a_block_raises(self) -> None:
         with pytest.raises(InfrastructureError):
             get_current_local_transaction()
+
+
+class TestExpiry:
+    async def test_an_expired_document_is_purged_before_it_is_read(self) -> None:
+        store = _lease_store()
+        lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) - timedelta(seconds=1))
+        document_id = store.to_document_id(lease.id)
+        await store.set(document_id=document_id, document_data=lease)
+
+        assert await store.exists(document_id=document_id) is False
+        assert await store.count() == 0
+        assert (await store.query()).entities == []
+        with pytest.raises(ApplicationError):
+            await store.get(document_id=document_id)
+
+    async def test_an_expired_document_can_be_created_again(self) -> None:
+        store = _lease_store()
+        expired = Lease(id=WidgetID(), ttl=datetime.now(UTC) - timedelta(seconds=1))
+        document_id = store.to_document_id(expired.id)
+        await store.set(document_id=document_id, document_data=expired)
+
+        renewed = Lease(id=expired.id, ttl=datetime.now(UTC) + timedelta(days=1))
+
+        assert await store.create(document_id=document_id, document_data=renewed) is True
+        assert (await store.get(document_id=document_id)).ttl == renewed.ttl
+
+    async def test_a_document_whose_expiry_is_ahead_stays(self) -> None:
+        store = _lease_store()
+        lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) + timedelta(days=1))
+        document_id = store.to_document_id(lease.id)
+        await store.set(document_id=document_id, document_data=lease)
+
+        assert await store.exists(document_id=document_id) is True
