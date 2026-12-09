@@ -211,20 +211,24 @@ deploy: images build into `<branch>services` and `<branch>admin` ECR repositorie
 while the terraform steps still apply against production. Pass `--ref main` explicitly.
 
 **`m admin` cannot launch the job from a laptop on AWS.** It resolves the aws provider's
-`EcsJobRunner`, which reads `ECS_CLUSTER_ARN` and `ECS_SUBNET_IDS` from the environment; only the
-deployed admin task carries them, so every `m admin -- backfill` subcommand stops before it reaches
-ECS. Run the job directly.
+`EcsJobRunner`, which reads `ECS_CLUSTER_ARN`, `ECS_SUBNET_IDS` and `ECS_SECURITY_GROUP_IDS` from
+the environment. Only the deployed admin task carries them: the subnets and the job's security group
+are ids AWS assigned when Terraform created them, so no `m` target exports them, and every
+`m admin -- backfill` subcommand stops before it reaches ECS. Run the job directly.
 
 **Run the backfill as an ECS task.** That is what the admin API would do once it had authenticated,
 minus the audit event, and it runs as the caller's own AWS identity. The task definition family is
-`admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere); the network configuration must
-match what Terraform gave the job:
+`admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere). The network configuration must
+match what Terraform gave the job: the operations configuration's private subnets (tagged
+`private-<zone>`) and the job's own security group, `<env>admin-j-backfill-tasks`. An ECS task
+started without that security group cannot reach DynamoDB's VPC endpoint or the cache.
 
 ```bash
 CLUSTER=acme
-SUBNETS=$(terraform -chdir=infrastructure/terraform/configurations/operations output -json private_subnet_ids | jq -r 'join(",")')
-SECURITY_GROUP=$(aws ecs describe-task-definition --task-definition admin-j-backfill \
-  --query 'tags' --output text)
+SUBNETS=$(aws ec2 describe-subnets --filters 'Name=tag:Name,Values=private-*' \
+  --query 'Subnets[].SubnetId' --output text | tr '\t' ',')
+SECURITY_GROUP=$(aws ec2 describe-security-groups --filters Name=group-name,Values=admin-j-backfill-tasks \
+  --query 'SecurityGroups[0].GroupId' --output text)
 
 aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
   --task-definition admin-j-backfill \
@@ -232,10 +236,6 @@ aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
   --overrides '{"containerOverrides":[{"name":"app","command":["backfill","run","<backfill-name>"]}]}' \
   --query 'tasks[0].taskArn' --output text
 ```
-
-Take the security group from the job module's output (`m terraform-admin` prints it, or
-`aws ec2 describe-security-groups --filters Name=group-name,Values=admin-j-backfill*`) — an ECS task
-started without the job's own security group cannot reach DynamoDB's VPC endpoint or the cache.
 
 The container command is the bare `backfill` CLI — `run <name> [--apply] [--organization-id <id>]`.
 There is no `--confirm production`; that flag was a client-side guard in `m admin`. Dry run first,
