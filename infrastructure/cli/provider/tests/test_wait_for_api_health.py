@@ -30,7 +30,9 @@ COMPONENTS = {
 }
 
 
-def wait(tmp_path: Path, *, components: dict[str, object], healthy: bool = True) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+def wait(
+    tmp_path: Path, *, components: dict[str, object], healthy: bool = True
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     destination = tmp_path / SCRIPT
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / SCRIPT, destination)

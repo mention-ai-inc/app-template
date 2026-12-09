@@ -97,7 +97,9 @@ async def test_a_losing_create_removes_only_its_own_blobs(mocker: MockerFixture)
     assert sorted(calls.deleted) == sorted(calls.uploaded)
 
 
-async def test_a_failed_upload_creates_no_document_removes_what_it_uploaded_and_a_retry_creates(mocker: MockerFixture) -> None:
+async def test_a_failed_upload_creates_no_document_removes_what_it_uploaded_and_a_retry_creates(
+    mocker: MockerFixture,
+) -> None:
     calls = CreateCalls()
 
     async def document_create(self: Firestore[Any, Any], *, document_id: DocumentID, document_data: Attachment) -> bool:  # noqa: ARG001

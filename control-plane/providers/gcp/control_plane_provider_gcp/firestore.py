@@ -10,9 +10,9 @@ from typing import Any, Literal, Self, cast
 
 from google.api_core.exceptions import Aborted, AlreadyExists
 from google.cloud import firestore
-from google.cloud.firestore_v1 import ReadAfterWriteError
 from google.cloud.firestore import ArrayRemove, ArrayUnion, AsyncCollectionReference, AsyncQuery, FieldFilter, Increment
 from google.cloud.firestore_admin_v1 import FirestoreAdminClient
+from google.cloud.firestore_v1 import ReadAfterWriteError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayRemove as ArrayRemoveUpdate
@@ -31,7 +31,6 @@ from control_plane.domain.entities import IEntity
 from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-
 
 
 class UOW(firestore.AsyncTransaction):
@@ -64,15 +63,14 @@ class UOW(firestore.AsyncTransaction):
         )
 
 
-async def read_document(
-    reference: firestore.AsyncDocumentReference, uow: UOW | None, /
-) -> firestore.DocumentSnapshot:
+async def read_document(reference: firestore.AsyncDocumentReference, uow: UOW | None, /) -> firestore.DocumentSnapshot:
     if uow is None:
         return await reference.get()
     uow.guard_read()
     snapshot = await reference.get()
     uow.record_read(snapshot)
     return snapshot
+
 
 NoOrganizationIDSelectedError = InfrastructureError(
     error_type=InfrastructureErrorType.QUERY_ERROR, message="Must select an Organization ID to use this collection"
