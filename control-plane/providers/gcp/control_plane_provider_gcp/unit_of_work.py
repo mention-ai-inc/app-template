@@ -14,16 +14,19 @@ _transaction: ContextVar[UOW | None] = ContextVar("uow", default=None)
 
 @asynccontextmanager
 async def gcp_unit_of_work() -> AsyncGenerator[None]:
-    uow = UOW(Firestore.get_client())
+    transaction = Firestore.get_client().transaction()
     old_uow = _transaction.get()
     try:
+        transaction._clean_up()  # pyright: ignore[reportPrivateUsage]
+        await transaction._begin()  # pyright: ignore[reportPrivateUsage]
+        uow = UOW(transaction)
         _transaction.set(uow)
         yield
         await _commit_once(uow)
     except Exception as error:
-        if uow.in_progress:
+        if transaction.in_progress:
             try:
-                await uow._rollback()  # pyright: ignore[reportPrivateUsage]
+                await transaction._rollback()  # pyright: ignore[reportPrivateUsage]
             except Exception:
                 pass
         if isinstance(error, (Aborted, ServiceUnavailable, DeadlineExceeded)):
@@ -68,16 +71,6 @@ def get_current_gcp_transaction() -> UOW:
 
 
 async def _commit_once(transaction: UOW) -> None:
-    if len(transaction._write_pbs) == 0:  # pyright: ignore[reportPrivateUsage]
-        return
-    await transaction._begin()  # pyright: ignore[reportPrivateUsage]
-    changed = await transaction.changed_since_read()
-    if len(changed) > 0:
-        raise ApplicationError(
-            error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
-            message=f"Documents changed after the unit of work read them: {', '.join(changed)}",
-            public_message="Error connecting to the database. Probably temporary! Please try again.",
-        )
     client = transaction._client  # pyright: ignore[reportPrivateUsage]
     await client._firestore_api.commit(  # pyright: ignore[reportPrivateUsage]
         request={

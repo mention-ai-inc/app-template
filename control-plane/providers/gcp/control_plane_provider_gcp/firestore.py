@@ -5,14 +5,12 @@ import random
 import re
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import datetime
-from typing import Any, Literal, Self, cast
+from typing import Any, Literal, NewType, Self, cast
 
 from google.api_core.exceptions import Aborted, AlreadyExists
 from google.cloud import firestore
 from google.cloud.firestore import ArrayRemove, ArrayUnion, AsyncCollectionReference, AsyncQuery, FieldFilter, Increment
 from google.cloud.firestore_admin_v1 import FirestoreAdminClient
-from google.cloud.firestore_v1 import ReadAfterWriteError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayRemove as ArrayRemoveUpdate
@@ -32,54 +30,7 @@ from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 
-type Snapshot = firestore.DocumentSnapshot[firestore.AsyncDocumentReference]
-
-
-class UOW(firestore.AsyncTransaction):
-    def __init__(self, client: firestore.AsyncClient, /) -> None:
-        super().__init__(client)
-        self.read_versions: dict[str, tuple[firestore.AsyncDocumentReference, datetime | None]] = {}
-
-    def guard_read(self) -> None:
-        if len(self._write_pbs) > 0:
-            raise ReadAfterWriteError("Attempted read after write in a transaction.")
-
-    def record_read(self, snapshot: Snapshot, /) -> None:
-        reference = snapshot.reference
-        self.read_versions.setdefault(reference.path, (reference, _version_of(snapshot)))
-
-    async def changed_since_read(self) -> list[str]:
-        if len(self.read_versions) == 0:
-            return []
-        references = [reference for reference, _ in self.read_versions.values()]
-        pending_writes = self._write_pbs
-        self._write_pbs = []
-        try:
-            current: list[Snapshot] = [
-                snapshot async for snapshot in self._client.get_all(references, transaction=self)
-            ]
-        finally:
-            self._write_pbs = pending_writes
-        return sorted(
-            snapshot.reference.path
-            for snapshot in current
-            if _version_of(snapshot) != self.read_versions[snapshot.reference.path][1]
-        )
-
-
-def _version_of(snapshot: Snapshot, /) -> datetime | None:
-    return cast(datetime | None, snapshot.update_time) if snapshot.exists else None
-
-
-async def read_document(reference: firestore.AsyncDocumentReference, uow: UOW | None, /) -> Snapshot:
-    if uow is None:
-        return await reference.get()
-    uow.guard_read()
-    snapshot = await reference.get()
-    uow.record_read(snapshot)
-    return snapshot
-
-
+UOW = NewType("UOW", firestore.AsyncTransaction)
 NoOrganizationIDSelectedError = InfrastructureError(
     error_type=InfrastructureErrorType.QUERY_ERROR, message="Must select an Organization ID to use this collection"
 )
@@ -219,7 +170,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
 
     async def get(self, *, document_id: DocumentID, uow: UOW | None = None) -> EntityT:
         raw_entity_ref = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
-        raw_entity_snapshot = await read_document(raw_entity_ref, uow)
+        raw_entity_snapshot = await raw_entity_ref.get(transaction=uow)
 
         if not raw_entity_snapshot.exists:
             raise ApplicationError(
@@ -234,10 +185,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
             collection = raw_entity_ref.collection(subentity_name)
             entity_ids = root_entity.get("_subcollection_metadata", {}).get(subentity_name, [])
             root_entity[subentity_name] = [
-                (
-                    await read_document(cast(firestore.AsyncDocumentReference, collection.document(entity_id)), uow)
-                ).to_dict()
-                for entity_id in entity_ids
+                (await collection.document(entity_id).get(transaction=uow)).to_dict() for entity_id in entity_ids
             ]
 
         return self._model.model_validate(root_entity)
@@ -251,12 +199,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         client = self.client_for_uow(uow)
         doc_refs = [client.collection(self._collection_id).document(document_id) for document_id in document_ids]
 
-        if uow is not None:
-            uow.guard_read()
-        raw_entity_snapshots = [snapshot async for snapshot in client.get_all(doc_refs)]
-        if uow is not None:
-            for raw_entity_snapshot in raw_entity_snapshots:
-                uow.record_read(raw_entity_snapshot)
+        raw_entity_snapshots = [snapshot async for snapshot in client.get_all(doc_refs, transaction=uow)]
 
         parsed_entities: list[EntityT] = []
         for raw_entity_snapshot in raw_entity_snapshots:
@@ -275,10 +218,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
                 collection = raw_entity_snapshot.reference.collection(subentity_name)
                 entity_ids = root_entity.get("_subcollection_metadata", {}).get(subentity_name, [])
                 root_entity[subentity_name] = [
-                    (
-                        await read_document(cast(firestore.AsyncDocumentReference, collection.document(entity_id)), uow)
-                    ).to_dict()
-                    for entity_id in entity_ids
+                    (await collection.document(entity_id).get(transaction=uow)).to_dict() for entity_id in entity_ids
                 ]
 
             parsed_entities.append(self._model.model_validate(root_entity))
@@ -415,12 +355,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         if limit is not None:
             base_query = base_query.limit(limit + 1)  # +1 to check if there are more results
 
-        if uow is not None:
-            uow.guard_read()
-        raw_entities = await base_query.get()  # type: ignore
-        if uow is not None:
-            for raw_entity in raw_entities:
-                uow.record_read(raw_entity)
+        raw_entities = await base_query.get(transaction=uow)  # type: ignore
         subentity_names = self._model.get_subentity_names()
 
         reads: list[EntityT] = []
@@ -482,12 +417,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         if limit is not None:
             query = query.limit(limit)
 
-        if uow is not None:
-            uow.guard_read()
-        raw_entities = await query.get()  # type: ignore
-        if uow is not None:
-            for raw_entity in raw_entities:
-                uow.record_read(raw_entity)
+        raw_entities = await query.get(transaction=uow)  # type: ignore
         entity_ids = [DocumentID(raw_entity.id) for raw_entity in raw_entities]
         return entity_ids
 
@@ -519,7 +449,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
 
     async def exists(self, *, document_id: DocumentID, uow: UOW | None = None) -> bool:
         document = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
-        return (await read_document(document, uow)).exists
+        return (await document.get(transaction=uow)).exists
 
     async def __read_committed_subcollection_metadata(
         self, *, document_id: DocumentID, subentity_names: list[str]

@@ -74,16 +74,10 @@ How this provider meets `docs/ports-and-adapters.md` section 9:
   own and answers `False`. An upload that fails deletes what the attempt uploaded and raises, so no
   document was created and a retry can still win. A later `set` writes the blobs under the plain
   field ids; the create's suffixed blobs stay until the document is deleted.
-- **Transactions are optimistic**, as section 2 requires, although the database runs Firestore's
-  pessimistic concurrency. A read inside a block (`get`, `get_many`, `query`, `query_ids`,
-  `exists`) takes no lock: the `UOW` records each document's update time, or that it was absent.
-  At commit the block opens a Firestore transaction, reads those documents again through it, and
-  fails with `TRANSACTION_CONFLICT` if any update time differs, then commits the buffered writes in
-  that same transaction. An update time never repeats for a document id, so a document deleted and
-  created again since the read conflicts like an overwrite, and an absent read conflicts once the
-  document has appeared. A block that wrote nothing commits nothing. A query records the documents
-  it returned, not the query, so a document that starts matching it later does not conflict (the
-  port promises no more). A read after a write inside a block is refused as `CLOUD_ERROR`.
+- **Absent reads** are transactional reads: `exists(..., uow=...)` reads through the Firestore
+  transaction, which locks the document whether or not it is there. The default database runs
+  Firestore's pessimistic concurrency, so a contender waits on that lock or is aborted rather than
+  committing over the read. A read after a write inside a block is refused as `CLOUD_ERROR`.
 - **Field queries** are a `select` projection.
 - **Expiry** needs no conversion: a `datetime` is stored as a Firestore `Timestamp`, which is the
   form TTL acts on. `configurations/services/persistence.tf` puts a TTL policy on field `ttl` for

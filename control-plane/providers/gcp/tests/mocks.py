@@ -93,20 +93,19 @@ def patch_firestore_client(mocker: MockerFixture) -> MagicMock:
     return mock_client
 
 
-def make_mock_transaction(*, writes: int = 1) -> AsyncMock:
-    """A fake unit of work that has buffered `writes` writes; `_begin` puts it in progress."""
+def make_mock_transaction() -> AsyncMock:
+    """A fake async transaction. `_clean_up` is sync; `_begin`/`_rollback` are async.
+
+    `unit_of_work` commits via the client's gapic `commit` (with `retry=None`) rather
+    than `transaction._commit()`, so the client internals it touches are wired up here.
+    """
     transaction = AsyncMock()
     transaction._clean_up = MagicMock()
-    transaction.in_progress = False
-
-    async def begin() -> None:
-        transaction.in_progress = True
-
-    transaction._begin = AsyncMock(side_effect=begin)
+    transaction._begin = AsyncMock()
     transaction._rollback = AsyncMock()
-    transaction.changed_since_read = AsyncMock(return_value=[])
+    transaction.in_progress = True
     transaction._id = b"txn-id"
-    transaction._write_pbs = [MagicMock() for _ in range(writes)]
+    transaction._write_pbs = []
     transaction._client = MagicMock()
     transaction._client._database_string = "projects/test/databases/(default)"
     transaction._client._rpc_metadata = []
@@ -114,17 +113,25 @@ def make_mock_transaction(*, writes: int = 1) -> AsyncMock:
     return transaction
 
 
-def patch_firestore_transaction(mocker: MockerFixture, *, writes: int = 1) -> AsyncMock:
-    """Make each `gcp_unit_of_work` block open the same fake unit of work."""
-    transaction = make_mock_transaction(writes=writes)
-    mocker.patch("control_plane_provider_gcp.unit_of_work.Firestore.get_client", return_value=MagicMock())
-    mocker.patch("control_plane_provider_gcp.unit_of_work.UOW", return_value=transaction)
+def patch_firestore_transaction(mocker: MockerFixture) -> AsyncMock:
+    """Patch `Firestore.get_client()` so each `gcp_unit_of_work` call gets the same mock transaction."""
+    transaction = make_mock_transaction()
+    mock_client = MagicMock()
+    mock_client.transaction.return_value = transaction
+    mocker.patch(
+        "control_plane_provider_gcp.unit_of_work.Firestore.get_client",
+        return_value=mock_client,
+    )
     return transaction
 
 
 def patch_firestore_transactions(mocker: MockerFixture, *, count: int) -> list[AsyncMock]:
-    """Make successive `gcp_unit_of_work` blocks open distinct fake units of work."""
+    """Patch `Firestore.get_client()` so successive `.transaction()` calls yield distinct mocks."""
     transactions = [make_mock_transaction() for _ in range(count)]
-    mocker.patch("control_plane_provider_gcp.unit_of_work.Firestore.get_client", return_value=MagicMock())
-    mocker.patch("control_plane_provider_gcp.unit_of_work.UOW", side_effect=transactions)
+    mock_client = MagicMock()
+    mock_client.transaction.side_effect = transactions
+    mocker.patch(
+        "control_plane_provider_gcp.unit_of_work.Firestore.get_client",
+        return_value=mock_client,
+    )
     return transactions
