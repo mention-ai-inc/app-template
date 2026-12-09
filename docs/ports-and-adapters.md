@@ -376,6 +376,9 @@ backend's native expiry acts on, and convert it back to the same aware `datetime
 | DynamoDB | `Number`, whole epoch seconds | table TTL enabled on attribute `ttl` |
 | Cosmos DB | integer `ttl`, seconds after the item's `_ts` | container default TTL on (`-1`) |
 
+A store that keeps whole seconds rounds the instant up, so a record never expires early and reads back
+at most one second later than it was written.
+
 Serialising the `datetime` as an ISO string, the default for a JSON-shaped store, stores something no
 backend ever expires. Backends purge on their own schedule — Firestore within about a day, DynamoDB
 within a few days — so an expired document may still be read, and still makes `create` answer
