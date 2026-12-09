@@ -1,5 +1,6 @@
 import json
 from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
@@ -87,7 +88,15 @@ class TestAnAppIsAddressedLikeAService:
 
     async def test_a_token_it_signs_verifies_against_its_keys(self, app_signing_key: str) -> None:  # noqa: ARG002
         app_identity = KmsIdentity().service_identity(service=APP)
-        token = await KmsIdentity().sign_jwt(identity=app_identity, payload={"aud": AUDIENCE})
+        issued_at = datetime.now(UTC)
+        token = await KmsIdentity().sign_jwt(
+            identity=app_identity,
+            payload={
+                "aud": AUDIENCE,
+                "iat": int(issued_at.timestamp()),
+                "exp": int((issued_at + timedelta(minutes=5)).timestamp()),
+            },
+        )
 
         claims = await verified_identity_claims(token, issuers=[app_identity], audience=AUDIENCE)
 

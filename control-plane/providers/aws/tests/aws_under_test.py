@@ -29,7 +29,7 @@ from tests.application.ports.conformance.providers import ExpiryProbe, ProviderU
 ACCOUNT_ID = "123456789012"
 CONFORMANCE_TOPIC = "conformance-topic"
 RECORDER_QUEUE = "conformance-recorder"
-TASK_QUEUES = ("notes-c-reindex", "notes-c-summarize")
+TASK_QUEUES = ("notes-c-reindex", "notes-c-summarize", "other-c-reindex")
 SECRET_NAME = "conformance-secret"
 SECRET_VALUE = "conformance-secret-value"
 SIGNING_KEY_ALIAS = "alias/notes-s"
