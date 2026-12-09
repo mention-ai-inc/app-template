@@ -41,10 +41,10 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Run backend tests
-        run: make -f infrastructure/cli/Makefile run-tests-backend
+        run: ./infrastructure/cli/_bin/m run-tests-backend
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
@@ -89,11 +89,103 @@ jobs:
       - name: Ensure feature environment exists
         id: ensure-env
         continue-on-error: true
-        run: make -f infrastructure/cli/Makefile ensure-feature-environment
+        run: ./infrastructure/cli/_bin/m ensure-feature-environment
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Update feature environment
         if: steps.ensure-env.outcome == 'success'
-        run: make -f infrastructure/cli/Makefile create-feature-environment
+        run: ./infrastructure/cli/_bin/m create-feature-environment
+
+  validate-schemas:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      FEATURE_ENVIRONMENT: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Look for a language hook
+        id: hook
+        run: |
+          if [ -x infrastructure/cli/language/validate-data ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No backend language is installed, so there are no stored aggregates to validate."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Terraform
+        if: steps.hook.outputs.present == 'true'
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - name: Setup Python
+        if: steps.hook.outputs.present == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+
+      - name: Install uv
+        if: steps.hook.outputs.present == 'true'
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install pnpm
+        if: steps.hook.outputs.present == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Authenticate to AWS
+        if: steps.hook.outputs.present == 'true'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          role-session-name: validate-schemas
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Initialize environment
+        if: steps.hook.outputs.present == 'true'
+        run: ./infrastructure/cli/_bin/m init
+
+      - name: Validate production data against this branch's schemas
+        id: validate
+        if: steps.hook.outputs.present == 'true'
+        run: |
+          set +e
+          SETTINGS=$(./infrastructure/cli/_bin/m environment-settings)
+          if [ $? -ne 0 ]; then
+            echo "Production has published no Terraform settings yet, so there is no stored data to validate."
+            exit 0
+          fi
+          eval "$SETTINGS"
+          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl
+          EXIT_CODE=$?
+          cat validation-report.jsonl
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          exit $EXIT_CODE
+
+      - name: Post the validation report
+        if: failure() && steps.validate.outcome == 'failure'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const exitCode = '${{ steps.validate.outputs.exit_code }}';
+            let report = 'No report was written.';
+            try {
+              report = fs.readFileSync('validation-report.jsonl', 'utf8') || report;
+            } catch (error) {}
+            const heading = exitCode === '1'
+              ? '## Stored production data does not match this branch\'s schemas'
+              : '## Schema validation could not run against production';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `${heading}\n\n\`\`\`json\n${report}\n\`\`\`\n`,
+            });
