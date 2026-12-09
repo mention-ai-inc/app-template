@@ -473,3 +473,57 @@ the signature against that issuer's `verifying_keys`, the audience and the expir
 2. `IIdentity`: no new method. `service_identity(service=...)` takes any deployable name, an `App`
    value included, and `sign_jwt` and `verifying_keys` must work for that identity as they do for a
    service's; an adapter that derives identities differently for apps does so here.
+
+## 11. Idempotency keys
+
+A route can honour an `Idempotency-Key` header so a client that retries a request it never heard
+back from gets the first answer instead of a second effect. It is built on the document store port
+and adds nothing to it.
+
+### What a route declares
+
+`presentation/idempotency.idempotent(at_most_once=...)` puts `x-idempotency: {"at_most_once": bool}`
+on the route's operation; merge it with `tool(...)` or `withheld_words()` into one `openapi_extra`.
+Every non-read tool route (`x-tool` on anything but GET, HEAD, OPTIONS) honours the header without
+declaring it, as `at_most_once: false`. A client sends the header on every non-read tool call; the
+manifest needs nothing from `x-idempotency`. `ExceptionHandlingRoute` wraps a declaring route's
+endpoint, so services do nothing else.
+
+A key identifies a request by `sha256` of the path, the caller's organization and user
+(`caller_of(request)`, else the unverified token's claims) and the key: the same key from another
+member, organization or route is a different request. The body is not part of it. A first request
+claims the key, and a 2xx answer of at most `IdempotencyKeyPolicy.MAX_KEPT_BYTES` (280 000, so its
+base64 fits a DynamoDB item) is kept; a repeat is answered with it and `Idempotent-Replayed: true`
+without running the handler. A repeat while the first runs polls for ten seconds, then answers 409
+with `Retry-After` and `Idempotency-Key-Status: in_progress`. A failure we raise (`ApplicationError`,
+`DomainError`, `InfrastructureError`, `PresentationError`, `HTTPException`, a validation error)
+releases the key. Any other failure releases it too, except on an `at_most_once` route, where it
+leaves the outcome unknown and every repeat answers 410 with `Idempotency-Key-Status:
+outcome_unknown`; raising `OutcomeUnknownError` does the same on purpose. A claim older than ten
+minutes is taken over, except on an `at_most_once` route, where it too answers 410. A withheld route's
+response is kept like any other: the record is storage, not a log, and nothing logs it.
+
+`get_request_identity` (in `presentation/dependencies.py`, beside `get_idempotency_keys`) gives a
+handler the key, or a per-request id that survives the route's retries on a transaction conflict.
+
+### The stored record
+
+`DocumentIdempotencyKeys` keeps one document per key in collection `idempotency_keys`, unpartitioned,
+so a service's adapter sees collection id `{FEATURE_ENVIRONMENT}{SERVICE}_idempotency_keys` and
+document id the 64-character hex key id. Its shape is `tests/fixtures/documents/idempotency_key.json`:
+`status` (`claimed`, `done`, `outcome_unknown`), `claimed_at`, `response` (`status_code`,
+`body_base64`, `media_type`, or `null`) and `ttl`, a week after the record's last write. A first
+claim is one `create`; taking over an expired or abandoned claim is a unit of work that reads it with
+`exists` and `get` and replaces it with `set`, so two takers end with one commit and one
+`TRANSACTION_CONFLICT`, which the route's retry absorbs. A record whose `ttl` has passed counts as
+absent even before the backend purges it.
+
+### Adapter checklist
+
+1. Nothing new in the port: `create`, `exists`, `get`, `set` and `delete` as section 9 requires.
+2. Expiry on `ttl` for the collection `{env}{service}_idempotency_keys` of every service that has
+   an idempotent route (on Firestore a TTL policy on the collection group `idempotency_keys`; on
+   DynamoDB and Cosmos the table or container setting of section 9). Without it records are never
+   purged, though they stop counting after a week. `TestIdempotencyKeys` runs the implementation
+   against every provider, its expiry probe included.
+3. Room for a record of about 380 KB (a 280 000-byte answer in base64 plus the rest).

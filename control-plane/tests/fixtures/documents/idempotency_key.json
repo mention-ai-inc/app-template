@@ -1,0 +1,11 @@
+{
+  "claimed_at": "2099-01-02T03:04:05Z",
+  "id": "0000000000000000000000000000000000000000000000000000000000000000",
+  "response": {
+    "body_base64": "eyJpbnZpdGVkIjoxfQ==",
+    "media_type": "application/json",
+    "status_code": 200
+  },
+  "status": "done",
+  "ttl": "2099-01-09T03:04:05Z"
+}
