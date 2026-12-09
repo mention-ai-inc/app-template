@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -31,7 +32,7 @@ COMPONENTS = {
 
 
 def wait(
-    tmp_path: Path, *, components: dict[str, object], healthy: bool = True
+    tmp_path: Path, *, components: Mapping[str, object], healthy: bool = True
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     destination = tmp_path / SCRIPT
     destination.parent.mkdir(parents=True, exist_ok=True)

@@ -32,6 +32,8 @@ from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 
+type Snapshot = firestore.DocumentSnapshot[firestore.AsyncDocumentReference]
+
 
 class UOW(firestore.AsyncTransaction):
     def __init__(self, client: firestore.AsyncClient, /) -> None:
@@ -42,9 +44,9 @@ class UOW(firestore.AsyncTransaction):
         if len(self._write_pbs) > 0:
             raise ReadAfterWriteError("Attempted read after write in a transaction.")
 
-    def record_read(self, snapshot: firestore.DocumentSnapshot, /) -> None:
-        reference = cast(firestore.AsyncDocumentReference, snapshot.reference)
-        self.read_versions.setdefault(reference.path, (reference, snapshot.update_time if snapshot.exists else None))
+    def record_read(self, snapshot: Snapshot, /) -> None:
+        reference = snapshot.reference
+        self.read_versions.setdefault(reference.path, (reference, _version_of(snapshot)))
 
     async def changed_since_read(self) -> list[str]:
         if len(self.read_versions) == 0:
@@ -53,17 +55,23 @@ class UOW(firestore.AsyncTransaction):
         pending_writes = self._write_pbs
         self._write_pbs = []
         try:
-            current = [snapshot async for snapshot in self._client.get_all(references, transaction=self)]
+            current: list[Snapshot] = [
+                snapshot async for snapshot in self._client.get_all(references, transaction=self)
+            ]
         finally:
             self._write_pbs = pending_writes
         return sorted(
             snapshot.reference.path
             for snapshot in current
-            if (snapshot.update_time if snapshot.exists else None) != self.read_versions[snapshot.reference.path][1]
+            if _version_of(snapshot) != self.read_versions[snapshot.reference.path][1]
         )
 
 
-async def read_document(reference: firestore.AsyncDocumentReference, uow: UOW | None, /) -> firestore.DocumentSnapshot:
+def _version_of(snapshot: Snapshot, /) -> datetime | None:
+    return cast(datetime | None, snapshot.update_time) if snapshot.exists else None
+
+
+async def read_document(reference: firestore.AsyncDocumentReference, uow: UOW | None, /) -> Snapshot:
     if uow is None:
         return await reference.get()
     uow.guard_read()
@@ -226,7 +234,10 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
             collection = raw_entity_ref.collection(subentity_name)
             entity_ids = root_entity.get("_subcollection_metadata", {}).get(subentity_name, [])
             root_entity[subentity_name] = [
-                (await read_document(collection.document(entity_id), uow)).to_dict() for entity_id in entity_ids
+                (
+                    await read_document(cast(firestore.AsyncDocumentReference, collection.document(entity_id)), uow)
+                ).to_dict()
+                for entity_id in entity_ids
             ]
 
         return self._model.model_validate(root_entity)
@@ -264,7 +275,10 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
                 collection = raw_entity_snapshot.reference.collection(subentity_name)
                 entity_ids = root_entity.get("_subcollection_metadata", {}).get(subentity_name, [])
                 root_entity[subentity_name] = [
-                    (await read_document(collection.document(entity_id), uow)).to_dict() for entity_id in entity_ids
+                    (
+                        await read_document(cast(firestore.AsyncDocumentReference, collection.document(entity_id)), uow)
+                    ).to_dict()
+                    for entity_id in entity_ids
                 ]
 
             parsed_entities.append(self._model.model_validate(root_entity))
