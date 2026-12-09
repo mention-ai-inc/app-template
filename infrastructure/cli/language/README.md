@@ -16,7 +16,6 @@ A language branch adds:
 | `envrc` | Sourced by `.envrc`; appends to `LANGUAGE_REQUIRED_PACKAGES` and adds language executables to `PATH`. |
 | `init` | Run by `infrastructure/cli/env-setup/init` after the base environments exist; creates the language's environments. |
 | `create-virtual-environment <name>` | Receives every name `infrastructure/cli/env-setup/create-virtual-environment` does not own (`main`, `control-plane`, `admin`). Without the hook that script fails with "no backend language installed". |
-| `update-local-dependencies` | Run by `infrastructure/cli/env-setup/update-local-dependencies` after `control-plane` and the providers are refreshed. |
 | `run-checks` | Run by `run-checks` and `run-checks-backend` while environments are prepared, before the base type check, format check and lint. Creates the language's environments and runs any check the base tools do not cover. |
 | `run-tests-backend` | Run by `infrastructure/cli/code-quality/run-tests-backend` after the control-plane, provider and admin suites. Reads the change set as JSON from `CHANGED` (see `infrastructure/cli/_helpers/get_changed.py`) and exits non-zero when a suite fails. |
 | `generate-openapi` | Prints the combined OpenAPI specification of every service to stdout. `m compile-api` canonicalizes it with `infrastructure/cli/_helpers/canonicalize_openapi.py` into `packages/acme-api/openapi.json` and compiles `packages/acme-api/src/api.d.ts` from that file; `m check-api-contract` fails on drift. |
@@ -25,8 +24,8 @@ A language branch adds:
 | `pyright.json` | Python only: a partial pyright configuration whose `executionEnvironments` are merged into the git-ignored `/pyrightconfig.json` by `infrastructure/cli/_helpers/pyright_config.py`. |
 
 Outside this directory a language branch also adds the backend itself (`library/`, `services/*`,
-`backfills/`, `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile`
-with their `Dockerfile.dockerignore`), its agent guidance (`.agents/rules.language.json` and the
+`backfills/`, `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/apps/Dockerfile`,
+`infrastructure/docker/backfills/Dockerfile` with their `Dockerfile.dockerignore`), its agent guidance (`.agents/rules.language.json` and the
 rules it names, `.agents/skills/<skill>/LANGUAGE.md`) and the language sections of the contributor
 docs (`docs/add-service.language.md`, `docs/remove-sample.language.md`). `docs/cloud-providers.md`
 lists the slots and `m check-branches` enforces them.

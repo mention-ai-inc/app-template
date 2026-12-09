@@ -8,7 +8,7 @@
 .cursor/
 .vscode/
 .pnpm-store
-admin/
+internal/
 backfills/
 control-plane/
 docs/

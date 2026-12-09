@@ -38,7 +38,7 @@ sketch
 /FEEDBACK.md
 /PR_DESCRIPTION.md
 /infrastructure/docker/*/artifacts
-/admin/data
+/internal/admin/data
 /apps/mobile/ios
 /apps/mobile/android
 /.claude/projects

@@ -31,8 +31,6 @@ Section 2 of `docs/add-service.language.md`: the ID value objects other services
 reference, the event payloads the service publishes, and the command payloads it executes, in the
 backend's kernel.
 
-Follow `library-dependency-sync` after any `control-plane` or kernel change.
-
 ## 3. Repository tooling
 
 | File | What |
@@ -67,9 +65,10 @@ deployable components from Terraform output and refuses to run without them.
 
 ## 5. Production workflow
 
-`.github/workflows/deployment.yaml` enumerates services by hand. Add a `workflow_dispatch` input
-named after the service and a line in the "Deploy services to production" step that runs
-`make -f infrastructure/cli/Makefile deploy-<name>` when the input is true.
+Nothing to edit. `m deployment-settings` lists the directories under `services/` and emits them as
+the `services` output of `.github/workflows/deployment.yaml`'s plan: every service after a merge,
+and on a manual run the names typed into its `services` input. The workflow runs
+`m deploy-<name>` for each one, so the new service is deployable as soon as its directory exists.
 
 ## 6. Admin
 
@@ -79,8 +78,8 @@ the deployed API:
 
 | File | What |
 | --- | --- |
-| `admin/admin/seed/phases/<name>.py` | A seed phase that writes through the service's REST routes with the `SeedClient`, registered in `admin/admin/seed/runner.py`. |
-| `admin/admin/seed/auth.py`, `admin/admin/seed/clients.py` | Mint the impersonation token for the service that owns the seeded data; today that is `notes`. |
+| `internal/admin/admin/seed/phases/<name>.py` | A seed phase that writes through the service's REST routes with the `SeedClient`, registered in `internal/admin/admin/seed/runner.py`. |
+| `internal/admin/admin/seed/auth.py`, `internal/admin/admin/seed/clients.py` | Mint the impersonation token for the service that owns the seeded data; today that is `notes`. |
 
 Backfills under `backfills/` go through the cloud provider's document store against a permissive
 model of their own and need none of this.

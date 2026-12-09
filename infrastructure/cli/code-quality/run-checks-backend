@@ -15,8 +15,8 @@ install_environment() {
 
 install_backend_environments() {
     install_environment control-plane
-    install_environment admin
-    infrastructure/cli/env-setup/install-cloud-providers admin
+    install_environment internal/admin
+    infrastructure/cli/env-setup/install-cloud-providers internal/admin
     if [ -x infrastructure/cli/language/run-checks ]; then
         infrastructure/cli/language/run-checks
         if [ $? -ne 0 ]; then
