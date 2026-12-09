@@ -60,7 +60,12 @@ when the item has an expiry it leaves alone, and nothing when the item never exp
 most 10 operations per patch, so a longer one is split into parts of 10 sent as one transactional
 batch on the item (inside a unit of work they join its batch, and count towards its 100 operations);
 the Linux emulator does not enforce the 10. A patch that finds the item gone raises
-`RESOURCE_NOT_FOUND`, and any other refusal is translated as a commit's is. A filter, sort or cursor on `ttl` is translated to
+`RESOURCE_NOT_FOUND`, and any other refusal is translated as a commit's is. `Increment` is Cosmos's own `incr`
+operation, so concurrent increments all land; `ArrayUnion` and `ArrayRemove` are still computed from
+the item as read and set whole. Several writes to one document in one unit of work compose in order:
+each `update_fields` is computed against the item as the earlier writes in the block leave it, and its
+operations join the earlier patch (a later `set` of a field wins) or are applied to an earlier
+upsert's body. A filter, sort or cursor on `ttl` is translated to
 `expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
 is converted to the native form the next time it is written; until then Cosmos does not expire it.
 

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,13 +9,21 @@ from azure_conformance import cosmos_entry, install
 from pytest_mock import MockerFixture
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
-from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID, FieldUpdate, Increment
+from control_plane.application.ports.documents import (
+    EXPIRY_FIELD,
+    ArrayUnion,
+    DocumentID,
+    FieldUpdate,
+    Increment,
+)
 from control_plane.application.ports.provider import ICloudProvider
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_azure.transactions import MAX_PATCH_OPERATIONS
 from tests.application.ports.conformance.providers import ProviderUnderTest
-from tests.application.ports.conformance.stores import ExpiringStore
-from tests.infrastructure.persistence.mocks import ExpiringEntity, MainId
+from tests.application.ports.conformance.stores import ExpiringStore, SimpleStore
+from tests.infrastructure.persistence.mocks import ExpiringEntity, MainId, SimpleEntity
+
+CONCURRENT_WRITERS = 20
 
 FIELD_COUNTS = (MAX_PATCH_OPERATIONS - 1, MAX_PATCH_OPERATIONS, MAX_PATCH_OPERATIONS + 3)
 
@@ -149,3 +158,108 @@ class TestUpdateFields:
             )
 
         assert (await expiring_store.get(document_id=document_id)).ttl == moved
+
+
+async def _seed_simple(store: SimpleStore, /) -> DocumentID:
+    entity = SimpleEntity(id=MainId(), name="seeded")
+    document_id = store.to_document_id(entity.id)
+    await store.set(document_id=document_id, document_data=entity)
+    return document_id
+
+
+async def _simple_fields(store: SimpleStore, document_id: DocumentID, /, *, fields: list[str]) -> dict[str, Any]:
+    records = await store.query_fields(fields=["id", *fields])
+    return next(record for record in records if record["id"] == str(document_id))
+
+
+class TestUpdatesInOneBlockCompose:
+    async def test_two_updates_of_different_fields_both_land(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        async with provider.unit_of_work():
+            uow = provider.current_transaction()
+            await simple_store.update_fields(document_id=document_id, field_updates={"name": "renamed"}, uow=uow)
+            await simple_store.update_fields(document_id=document_id, field_updates={"counter": 1}, uow=uow)
+
+        assert await _simple_fields(simple_store, document_id, fields=["name", "counter"]) == {
+            "id": str(document_id),
+            "name": "renamed",
+            "counter": 1,
+        }
+
+    async def test_the_later_update_of_a_field_wins(self, provider: ICloudProvider, simple_store: SimpleStore) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        async with provider.unit_of_work():
+            uow = provider.current_transaction()
+            await simple_store.update_fields(document_id=document_id, field_updates={"name": "first"}, uow=uow)
+            await simple_store.update_fields(document_id=document_id, field_updates={"name": "second"}, uow=uow)
+
+        assert (await simple_store.get(document_id=document_id)).name == "second"
+
+    async def test_increments_and_array_unions_accumulate(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        async with provider.unit_of_work():
+            uow = provider.current_transaction()
+            for value in ("x", "y"):
+                await simple_store.update_fields(
+                    document_id=document_id,
+                    field_updates={"counter": Increment(2), "tags": ArrayUnion([value])},
+                    uow=uow,
+                )
+
+        stored = await _simple_fields(simple_store, document_id, fields=["counter", "tags"])
+        assert (stored["counter"], stored["tags"]) == (4, ["x", "y"])
+
+    async def test_an_update_after_a_set_in_the_same_block_keeps_the_set(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        entity = SimpleEntity(id=MainId(), name="written")
+        document_id = simple_store.to_document_id(entity.id)
+
+        async with provider.unit_of_work():
+            uow = provider.current_transaction()
+            await simple_store.set(document_id=document_id, document_data=entity, uow=uow)
+            await simple_store.update_fields(document_id=document_id, field_updates={"counter": Increment(1)}, uow=uow)
+
+        assert await _simple_fields(simple_store, document_id, fields=["name", "counter"]) == {
+            "id": str(document_id),
+            "name": "written",
+            "counter": 1,
+        }
+
+
+class TestConcurrentIncrements:
+    async def test_concurrent_mutations_lose_no_increment(self, simple_store: SimpleStore) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        await asyncio.gather(
+            *[
+                simple_store.mutate_fields(document_id=document_id, field_updates={"counter": Increment(1)})
+                for _ in range(CONCURRENT_WRITERS)
+            ]
+        )
+
+        assert (await _simple_fields(simple_store, document_id, fields=["counter"]))["counter"] == CONCURRENT_WRITERS
+
+    async def test_concurrent_blocks_lose_no_increment(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        async def increment() -> None:
+            async with provider.unit_of_work():
+                await simple_store.update_fields(
+                    document_id=document_id,
+                    field_updates={"counter": Increment(1)},
+                    uow=provider.current_transaction(),
+                )
+
+        await asyncio.gather(*[increment() for _ in range(CONCURRENT_WRITERS)])
+
+        assert (await _simple_fields(simple_store, document_id, fields=["counter"]))["counter"] == CONCURRENT_WRITERS

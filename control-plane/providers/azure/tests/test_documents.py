@@ -144,15 +144,10 @@ class TestIdentities:
 
 
 class TestFieldUpdates:
-    def test_an_increment_is_resolved_against_the_value_that_was_read(self) -> None:
+    def test_an_increment_is_cosmos_s_own_increment_rather_than_the_value_that_was_read_plus_one(self) -> None:
         operations = to_patch_operations({"counter": Increment(3)}, item={"counter": 4}, now=NOW)
 
-        assert operations == [{"op": "set", "path": "/counter", "value": 7}]
-
-    def test_an_increment_of_an_absent_field_starts_from_zero(self) -> None:
-        assert to_patch_operations({"counter": Increment(3)}, item={}, now=NOW) == [
-            {"op": "set", "path": "/counter", "value": 3}
-        ]
+        assert operations == [{"op": "incr", "path": "/counter", "value": 3}]
 
     def test_an_array_union_does_not_duplicate_a_member_that_is_already_there(self) -> None:
         operations = to_patch_operations({"tags": ArrayUnion(["x", "y"])}, item={"tags": ["x"]}, now=NOW)

@@ -205,7 +205,7 @@ def to_patch_operations(
     field_updates: dict[str, FieldUpdate], /, *, item: dict[str, Any], now: datetime
 ) -> list[dict[str, Any]]:
     operations = [
-        {"op": "set", "path": f"/{field}", "value": to_patched_value(update, item=item, field=field)}
+        to_patch_operation(update, item=item, field=field)
         for field, update in field_updates.items()
         if field != EXPIRY_FIELD
     ]
@@ -231,11 +231,13 @@ def to_expiry_patch_operations(
     return [{"op": "set", "path": f"/{field}", "value": recomputed[field]} for field in fields]
 
 
-def to_patched_value(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> Any:
+def to_patch_operation(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> dict[str, Any]:
     if isinstance(update, Increment):
-        current = item.get(field)
-        base = current if isinstance(current, (int, float)) and not isinstance(current, bool) else 0
-        return base + update.value
+        return {"op": "incr", "path": f"/{field}", "value": update.value}
+    return {"op": "set", "path": f"/{field}", "value": to_patched_value(update, item=item, field=field)}
+
+
+def to_patched_value(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> Any:
     if isinstance(update, ArrayUnion):
         existing = list(cast(list[Any], item.get(field, [])))
         return to_cosmos_value(existing + [value for value in update.values if value not in existing])
@@ -424,7 +426,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: CosmosTransaction
     ) -> None:
         cosmos_id = to_cosmos_id(document_type=self._collection_id, document_id=document_id)
-        item = await self.__read(document_id=document_id)
+        item = uow.pending_item(cosmos_id, stored=await self.__read(document_id=document_id))
 
         if item is None and self._active_partition_key is None:
             raise ApplicationError(
@@ -438,7 +440,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
             BufferedWrite(
                 container_name=self.container_name,
                 cosmos_id=cosmos_id,
-                partition_value=item[PARTITION_KEY_FIELD] if item is not None else self.active_partition_key,
+                partition_value=(item or {}).get(PARTITION_KEY_FIELD) or self.active_partition_key,
                 operation="patch",
                 item=None,
                 patch_operations=to_patch_operations(field_updates, item=item or {}, now=datetime.now(UTC)),
