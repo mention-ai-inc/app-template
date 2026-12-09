@@ -39,8 +39,6 @@ A partial manual demo run does not advance the full demo deployment baseline.
 
 - Confirm the branch is not `main` and `git status` is understood. Show the user the diff summary
   (`git diff --stat origin/main...HEAD` plus uncommitted work) before committing anything.
-- If the branch touched `library/`, run `m update-local-dependencies` — checks otherwise fail with
-  spurious "partially unknown" errors.
 - If it touched `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, or `.cursor/`, run
   `m sync-agent-parity` then `m check-agent-parity`.
 - Run `m run-code-formatting`, then the narrowest validator from `AGENTS.md` (`m run-checks-frontend`,
@@ -55,7 +53,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library checkbox, so tick each service by hand) |
+| `library/**` | **every** service deploys (demo does this automatically; in production name every service in the `services` input) |
 | `control-plane/providers/azure/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
@@ -63,8 +61,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
-Read the backfill names out of the migration modules themselves. The `m admin` CLI cannot list them
-on Azure (see section 7), so there is no deployed source of truth to cross-check against.
+Read the backfill names out of the migration modules themselves.
 
 Then decide **order**, which is branch-specific and is the part worth thinking hardest about:
 
@@ -100,7 +97,7 @@ Backfills (in order, run as a Container Apps job execution of `admin-j-backfill`
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] notes
+- [ ] services: <space-separated service names>
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -112,7 +109,8 @@ Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, plat
 ```
 
 Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
-`deployment.yaml`, so check that file rather than trusting this list. Tick `admin` whenever the
+`deployment.yaml`, so check that file rather than trusting this list. `services` is a text input
+naming the services to deploy; every other input is a checkbox. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -213,11 +211,6 @@ deploy: images build into `<branch>services` and `<branch>admin` repositories in
 Container App points at, while the terraform steps still apply against production. Pass `--ref main`
 explicitly.
 
-**`m admin` does not work on this branch at all.** `admin/admin/client/api.py` lives on `main` and
-still imports `library.infrastructure.cloud` — the GCP IAM, Secret Manager and Cloud Run modules — so
-every `m admin` subcommand fails on import before it reaches Azure. Do not try to make it work; start
-the job directly.
-
 **Run the backfill as a Container Apps job execution.** That is what the admin API would do once it
 had authenticated, minus the audit event, and it runs as the caller's own Azure identity. The job is
 `admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere), in the production resource group
@@ -256,7 +249,7 @@ the run. Finish one backfill before starting the next; do not fan them out.
 **Deployment.** One dispatch with the ticked boxes:
 
 ```bash
-gh workflow run deployment.yaml --ref main -f notes=true -f web=true
+gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
@@ -267,7 +260,7 @@ migration *after* the code that depends on it, which is backwards. Split it:
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
    latter carrying the migration. This also applies services terraform, which is usually what you want first anyway.
 2. Run the backfill (see above).
-3. `gh workflow run deployment.yaml --ref main -f <services> -f web=true`.
+3. `gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true`.
 
 Keep the gap between 2 and 3 short, and say plainly in the plan what can happen inside it: the old
 code is still live and can write documents back in the old shape, undoing part of the backfill. Note
@@ -288,7 +281,7 @@ Notes that bite:
   subscription's only Container App Environments, Cosmos DB accounts, Service Bus namespaces,
   registry and DNS zone live in it. Confirm with the user before including it even if the diff
   implies it.
-- There is no library checkbox. Library changes mean ticking every service explicitly.
+- There is no library checkbox. Library changes mean naming every service in `services`.
 - A deploy leaves the previous revision in place, deactivated. Rolling back is
   `az containerapp revision activate --revision <previous> --resource-group <rg>` followed by
   `az containerapp ingress traffic set --name <app> --resource-group <rg> --revision-weight <previous>=100`,
