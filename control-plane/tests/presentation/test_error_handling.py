@@ -7,6 +7,7 @@ import sentry_sdk
 from fastapi import APIRouter, FastAPI
 from pytest_mock import MockerFixture
 
+from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.domain.errors import DomainError, DomainErrorType
 from control_plane.presentation.api.error_handling import (
     ExceptionHandlingRoute,
@@ -41,6 +42,22 @@ async def test_presentation_quota_error_is_not_captured_by_sentry(mocker: Mocker
     )
 
     assert response.status_code == 429
+    assert capture.call_count == 0
+
+
+async def test_a_duplicate_message_is_acknowledged_and_not_captured_by_sentry(mocker: MockerFixture) -> None:
+    capture = __patch_capture(mocker)
+
+    response = await __request(
+        error=ApplicationError(
+            error_type=ApplicationErrorType.DUPLICATE_MESSAGE,
+            message="Duplicate message detected. Event ID: event_1",
+            public_message="Message already processed",
+        )
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"detail": "Message already processed"}
     assert capture.call_count == 0
 
 

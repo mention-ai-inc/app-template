@@ -1,8 +1,10 @@
 import asyncio
 import inspect
+from functools import partial
 
 import pytest
 
+from control_plane._testutils.concurrency import race, transaction_conflicts
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import DocumentID, Increment, QueryFilter
 from control_plane.application.ports.provider import ICloudProvider
@@ -200,7 +202,7 @@ class TestWritesOutsideTheTransaction:
 
 
 async def _set_if_absent_after_both_have_looked(
-    provider: ICloudProvider, store: SimpleStore, *, entity: SimpleEntity, barrier: asyncio.Barrier
+    provider: ICloudProvider, store: SimpleStore, barrier: asyncio.Barrier, *, entity: SimpleEntity
 ) -> None:
     document_id = store.to_document_id(entity.id)
     async with provider.unit_of_work():
@@ -209,14 +211,6 @@ async def _set_if_absent_after_both_have_looked(
         await barrier.wait()
         if absent:
             await store.set(document_id=document_id, document_data=entity, uow=uow)
-
-
-def _conflicts(outcomes: list[object], /) -> list[ApplicationError]:
-    return [
-        outcome
-        for outcome in outcomes
-        if isinstance(outcome, ApplicationError) and outcome.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
-    ]
 
 
 class TestAbsentReads:
@@ -240,20 +234,21 @@ class TestAbsentReads:
         self, provider: ICloudProvider, simple_store: SimpleStore
     ) -> None:
         entity_id = MainId()
-        barrier = asyncio.Barrier(2)
 
-        outcomes = await asyncio.gather(
-            _set_if_absent_after_both_have_looked(
-                provider, simple_store, entity=SimpleEntity(id=entity_id, name="a"), barrier=barrier
-            ),
-            _set_if_absent_after_both_have_looked(
-                provider, simple_store, entity=SimpleEntity(id=entity_id, name="b"), barrier=barrier
-            ),
-            return_exceptions=True,
+        outcomes = await race(
+            *(
+                partial(
+                    _set_if_absent_after_both_have_looked,
+                    provider,
+                    simple_store,
+                    entity=SimpleEntity(id=entity_id, name=name),
+                )
+                for name in ("a", "b")
+            )
         )
 
         assert outcomes.count(None) == 1
-        assert len(_conflicts(list(outcomes))) == 1
+        assert len(transaction_conflicts(outcomes)) == 1
         assert await simple_store.count() == 1
 
     async def test_an_uncontended_absent_read_then_write_commits(

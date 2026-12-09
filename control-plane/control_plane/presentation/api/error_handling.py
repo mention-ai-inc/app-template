@@ -404,6 +404,8 @@ class ExceptionHandlingRoute(APIRoute):
                     status_code = 404
                 case ApplicationErrorType.TRANSACTION_CONFLICT:
                     status_code = 500
+                case ApplicationErrorType.DUPLICATE_MESSAGE:
+                    status_code = 200
             public_message = exception.public_message
             private_message = exception.private_message
 
