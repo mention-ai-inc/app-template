@@ -58,5 +58,9 @@ async def publish_event(
             "causation_id": event.id,
         },
     }
-    await event_bus.publish(topic_name=topic_name, messages=[message])
-    await event_store.field_set(document_id=DocumentID(event.id), field="published_at", value=datetime.now(UTC))
+    try:
+        await event_bus.publish(topic_name=topic_name, messages=[message])
+        await event_store.field_set(document_id=DocumentID(event.id), field="published_at", value=datetime.now(UTC))
+    except Exception:
+        await cache.delete(cache_key)
+        raise
