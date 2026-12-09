@@ -104,7 +104,7 @@ else under a slot comes from the language branch.
 | Slot | Language branch provides |
 | --- | --- |
 | `library/` | The product kernel in that language: cross-service commands and events, shared building blocks, shared infrastructure, on top of `control-plane`. `library/providers/` inside it is the slot for TypeScript provider packages on `ts/<cloud>` leaves. |
-| `services/<name>/` | One deployable service per directory, `notes` being the sample. Each puts `run-server-rest`, `run-pool-<name>` and `run-job-<name>` on `PATH` in its image. |
+| `services/<name>/` | One deployable service per directory, `notes` being the sample. Each puts `run-server-rest`, `run-pool-<type>s` (`executors`, `listeners`, `triggers`) and `run-job-<name>` on `PATH` in its image. |
 | `backfills/` | The schema-change migrations and the `backfill` executable (`list --json`, `run <name> [--apply] [--organization-id <id>]`) that admin's backfill job runs. |
 | `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile` | The image recipes, each with its sibling `Dockerfile.dockerignore`. Build-arg `SERVICE` and the executables above are the contract the cloud branches build and deploy against. |
 | `infrastructure/docker/apps/Dockerfile` | The image recipe for a backend app a product adds at `apps/<name>`, with its sibling `Dockerfile.dockerignore`; build-arg `APP` names the directory. The template ships no backend app; `apps/web`, `apps/mobile` and `apps/mcp` are base files. |
