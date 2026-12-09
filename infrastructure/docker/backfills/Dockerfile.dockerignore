@@ -7,7 +7,7 @@
 .claude/
 .cursor/
 .vscode/
-admin/
+internal/
 apps/
 docs/
 infrastructure/cli/

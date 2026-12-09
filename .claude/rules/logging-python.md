@@ -1,6 +1,6 @@
 ---
 paths:
-  - "admin/**/*.py"
+  - "internal/admin/**/*.py"
   - "services/**/*.py"
 ---
 

@@ -41,8 +41,7 @@ with `SERVICE` set from the directory name.
 | `library/library/domain/commands/<name>.py` | Command payloads the service executes, subclassing `CommandPayload`, each with `SERVICE: ClassVar[Service]` set to the new member of the `Service` enum in `control-plane`. |
 
 The `Service` enum itself and `SERVICE_BUCKETS` are in `control-plane`, as `docs/add-service.md`
-section 2 says. Run `m update-local-dependencies` after any `control-plane` or `library` change
-before testing the service (`library-dependency-sync`).
+section 2 says.
 
 ## 3. Repository tooling
 

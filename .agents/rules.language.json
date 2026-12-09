@@ -17,7 +17,7 @@
     "services/*/*/infrastructure/services/**/validators.py"
   ],
   "logging-python": [
-    "admin/**/*.py",
+    "internal/admin/**/*.py",
     "services/**/*.py"
   ],
   "no-schema-defaults-python": [

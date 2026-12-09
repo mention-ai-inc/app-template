@@ -228,7 +228,7 @@ wheels = [
 [[package]]
 name = "control-plane"
 version = "0.0.0"
-source = { directory = "../../control-plane" }
+source = { editable = "../../control-plane" }
 dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
@@ -715,7 +715,7 @@ wheels = [
 [[package]]
 name = "library"
 version = "0.0.0"
-source = { directory = "../../library" }
+source = { editable = "../../library" }
 dependencies = [
     { name = "control-plane" },
     { name = "cryptography" },
@@ -731,7 +731,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "control-plane", directory = "../../control-plane" },
+    { name = "control-plane", editable = "../../control-plane" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "fastapi", specifier = ">=0.134.0" },
     { name = "google-genai", specifier = ">=1.68.0" },
@@ -868,8 +868,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "control-plane", directory = "../../control-plane" },
-    { name = "library", directory = "../../library" },
+    { name = "control-plane", editable = "../../control-plane" },
+    { name = "library", editable = "../../library" },
 ]
 
 [package.metadata.requires-dev]

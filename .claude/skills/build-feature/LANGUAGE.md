@@ -32,5 +32,4 @@ The backend is Python. `library/` is the kernel distribution (import root `libra
 
 ## Checks
 
-- After editing `library/` or `control-plane/`, run `m update-local-dependencies` before any service test (`library-dependency-sync`).
 - `m test-service-<svc>` and `m test-library` run the suites; `m run-checks-backend` runs pyright and ruff. Pyright must report 0 errors on every package touched, pre-existing ones included.

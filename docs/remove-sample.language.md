@@ -19,8 +19,6 @@ Python. The section numbers match that file.
 | `library/tests/test_golden_documents.py` | Builds its command and event fixtures from `SummarizeNote` and `NoteCreated`. Rebuild them from the new service's payloads; the golden fixtures under `control-plane/tests/fixtures/documents/` describe the envelope, not the payload, so `command.json` and `event.json` only change where the payload fields do. |
 | `library/tests/_testutils/`, `library/tests/infrastructure/` | Four tests use `Service.NOTES` or the string `notes` as the `SERVICE` under test (`test_fake_command_dispatcher.py`, `test_in_memory_repository.py`, `test_outbox.py`, `test_repository.py`). Switch them to the new member. The `notes` field on the audit test widget is unrelated and stays. |
 
-Run `m update-local-dependencies` after the change (`library-dependency-sync`).
-
 ## 5. Repository tooling
 
 | File | What |
