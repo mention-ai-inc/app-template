@@ -17,14 +17,14 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- notes -g W-001     # one file, some ids
 FEATURE_ENVIRONMENT=<env> m run-walk -- --list             # the inventory
 ```
 
-- It refuses to run without a feature environment and never targets production. It starts or reuses the local web dev server; `WALK_BASE_URL` points it at a deployed site instead.
+- It refuses to run without a feature environment and never targets production. It starts `pnpm dev` on port 3000, or reuses whatever already serves that port, so stop another worktree's dev server first; `WALK_BASE_URL` points it at a deployed site instead. `apps/web/README.md` lists the variables it reads.
 - It signs in through Clerk's testing helpers as the walk users of that environment; a role whose user does not exist is skipped, not failed.
 - One run at a time: every path uses the same users. Never start a second run while one is going.
-- Results: the suite's report under `apps/web/e2e/`, and per failure a screenshot, the page as an accessibility tree, and a trace.
+- Results: the JSON report `apps/web/e2e/.results/report.json`, the HTML report in `apps/web/e2e/.report`, and per failure a screenshot and a trace under `apps/web/e2e/.results`.
 
 ## 2. Sort each failure
 
-Read the failure's page snapshot and screenshot before anything else; open the trace's network log when the cause is a request. Then it is one of three things:
+Read the failure's screenshot and the page in its trace before anything else; open the trace's network log when the cause is a request. Then it is one of three things:
 
 - **Product fault.** The app did something a person would call wrong. This is the only kind that becomes an issue.
 - **Flaky spec.** The path passes on retry, or fails differently each time, because of the spec: a selector, a race, an assertion on a model's wording. Fix the spec. A spec that flakes twice is rewritten to assert structure, or put back to a stub.
@@ -62,6 +62,6 @@ When asked to look for faults no path covers, drive the signed-in browser (the `
 
 - Put it in the spec file for its area, under the `describe` for its role.
 - Use the shared helpers in `apps/web/e2e/support/` for signing in, navigating and making unique names; add a helper there rather than repeating steps across specs.
-- Make the data the path needs and give it a unique name per run; assert only on that data. Remove what would pile up through the product's own remove route when the test ends, pass or fail.
+- Make the data the path needs and give it a unique name per run (`unique()`); assert only on that data. Remove what would pile up through the product's own remove route when the test ends, pass or fail: one helper per kind of data in `apps/web/e2e/support/walk.ts`, called from the spec's `test.afterEach`. W-001 has none yet: its note stays behind until the notes sample's remove route (`POST /rest/notes/notes/{note_id}/remove`, asks first) is in `packages/acme-api/openapi.json`.
 - Never depend on a name a model chose.
 - Run the one path alone before running its file.
