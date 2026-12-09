@@ -10,7 +10,7 @@ on:
           - demo
         default: production
       services:
-        description: "Services to deploy, space or comma separated"
+        description: "Services and backend apps to deploy, space or comma separated"
         type: string
         default: ""
       terraform_operations:
@@ -128,11 +128,11 @@ jobs:
         env:
           DEPLOY_COMPARE_TO: last-deployed
 
-      - name: Deploy selected services
+      - name: Deploy selected services and apps
         if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.services != ''
         env:
           SERVICES: ${{ needs.plan.outputs.services }}
-        run: for service in $SERVICES; do ./infrastructure/cli/_bin/m "deploy-$service"; done
+        run: for name in $SERVICES; do ./infrastructure/cli/_bin/m "deploy-$name"; done
 
       - name: Deploy web
         if: needs.plan.outputs.web == 'true'

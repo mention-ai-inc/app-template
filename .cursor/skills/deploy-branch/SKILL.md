@@ -48,8 +48,8 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library input, so name every service in `services`) |
-| `apps/<name>/**` with a `pyproject.toml` (a backend app) | that app deploys on demo; production's `services` input does not accept app names yet, so a production app deploy waits on that |
+| `library/**` | **every** service and backend app deploys (demo does this automatically; production has no library input, so name every service and backend app in `services`) |
+| `apps/<name>/**` with a `pyproject.toml` (a backend app) | that app deploys; name it in `services` beside the services |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
@@ -286,7 +286,7 @@ Notes that bite:
   `prevent_destroy`, so an apply that would delete one fails instead.
 - Cloud Run reads every secret as a reference to its `latest` version, so a secret that has no
   version fails the revision that references it. Check new secrets have a value before dispatching.
-- There is no library input. Library changes mean naming every service in `services`.
+- There is no library input. Library changes mean naming every service and backend app in `services`.
 
 Watch the run. If it fails partway, report exactly which steps succeeded before re-dispatching —
 re-running a full dispatch re-applies terraform.
