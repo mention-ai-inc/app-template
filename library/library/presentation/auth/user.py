@@ -9,6 +9,7 @@ from control_plane.domain.audit.actor import AuditActor, AuditActorType
 from control_plane.infrastructure.persistence.cache.base import AsyncCache
 from control_plane.infrastructure.users import ClerkRole
 from control_plane.logs import SIMPLE_LOGGER_NAME
+from control_plane.presentation.auth.caller import remember_caller
 from control_plane.presentation.auth.impersonation import get_impersonated_user
 from control_plane.presentation.auth.types import AuthenticatedUser
 from control_plane.presentation.dependencies import get_cache, get_users_client
@@ -33,6 +34,7 @@ async def get_user(
     else:
         user = await get_direct_user(token=token, users_client=users_client, cache=cache)
 
+    remember_caller(request, user_id=user.uid, organization_id=user.organization_id)
     set_actor(_to_audit_actor(user))
     return user
 
