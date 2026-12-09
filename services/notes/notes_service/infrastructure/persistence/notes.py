@@ -13,10 +13,12 @@ class NoteRepository(Repository[Note, NoteID, NoteEvent, NoteCommand], INoteRepo
     def __init__(self) -> None:
         super().__init__(aggregate=Note, identity_type=NoteID, service=Service.NOTES)
 
-    async def list_created_before(self, *, organization_id: OrganizationID, cutoff: datetime, limit: int) -> list[Note]:
+    async def list_ids_created_before(
+        self, *, organization_id: OrganizationID, cutoff: datetime, limit: int
+    ) -> list[NoteID]:
         with self._aggregate_store.connect_to_partition(organization_id) as store:
-            notes = await store.query(
+            document_ids = await store.query_ids(
                 filters=[QueryFilter(field="created_at", operator="<", value=cutoff)], limit=limit
             )
 
-        return notes.entities
+        return [NoteID(document_id) for document_id in document_ids]
