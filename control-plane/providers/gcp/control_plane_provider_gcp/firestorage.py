@@ -91,6 +91,14 @@ class FireStorage[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringVa
 
         await self._collection.set(document_id=document_id, document_data=raw_entity, uow=uow)
 
+    async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
+        raw_entity, extracted_blobs = self.__extract_blobs(raw_entity=document_data)
+        if not await self._collection.create(document_id=document_id, document_data=raw_entity):
+            return False
+        for extracted_blob in extracted_blobs:
+            await self._storage.insert(filepath=extracted_blob.filepath, content=extracted_blob.data)
+        return True
+
     async def update_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: UOW) -> None:
         await self._collection.update_fields(document_id=document_id, field_updates=field_updates, uow=uow)
 
@@ -160,6 +168,11 @@ class FireStorage[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringVa
 
         return results.entities[0]
 
+    async def query_fields(
+        self, *, fields: list[str], filters: list[QueryFilter] | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._collection.query_fields(fields=fields, filters=filters)
+
     async def count(self, *, filters: list[QueryFilter] | None = None) -> int:
         return await self._collection.count(filters=filters)
 
@@ -167,8 +180,8 @@ class FireStorage[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringVa
     def to_document_id(cls, entity_id: str | int | ModelValueObject, /) -> DocumentID:
         return Firestore.to_document_id(entity_id)
 
-    async def exists(self, *, document_id: DocumentID) -> bool:
-        return await self._collection.exists(document_id=document_id)
+    async def exists(self, *, document_id: DocumentID, uow: UOW | None = None) -> bool:
+        return await self._collection.exists(document_id=document_id, uow=uow)
 
     async def __insert_blobs(self, *, raw_entity: EntityT) -> EntityT:
         organization_id = cast(OrganizationID, self._collection.active_partition_key)

@@ -33,6 +33,7 @@ filterwarnings = [
     "ignore:pkg_resources is deprecated:UserWarning",
 ]
 testpaths = ["tests"]
+pythonpath = ["../.."]
 asyncio_mode = "auto"
 
 [build-system]

@@ -1,12 +1,15 @@
+import asyncio
 import copy
 import os
+import random
 import re
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any, Literal, NewType, Self, cast
 
+from google.api_core.exceptions import Aborted, AlreadyExists
 from google.cloud import firestore
-from google.cloud.firestore import ArrayRemove, ArrayUnion, FieldFilter, Increment
+from google.cloud.firestore import ArrayRemove, ArrayUnion, AsyncCollectionReference, AsyncQuery, FieldFilter, Increment
 from google.cloud.firestore_admin_v1 import FirestoreAdminClient
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
@@ -17,6 +20,7 @@ from control_plane.application.ports.documents import (
     FieldUpdate,
     Primitive,
     QueryFilter,
+    QueryOperator,
     QueryResult,
     SortBy,
 )
@@ -33,6 +37,9 @@ NoOrganizationIDSelectedError = InfrastructureError(
 
 
 IN_QUERY_MAX_ITEMS = 30
+FIRESTORE_OPERATORS: dict[QueryOperator, str] = {"not_in": "not-in"}
+CREATE_ATTEMPTS = 5
+CREATE_RETRY_BASE_DELAY_SECONDS = 0.05
 
 
 def guard_query_filters(filters: list[QueryFilter] | None, /) -> list[QueryFilter]:
@@ -44,6 +51,25 @@ def guard_query_filters(filters: list[QueryFilter] | None, /) -> list[QueryFilte
                     message=f"Database 'in' cannot be longer than {IN_QUERY_MAX_ITEMS} items",
                 )
     return filters or []
+
+
+def to_field_filter(query_filter: QueryFilter, /) -> FieldFilter:
+    operator = FIRESTORE_OPERATORS.get(query_filter.operator, query_filter.operator)
+    return FieldFilter(query_filter.field, operator, query_filter.value)
+
+
+def order_and_resume[QueryT: AsyncQuery | AsyncCollectionReference](
+    query: QueryT, /, *, cursor: dict[str, Primitive] | None, sort_by: SortBy | None
+) -> QueryT | AsyncQuery:
+    ordered: QueryT | AsyncQuery = query
+    if sort_by is not None:
+        ordered = ordered.order_by(sort_by.field, direction=sort_by.direction)
+    if cursor is None:
+        return ordered
+    for field in cursor:
+        if sort_by is None or field != sort_by.field:
+            ordered = ordered.order_by(field)
+    return ordered.start_after(cursor)
 
 
 def to_firestore_field_updates(field_updates: dict[str, FieldUpdate], /) -> dict[str, Any]:
@@ -238,6 +264,31 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         else:
             uow.set(document, record)
 
+    async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
+        if self._model.get_subentity_names():
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
+                message=f"{self._model.__name__} has subentities, so it is never created in one write.",
+            )
+        document = self.get_client().collection(self._collection_id).document(document_id)
+        record = {**document_data.model_dump(), "_subcollection_metadata": {}}
+        for attempt in range(1, CREATE_ATTEMPTS + 1):
+            try:
+                await document.create(record)
+            except AlreadyExists:
+                return False
+            except Aborted as error:
+                if attempt == CREATE_ATTEMPTS:
+                    raise ApplicationError(
+                        error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+                        message=f"Creating {self._collection_id}/{document_id} kept contending: {error}",
+                        public_message="Error connecting to the database. Probably temporary! Please try again.",
+                    ) from error
+                await asyncio.sleep(CREATE_RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)) + random.uniform(0.0, 0.05))
+            else:
+                return True
+        return False
+
     async def update_fields(
         self,
         *,
@@ -297,18 +348,12 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         base_query = self.client_for_uow(uow).collection(self._collection_id)
 
         for filter_ in guard_query_filters(filters):
-            base_query = base_query.where(filter=FieldFilter(filter_.field, filter_.operator, filter_.value))
+            base_query = base_query.where(filter=to_field_filter(filter_))
 
-        if cursor is not None:
-            for field in cursor:
-                base_query = base_query.order_by(field)
-            base_query = base_query.start_after(cursor)
+        base_query = order_and_resume(base_query, cursor=cursor, sort_by=sort_by)
 
         if limit is not None:
             base_query = base_query.limit(limit + 1)  # +1 to check if there are more results
-
-        if sort_by is not None:
-            base_query = base_query.order_by(sort_by.field, direction=sort_by.direction)
 
         raw_entities = await base_query.get(transaction=uow)  # type: ignore
         subentity_names = self._model.get_subentity_names()
@@ -348,7 +393,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         query = self.get_client().collection(self._collection_id)
 
         for filter_ in guard_query_filters(filters):
-            query = query.where(filter=FieldFilter(filter_.field, filter_.operator, filter_.value))
+            query = query.where(filter=to_field_filter(filter_))
 
         aggregation_results = await query.count(alias="count").get()  # type: ignore
         return int(cast(float, aggregation_results[0][0].value))
@@ -365,22 +410,27 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         query = self.client_for_uow(uow).collection(self._collection_id)
 
         for filter_ in guard_query_filters(filters):
-            query = query.where(filter=FieldFilter(filter_.field, filter_.operator, filter_.value))
+            query = query.where(filter=to_field_filter(filter_))
 
-        if cursor is not None:
-            for field in cursor:
-                query = query.order_by(field)
-            query = query.start_after(cursor)
+        query = order_and_resume(query, cursor=cursor, sort_by=sort_by)
 
         if limit is not None:
             query = query.limit(limit)
 
-        if sort_by is not None:
-            query = query.order_by(sort_by.field, direction=sort_by.direction)
-
         raw_entities = await query.get(transaction=uow)  # type: ignore
         entity_ids = [DocumentID(raw_entity.id) for raw_entity in raw_entities]
         return entity_ids
+
+    async def query_fields(
+        self, *, fields: list[str], filters: list[QueryFilter] | None = None
+    ) -> list[dict[str, Any]]:
+        query = self.get_client().collection(self._collection_id).select(fields)
+
+        for filter_ in guard_query_filters(filters):
+            query = query.where(filter=to_field_filter(filter_))
+
+        snapshots = await query.get()  # type: ignore
+        return [snapshot.to_dict() or {} for snapshot in snapshots]
 
     async def query_one(self, *, filters: list[QueryFilter], uow: UOW | None = None) -> EntityT | None:
         results = await self.query(filters=filters, uow=uow)
@@ -397,8 +447,9 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
 
         return results.entities[0]
 
-    async def exists(self, *, document_id: DocumentID) -> bool:
-        return (await self.get_client().collection(self._collection_id).document(document_id).get()).exists
+    async def exists(self, *, document_id: DocumentID, uow: UOW | None = None) -> bool:
+        document = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
+        return (await document.get(transaction=uow)).exists
 
     async def __read_committed_subcollection_metadata(
         self, *, document_id: DocumentID, subentity_names: list[str]

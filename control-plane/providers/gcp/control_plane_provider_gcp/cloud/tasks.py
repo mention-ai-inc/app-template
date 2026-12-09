@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlencode
 
+from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
 from control_plane.conventions import COMMAND_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane.logs import SIMPLE_LOGGER_NAME
@@ -119,7 +120,14 @@ class Tasks:
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
         scheduled_time: datetime | None = None,
+        name: str | None = None,
     ) -> None:
+        if name is not None and TASK_NAME_PATTERN.fullmatch(name) is None:
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.VALIDATION_ERROR,
+                message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
+            )
+
         base_url = self.get_base_url(service=service, pool=self.get_pool_name(service=service, task=task))
         url_params = "?" + urlencode(params) if params is not None else ""
         url = f"{base_url}{COMMAND_PATH_PREFIX}/{task}{url_params}"
@@ -141,9 +149,15 @@ class Tasks:
             task_definition["httpRequest"]["headers"].update(headers)
 
         queue_name = await self.get_queue_name(service=service, task=task)
-        response = await self.client.post(
-            f"/projects/{get_project_id()}/locations/{REGION}/queues/{queue_name}/tasks", json={"task": task_definition}
-        )
+        queue_path = f"projects/{get_project_id()}/locations/{REGION}/queues/{queue_name}"
+        if name is not None:
+            task_definition["name"] = f"{queue_path}/tasks/{name}"
+
+        response = await self.client.post(f"/{queue_path}/tasks", json={"task": task_definition})
+
+        if response.status_code == 409 and name is not None:
+            logger.info(f"Task {name} is already enqueued on {queue_name}")
+            return
 
         if response.status_code == 404:
             logger.error(f"Target URL not found for task: {url}")

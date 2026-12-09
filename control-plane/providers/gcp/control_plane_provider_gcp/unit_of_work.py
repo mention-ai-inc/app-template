@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
 from google.api_core.exceptions import Aborted, DeadlineExceeded, InvalidArgument, ServiceUnavailable
+from google.cloud.firestore_v1 import ReadAfterWriteError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
@@ -33,6 +34,14 @@ async def gcp_unit_of_work() -> AsyncGenerator[None]:
                 error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
                 message=f"There was contention on a resource in the database: {error}",
                 public_message="Error connecting to the database. Probably temporary! Please try again.",
+            ) from error
+        if isinstance(error, ReadAfterWriteError):
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.CLOUD_ERROR,
+                message=(
+                    "Read after write inside a unit of work. Phase every read before the first write "
+                    "(see .agents/rules/read-after-write.md)"
+                ),
             ) from error
         if isinstance(error, InvalidArgument):
             if __is_transient_transaction_error(error):
