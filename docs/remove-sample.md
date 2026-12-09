@@ -30,7 +30,7 @@ git grep -n -i -E "notes?_service|services/notes|\bnotes?\b|NoteID|NoteCreated|N
 | `apps/mobile/app/(member)/notes.tsx` | Delete. Remove the tab from `(member)/_layout.tsx` and change the redirect in `app/index.tsx`. |
 | `apps/web/src/routes/notes.tsx`, `apps/web/src/pages/notes/` | Delete. Change the redirect in `routes/index.tsx`. `routeTree.gen.ts` regenerates on the next build. |
 | `apps/web/e2e/notes.spec.ts` | Delete: it holds walk path `W-001`, the notes path, and the id is never reused. Remove the `notes` helper from `e2e/support/walk.ts`, and the notes examples from `apps/web/README.md` and the `walk-paths` skill. The first real path takes the next free id. |
-| `apps/mcp/` | Nothing. It offers the tools in `packages/acme-tools/manifest.json`, which loses every notes tool when it is regenerated (section 5) and is empty until a real route declares one. The notes in its test fixtures read no route. |
+| `apps/mcp/src/notes.test.ts` | Delete: it drives the notes tools of the committed manifest, which loses them when it is regenerated (section 5). The rest of `apps/mcp/` stays: it offers whatever `packages/acme-tools/manifest.json` lists, `manifest.test.ts` checks any manifest, empty included, and the notes in `manifest.fixture.ts` read no route. |
 | `packages/acme-api-client/src/queries/notes.ts`, `hooks/use-notes.ts` | Delete. Remove the exports from `index.ts` and the `notes` entry from `queries/keys.ts`. |
 
 ## 2. Admin
@@ -49,7 +49,7 @@ service.
 | File | What |
 | --- | --- |
 | `infrastructure/terraform/configurations/services/terraform.tfvars` | Remove the `notes` entry from `services`. The `topics` block stays. |
-| `.github/workflows/deployment.yaml` | Nothing: the deployment plan lists the directories under `services/`, so `notes` leaves it with its directory. |
+| `.github/workflows/deployment.yaml` | Nothing: the deployment plan lists the services, the directories under `services/` holding a file git tracks or would track, so `notes` leaves it with its files; an ignored `.venv` or build output left in `services/notes` does not keep it. |
 
 ## 4. Shared kernel
 
