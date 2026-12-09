@@ -132,9 +132,23 @@ Azurite does not have, so the presigned-URL tests declare themselves unsupported
 The vNext Cosmos emulator expires an item for point reads once its `ttl` has passed, but its
 queries keep returning the item; a real account hides it from both.
 
-Key Vault has no emulator. Service Bus has one (`mcr.microsoft.com/azure-messaging/servicebus-emulator`,
-which needs a SQL container beside it and acceptance of Microsoft's licence), but the suite is not
-wired to it. `test_event_bus.py`, `test_task_queue.py`, `test_identity.py` and `test_secret_store.py`
-skip unless `SERVICE_BUS_NAMESPACE` and `AZURE_KEY_VAULT_URI` point at a real namespace and vault, and
+Key Vault has no emulator. Without `AZURE_KEY_VAULT_URI`, `test_identity.py` runs against
+`tests/local_key_vault.py`, which replaces only the Key Vault key client and its cryptography client:
+each signing key is a real RSA key held in memory, so the round trip the suite checks (`sign_jwt`,
+then `verifying_keys`, then `verified_identity_claims` with `RS256`, `iss`, `aud`, `iat` and `exp`)
+exercises the adapter's own header, digest, key id and PEM conversion. `id_token` is the one call it
+does not reach: the Entra credential is replaced by one that returns a locally signed token in place of an Entra one.
+`test_operator_auth.py` runs the same way, with a minted `X-MS-CLIENT-PRINCIPAL` header and that
+credential standing in for the caller's own token.
+
+Service Bus has an emulator (`mcr.microsoft.com/azure-messaging/servicebus-emulator`, which needs a
+SQL container beside it and acceptance of Microsoft's licence), but the suite is not wired to it.
+`test_event_bus.py`, `test_task_queue.py` and `test_secret_store.py` skip unless
+`SERVICE_BUS_NAMESPACE` and `AZURE_KEY_VAULT_URI` point at a real namespace and vault. The task-queue
+module routes `notes:reindex`, `notes:summarize` and `other:reindex` to queues `notes-reindex`,
+`notes-summarize` and `other-reindex`, which that namespace must hold with duplicate detection on;
 the delivery half of `TestNamedTasks` skips even then, because the provider cannot read back what a
-queue delivered; `test_messaging.py` covers the message the adapter builds.
+queue delivered, and `test_messaging.py` covers the message the adapter builds. The job-runner and
+log-reader modules need a Container Apps job and a Log Analytics workspace; `tests/test_conformance.py`
+lists them as not applicable with that reason, and fails when main's suite gains a test this provider
+neither registers nor declares.

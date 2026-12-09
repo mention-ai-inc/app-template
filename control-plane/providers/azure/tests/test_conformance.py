@@ -1,3 +1,8 @@
+import importlib
+import inspect
+import pkgutil
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from control_plane.application.ports.blobs import IBlobStore
@@ -25,6 +30,17 @@ from control_plane_provider_azure.pools import AzurePoolDriver
 from control_plane_provider_azure.provider import AzureProvider
 from control_plane_provider_azure.secrets import KeyVaultSecretStore
 from control_plane_provider_azure.transactions import CosmosTransaction
+from tests.application.ports import conformance
+
+NOT_APPLICABLE: dict[str, str] = {
+    "TestRunningAJob": "Container Apps jobs have no emulator; test_jobs.py drives the ARM calls against a fake transport",
+    "TestReadingAnExecution": "Container Apps jobs have no emulator; test_jobs.py drives the ARM calls against a fake transport",
+    "TestReadingAJob": "Container Apps jobs have no emulator; test_jobs.py drives the ARM calls against a fake transport",
+    "test_an_execution_serves_back_the_lines_it_wrote": "Log Analytics has no emulator and needs a job that ran",
+    "test_lines_come_back_oldest_first": "Log Analytics has no emulator and needs a job that ran",
+    "test_a_limit_caps_the_lines_returned": "Log Analytics has no emulator and needs a job that ran",
+    "test_reading_logs_for_a_missing_execution_raises": "Log Analytics has no emulator and needs a job that ran",
+}
 
 
 def test_the_azure_adapters_satisfy_their_ports() -> None:
@@ -70,3 +86,55 @@ def test_the_azure_provider_satisfies_the_provider_port() -> None:
 
 def test_the_azure_provider_returns_a_pool_driver_because_service_bus_cannot_push() -> None:
     assert AzureProvider().pool_driver() is not None
+
+
+def test_every_conformance_test_on_main_is_registered_or_declared_not_applicable() -> None:
+    declared = _registered_conformance_tests() | set(NOT_APPLICABLE)
+
+    missing = sorted(set(_conformance_tests_on_main()) - declared)
+
+    assert missing == []
+
+
+def test_nothing_is_both_registered_and_declared_not_applicable() -> None:
+    assert _registered_conformance_tests() & set(NOT_APPLICABLE) == set()
+
+
+def test_every_test_declared_not_applicable_gives_a_reason() -> None:
+    assert all(reason.strip() != "" for reason in NOT_APPLICABLE.values())
+
+
+def _is_conformance_test(name: str, member: object, /) -> bool:
+    return (inspect.isclass(member) and name.startswith("Test")) or (
+        inspect.isfunction(member) and name.startswith("test_")
+    )
+
+
+def _defined_in_main_suite(member: object, /) -> bool:
+    return str(getattr(member, "__module__", "")).startswith(f"{conformance.__name__}.test_")
+
+
+def _registered_conformance_tests() -> set[str]:
+    registered: set[str] = set()
+    for path in sorted(Path(__file__).parent.glob("test_conformance_*.py")):
+        module: ModuleType = importlib.import_module(path.stem)
+        registered.update(
+            name
+            for name, member in vars(module).items()
+            if _is_conformance_test(name, member) and _defined_in_main_suite(member)
+        )
+    return registered
+
+
+def _conformance_tests_on_main() -> list[str]:
+    found: list[str] = []
+    for module_info in pkgutil.iter_modules(conformance.__path__):
+        if not module_info.name.startswith("test_"):
+            continue
+        module = importlib.import_module(f"{conformance.__name__}.{module_info.name}")
+        found.extend(
+            name
+            for name, member in vars(module).items()
+            if getattr(member, "__module__", None) == module.__name__ and _is_conformance_test(name, member)
+        )
+    return found
