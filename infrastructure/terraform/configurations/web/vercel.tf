@@ -15,18 +15,35 @@ resource "vercel_project" "web-app" {
     function_default_timeout = var.function_default_timeout
   }
 
-  environment = [
-    {
-      key    = "VITE_CLERK_PUBLISHABLE_KEY"
-      target = ["production"]
-      value  = module.environment.settings.tokens.clerk_publishable_key
-    },
-    {
-      key    = "VITE_FEATURE_ENVIRONMENT"
-      target = ["production"]
-      value  = local.feature_environment
-    }
-  ]
+  environment = concat(
+    [
+      {
+        key    = "VITE_CLERK_PUBLISHABLE_KEY"
+        target = ["production"]
+        value  = module.environment.settings.tokens.clerk_publishable_key
+      },
+      {
+        key    = "VITE_FEATURE_ENVIRONMENT"
+        target = ["production"]
+        value  = local.feature_environment
+      }
+    ],
+    var.sentry_dsn == "" ? [] : [
+      {
+        key    = "VITE_SENTRY_DSN"
+        target = ["production"]
+        value  = var.sentry_dsn
+      }
+    ],
+    var.sentry_source_maps ? [
+      {
+        key       = "SENTRY_AUTH_TOKEN"
+        target    = ["production"]
+        value     = data.google_secret_manager_secret_version_access.sentry-auth-token[0].secret_data
+        sensitive = true
+      }
+    ] : [],
+  )
 }
 
 resource "vercel_project_domain" "web-app" {
@@ -46,4 +63,10 @@ resource "vercel_deployment" "web-app" {
     output_directory = "dist"
   }
 
+}
+
+data "google_secret_manager_secret_version_access" "sentry-auth-token" {
+  count   = var.sentry_source_maps ? 1 : 0
+  project = var.operations_project_id
+  secret  = "SENTRY_AUTH_TOKEN"
 }
