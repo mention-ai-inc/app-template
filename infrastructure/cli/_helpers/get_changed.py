@@ -1,14 +1,19 @@
 import json
+import tomllib
 from argparse import ArgumentParser
+from pathlib import Path
 from typing import TypedDict
 
 import git
 
 LAST_DEPLOYED_TAG = "demo-deployed"
+PYTHON_MANIFEST = "pyproject.toml"
 
 
 class Diff(TypedDict):
     services: list[str]
+    python_apps: list[str]
+    internal: list[str]
     control_plane: bool
     providers: bool
     library: bool
@@ -51,7 +56,52 @@ def changed_paths(*, repo: git.Repo, baseline: str, include_uncommitted: bool) -
 
 
 def changed_services(*, paths: set[str]) -> list[str]:
-    return sorted({path.split("/")[1] for path in paths if path.startswith("services/")})
+    return sorted(
+        {parts[1] for parts in (path.split("/") for path in paths) if len(parts) >= 3 and parts[0] == "services"}
+    )
+
+
+def affected_python_packages(*, root: Path, parent: str, paths: set[str]) -> list[str]:
+    affected: dict[Path, bool] = {}
+    return sorted(
+        package.name
+        for package in _python_packages(root=root / parent)
+        if _is_affected(package=package, root=root, paths=paths, affected=affected)
+    )
+
+
+def _python_packages(*, root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    return sorted(manifest.parent for manifest in root.glob(f"*/{PYTHON_MANIFEST}"))
+
+
+def _is_affected(*, package: Path, root: Path, paths: set[str], affected: dict[Path, bool]) -> bool:
+    package = package.resolve()
+    if package in affected:
+        return affected[package]
+    affected[package] = False
+    if not package.is_relative_to(root.resolve()):
+        return False
+    prefix = f"{package.relative_to(root.resolve()).as_posix()}/"
+    result = any(path.startswith(prefix) for path in paths) or any(
+        _is_affected(package=dependency, root=root, paths=paths, affected=affected)
+        for dependency in _path_dependencies(package=package)
+    )
+    affected[package] = result
+    return result
+
+
+def _path_dependencies(*, package: Path) -> list[Path]:
+    manifest = package / PYTHON_MANIFEST
+    if not manifest.is_file():
+        return []
+    sources = tomllib.loads(manifest.read_text()).get("tool", {}).get("uv", {}).get("sources", {})
+    return [
+        (package / source["path"]).resolve()
+        for source in sources.values()
+        if isinstance(source, dict) and isinstance(source.get("path"), str)
+    ]
 
 
 def _paths_of(*, diffs: list[git.Diff]) -> set[str]:
@@ -65,6 +115,7 @@ def main() -> None:
     args = parser.parse_args()
 
     repo = git.Repo(search_parent_directories=True)
+    root = Path(repo.working_tree_dir or ".")
     paths = changed_paths(
         repo=repo,
         baseline=resolve_baseline(repo=repo, compare_to=args.compare_to),
@@ -73,6 +124,8 @@ def main() -> None:
 
     diff: Diff = {
         "services": changed_services(paths=paths),
+        "python_apps": affected_python_packages(root=root, parent="apps", paths=paths),
+        "internal": affected_python_packages(root=root, parent="internal", paths=paths),
         "control_plane": any(path.startswith("control-plane/") for path in paths),
         "providers": any(path.startswith("control-plane/providers/") for path in paths),
         "library": any(path.startswith(("library/", "control-plane/")) for path in paths),

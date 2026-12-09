@@ -22,6 +22,28 @@ run_tests() {
     cd "$CURRENT_DIR"
 }
 
+run_package_tests() {
+    local kind=$1
+    local parent=$2
+    local package
+    local tested=0
+    echo "Running tests for $kind with changes..."
+    for package in $(echo "$CHANGED" | jq -r ".$3[]")
+    do
+        echo "Running tests for $parent/$package..."
+        if [ ! -d "$parent/$package/.venv" ]
+        then
+            infrastructure/cli/env-setup/create-virtual-environment "$parent/$package"
+        fi
+        run_tests "$parent/$package"
+        tested=1
+    done
+    if [ $tested -eq 0 ]
+    then
+        echo "No $kind changes detected, skipping tests."
+    fi
+}
+
 echo "Running tests for control-plane..."
 if changed control_plane
 then
@@ -41,17 +63,8 @@ do
     run_tests "$(dirname "$manifest")"
 done
 
-echo "Running tests for admin..."
-if changed admin || changed control_plane
-then
-    if [ ! -d internal/admin/.venv ]
-    then
-        infrastructure/cli/env-setup/create-virtual-environment admin
-    fi
-    run_tests internal/admin
-else
-    echo "No admin changes detected, skipping tests."
-fi
+run_package_tests "internal deployables" internal internal
+run_package_tests "Python apps" apps python_apps
 
 if [ -x infrastructure/cli/language/run-tests-backend ]
 then

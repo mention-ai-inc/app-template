@@ -1,5 +1,7 @@
 #!/bin/bash
 
+source infrastructure/cli/_helpers/python-deployables.sh
+
 install_environment() {
     if [ ! -d $1/.venv ]; then
         echo "Creating environment for $1..."
@@ -14,9 +16,12 @@ install_environment() {
 
 install_environments() {
     install_environment control-plane
-    install_environment internal/admin
+    local package
+    for package in $(python_deployables); do
+        install_environment "$package"
+    done
     pnpm install
-    infrastructure/cli/env-setup/install-cloud-providers internal/admin
+    infrastructure/cli/env-setup/install-cloud-providers $(python_deployables)
     if [ -x infrastructure/cli/language/run-checks ]; then
         infrastructure/cli/language/run-checks
         if [ $? -ne 0 ]; then
