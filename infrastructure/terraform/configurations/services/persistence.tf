@@ -17,38 +17,20 @@ resource "google_firestore_backup_schedule" "daily-backup" {
   daily_recurrence {}
 }
 
-resource "google_firestore_field" "event-ttl" {
-  for_each = toset(keys(var.services))
-
-  project    = local.project
-  database   = "(default)" # hard coded because we always use the default database
-  collection = "${local.feature_environment}${each.value}_events"
-  field      = "ttl"
-
-  ttl_config {}
-
-  depends_on = [google_firestore_database.services-database]
+locals {
+  expiring_collections = ["events", "commands", "audit", "_idempotency_keys"]
+  expiring_collection_ids = {
+    for pair in setproduct(keys(var.services), local.expiring_collections) :
+    "${pair[0]}_${pair[1]}" => "${local.feature_environment}${pair[0]}_${pair[1]}"
+  }
 }
 
-resource "google_firestore_field" "command-ttl" {
-  for_each = toset(keys(var.services))
+resource "google_firestore_field" "ttl" {
+  for_each = local.expiring_collection_ids
 
   project    = local.project
-  database   = "(default)" # hard coded because we always use the default database
-  collection = "${local.feature_environment}${each.value}_commands"
-  field      = "ttl"
-
-  ttl_config {}
-
-  depends_on = [google_firestore_database.services-database]
-}
-
-resource "google_firestore_field" "audit-ttl" {
-  for_each = toset(keys(var.services))
-
-  project    = local.project
-  database   = "(default)" # hard coded because we always use the default database
-  collection = "${local.feature_environment}${each.value}_audit"
+  database   = "(default)"
+  collection = each.value
   field      = "ttl"
 
   ttl_config {}
