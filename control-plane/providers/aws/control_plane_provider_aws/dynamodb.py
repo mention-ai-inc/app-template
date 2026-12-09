@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from typing import Any, Literal, Self, cast
 
 from botocore.exceptions import ClientError
+from pydantic import BaseModel, TypeAdapter
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
@@ -341,8 +342,9 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         selected_filters = filters or []
         projection = list(dict.fromkeys([*fields, *(query_filter.field for query_filter in selected_filters)]))
         roots = await self.__read_collection(projection=projection)
+        adapters = self.__field_adapters(fields)
         return [
-            {name: root[name] for name in fields if name in root}
+            {name: self.__as_written(root[name], adapter=adapters.get(name)) for name in fields if name in root}
             for root in roots
             if matches_every_filter(root, selected_filters)
         ]
@@ -366,6 +368,17 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
 
     def __partition_key(self, document_id: DocumentID, /) -> str:
         return partition_key(collection_id=self._collection_id, document_id=document_id)
+
+    def __field_adapters(self, fields: list[str], /) -> dict[str, TypeAdapter[Any]]:
+        if not issubclass(self._model, BaseModel):
+            return {}
+        declared = self._model.model_fields
+        return {name: TypeAdapter(declared[name].rebuild_annotation()) for name in fields if name in declared}
+
+    def __as_written(self, stored: Any, /, *, adapter: TypeAdapter[Any] | None) -> Any:
+        if adapter is None:
+            return stored
+        return adapter.dump_python(adapter.validate_python(stored))
 
     def __has_subentities(self) -> bool:
         return len(self._model.get_subentity_names()) > 0
