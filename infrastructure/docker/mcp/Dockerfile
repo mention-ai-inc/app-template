@@ -2,7 +2,6 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY .npmrc pnpm-workspace.yaml pnpm-lock.yaml package.json ./
-# Pin pnpm to match the repo lockfile expectations (pnpm 11 changes lockfile config semantics).
 RUN corepack enable && corepack install
 COPY apps/mcp/ apps/mcp/
 COPY packages/ packages/

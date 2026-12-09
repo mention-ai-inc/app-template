@@ -8,7 +8,7 @@ What is here: a backend in the language you choose — a shared kernel (`library
 domain-driven service (`services/notes`) with a REST server, an event listener, a command executor,
 a scheduled job, and the outbox triggers, and the schema-change backfills (`backfills/`); the
 language-neutral control plane (`control-plane/`) of ports, domain primitives and the local
-provider that every backend builds on; an admin control plane (`admin/`) that launches backfills and
+provider that every backend builds on; an admin control plane (`internal/admin/`) that launches backfills and
 seeds environments; a web app (`apps/web`), a mobile app (`apps/mobile`), and an MCP server
 (`apps/mcp`); the `m` CLI that drives all of it; and agent guidance under `.agents/`.
 
