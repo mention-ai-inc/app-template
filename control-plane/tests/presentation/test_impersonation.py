@@ -69,7 +69,7 @@ def _token(signing_key: rsa.RSAPrivateKey) -> HTTPAuthorizationCredentials:
 def _identity_returning(mocker: MockerFixture, verifying_key: str) -> None:
     identity = mocker.AsyncMock()
     identity.verifying_keys.return_value = {KEY_ID: verifying_key}
-    provider = mocker.patch("control_plane.presentation.auth.impersonation.get_cloud_provider")
+    provider = mocker.patch("control_plane.presentation.auth.tokens.get_cloud_provider")
     provider.return_value.identity.return_value = identity
 
 

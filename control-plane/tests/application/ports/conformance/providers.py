@@ -32,7 +32,7 @@ class RecordedMessage:
 
 @dataclass(frozen=True)
 class RecordedTask:
-    service: str
+    handled_by: str
     task: str
     body: dict[str, Any]
     params: dict[str, str] | None
@@ -85,7 +85,7 @@ def local_recorded_messages() -> list[RecordedMessage]:
 def local_recorded_tasks() -> list[RecordedTask]:
     return [
         RecordedTask(
-            service=enqueued.service,
+            handled_by=enqueued.handled_by,
             task=enqueued.task,
             body=enqueued.body,
             params=enqueued.params,

@@ -19,7 +19,7 @@ class PublishedMessage:
 
 @dataclass
 class EnqueuedTask:
-    service: str
+    handled_by: str
     task: str
     body: dict[str, Any]
     params: dict[str, str] | None
@@ -56,14 +56,14 @@ class LocalTaskQueue:
     enqueued: list[EnqueuedTask] = field(default_factory=list[EnqueuedTask])
     names: set[tuple[str, str, str]] = field(default_factory=set[tuple[str, str, str]])
 
-    def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str:
+    def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
         query = "" if params is None else "?" + "&".join(f"{key}={value}" for key, value in params.items())
-        return f"local://{service}/commands/{task}{query}"
+        return f"local://{handled_by}/commands/{task}{query}"
 
     async def add_task(
         self,
         *,
-        service: str,
+        handled_by: str,
         task: str,
         body: dict[str, Any],
         params: dict[str, str] | None = None,
@@ -77,12 +77,12 @@ class LocalTaskQueue:
                     error_type=InfrastructureErrorType.VALIDATION_ERROR,
                     message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
                 )
-            if (service, task, name) in self.names:
+            if (handled_by, task, name) in self.names:
                 return
-            self.names.add((service, task, name))
+            self.names.add((handled_by, task, name))
         self.enqueued.append(
             EnqueuedTask(
-                service=service,
+                handled_by=handled_by,
                 task=task,
                 body=body,
                 params=params,

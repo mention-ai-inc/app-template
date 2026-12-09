@@ -154,7 +154,7 @@ already provider-neutral and do not change.
 | `IDocumentChangeFeed` | `FirestoreDocument` in `application/triggers.py` | Parses the after-image out of whatever the provider delivers, and hosts the pump. |
 | `IBlobStore` | `Storage` | `ServiceBucket` in `persistence/storage.py` is already close to the port. Presigned URLs go through `IIdentity`. |
 | `ISecretStore` | `SecretManager` | Small and uncontroversial. |
-| `IIdentity` | `AuthenticatedClient`, `IAM` | Access token for an audience, sign a JWT, resolve a service's identity. Feeds `presentation/auth/impersonation.py` and blob presigning. |
+| `IIdentity` | `AuthenticatedClient`, `IAM` | Access token for an audience, sign a JWT, resolve a service's identity. Feeds `presentation/auth/impersonation.py`, `presentation/auth/client.py` and blob presigning. |
 | `IRuntimeContext` | `get_project_id()`, `REGION`, `PROJECT_NUMBERS_BY_ID`, `scope_resource_name` | Unblocks `presentation/auth/direct.py`, whose `JWK_DOMAINS_BY_PROJECT` is keyed by GCP project id. |
 
 Two renames fall out of this and touch files outside `library/`:
@@ -339,11 +339,19 @@ path to the same guarantee that every adapter would have to implement.
 ### Absent reads
 
 `IDocumentStore.exists(*, document_id, uow=None)` takes a unit of work like every other read. Inside
-one it records what it saw, present or absent, and the commit fails with `TRANSACTION_CONFLICT` if
-the document has since changed — including being created after it was seen absent. That extends the
-optimistic guarantee existing reads gave present documents to absent ones, which is what makes
-"create it unless it exists" safe when two blocks race: both see it absent, both write, one commits
-and the other conflicts.
+one it records what it saw, present or absent, so a write the block makes after seeing a document
+absent never overwrites a document someone else created in between. That extends the guarantee
+existing reads gave present documents to absent ones, and it is what makes "create it unless it
+exists" (`exists` then `set` in one block) safe when it races another block or an outside `create`:
+at most one contender writes the document, and what is stored is that contender's document in full.
+
+Which contender loses is the backend's choice. On an optimistic store (local, DynamoDB, Cosmos DB)
+the block that commits second fails with `TRANSACTION_CONFLICT`. On a lock-based store (Firestore)
+the block holds a lock on the absent document, so the outside writer may be the loser — its `create`
+waits and then answers `False`, or fails — and two blocks holding read locks can deadlock so that
+both fail with `TRANSACTION_CONFLICT` and nobody has written yet. A block that loses always fails with
+`TRANSACTION_CONFLICT`; an outside `create` that loses answers `False` or fails. Retrying the
+conflicted contenders, as the request-level retry does, settles on exactly one writer.
 
 ### Field queries
 
@@ -377,7 +385,7 @@ last write, so its adapter must also keep the absolute instant to give back the 
 ### Named tasks
 
 `ITaskQueue.add_task(..., name=None)` takes an optional name. Two tasks with the same name for the
-same `service` and `task` are delivered once: the second call is accepted and dropped, returns `None`
+same `handled_by` and `task` are delivered once: the second call is accepted and dropped, returns `None`
 and raises nothing, because a re-submission is the case it exists for and the caller treats it as
 success. A named task with a `scheduled_time` must be both de-duplicated and delivered no earlier
 than that time: the outbox submits every delayed command that way (name = command id, schedule =
@@ -419,8 +427,12 @@ What each cloud provider must now implement, and the conformance classes that ch
    read; an absent read becomes a commit-time condition that the document is still absent
    (DynamoDB `ConditionCheck` with `attribute_not_exists`, Cosmos a batch operation that fails if the
    item appeared, Firestore a transactional read), and a failed condition raises
-   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path: two
-   blocks that both see a document absent and both `set` it end with one commit and one conflict.
+   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path. The
+   suite asserts safety, not which contender loses: after blocks that all saw the document absent
+   race each other, or one races an outside `create`, at most one has written, the stored document is
+   that one's in full, every losing block raised `TRANSACTION_CONFLICT`, and an outside loser answered
+   `False` or failed; once the conflicted contenders are retried there is exactly one writer. A
+   lock-based backend may make the outside writer the loser, or abort every block in a deadlock.
    `TestAbsentReads`.
 3. `query_fields`: a projection query (Firestore `select`, DynamoDB `ProjectionExpression`, Cosmos
    `SELECT c.a, c.b`) whose values are converted back to the port's form. `TestFieldQuery`.
@@ -430,7 +442,7 @@ What each cloud provider must now implement, and the conformance classes that ch
    `ProviderUnderTest`: `read_stored_expiry(collection_id, document_id)` returns the raw stored value
    and `is_native_expiry(raw, expires_at)` says whether it is the backend's native form of that
    instant. A provider without a probe fails, it does not skip. `TestExpiry`.
-5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(service, task, name)` — Cloud
+5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(handled_by, task, name)` — Cloud
    Tasks task name (409 is success), Service Bus `MessageId` with duplicate detection on (window of at
    least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. A named task with a
    `scheduled_time` must honour both. SQS FIFO queues accept no per-message delay, so an AWS adapter
@@ -439,3 +451,91 @@ What each cloud provider must now implement, and the conformance classes that ch
 6. Nothing for `after_commit` or `active_uow`, but `TestAfterCommit` runs against every provider
    through the registry, so a provider whose `unit_of_work()` does not commit before it returns, or
    does not raise on a conflict, fails it.
+
+## 10. Commands handled by apps, and calls between deployables
+
+A deployable that owns no aggregates is an app (`apps/<name>`, the `App` enum beside `Service`), and
+it can handle commands. One port change follows.
+
+### The task queue addresses a handler
+
+`ITaskQueue.get_url` and `add_task` take `handled_by` where they took `service`: the `Service` or
+`App` value that handles the task. A named task is de-duplicated by `(handled_by, task, name)`. An
+adapter resolves the handler's queue, URL and invoking identity from that one value; where a cloud
+names an app's resources differently from a service's, it tells them apart with `App.includes(name)`,
+never by a list of its own. The `submit_command` trigger passes the command's `handled_by`, the
+command id as the task name, and an `x-organization-id` header the executor's error handling reads.
+
+### Calls between deployables
+
+`presentation/auth/client.py` authenticates a request from another of our deployables with the
+mechanism impersonation already uses, and adds nothing to the port. `client_token(caller=, called=)`
+signs a short-lived JWT with the caller's own identity (`IIdentity.sign_jwt`, `iss` its
+`service_identity`, `aud` `audience_of(called)`). `client_of(called, callers=[...])` refuses any
+issuer that is not the `service_identity` of one of `callers` before fetching keys, then verifies
+the signature against that issuer's `verifying_keys`, the audience and the expiry.
+`presentation/auth/tokens.verified_identity_claims` is the one verification both it and
+`get_impersonated_user` go through.
+
+### Adapter checklist
+
+1. `ITaskQueue`: rename the `service` parameter of `get_url` and `add_task` to `handled_by`, and the
+   `RecordedTask` field the provider fills to `handled_by`. A handler that `App.includes` is routed
+   to the app's queue, URL and invoker identity. `TestTaskUrls`, `TestEnqueueing`, `TestNamedTasks`.
+2. `IIdentity`: no new method. `service_identity(service=...)` takes any deployable name, an `App`
+   value included, and `sign_jwt` and `verifying_keys` must work for that identity as they do for a
+   service's; an adapter that derives identities differently for apps does so here.
+
+## 11. Idempotency keys
+
+A route can honour an `Idempotency-Key` header so a client that retries a request it never heard
+back from gets the first answer instead of a second effect. It is built on the document store port
+and adds nothing to it.
+
+### What a route declares
+
+`presentation/idempotency.idempotent(at_most_once=...)` puts `x-idempotency: {"at_most_once": bool}`
+on the route's operation; merge it with `tool(...)` or `withheld_words()` into one `openapi_extra`.
+Every non-read tool route (`x-tool` on anything but GET, HEAD, OPTIONS) honours the header without
+declaring it, as `at_most_once: false`. A client sends the header on every non-read tool call; the
+manifest needs nothing from `x-idempotency`. `ExceptionHandlingRoute` wraps a declaring route's
+endpoint, so services do nothing else.
+
+A key identifies a request by `sha256` of the path, the caller's organization and user
+(`caller_of(request)`, else the unverified token's claims) and the key: the same key from another
+member, organization or route is a different request. The body is not part of it. A first request
+claims the key, and a 2xx answer of at most `IdempotencyKeyPolicy.MAX_KEPT_BYTES` (280 000, so its
+base64 fits a DynamoDB item) is kept; a repeat is answered with it and `Idempotent-Replayed: true`
+without running the handler. A repeat while the first runs polls for ten seconds, then answers 409
+with `Retry-After` and `Idempotency-Key-Status: in_progress`. A failure we raise (`ApplicationError`,
+`DomainError`, `InfrastructureError`, `PresentationError`, `HTTPException`, a validation error)
+releases the key. Any other failure releases it too, except on an `at_most_once` route, where it
+leaves the outcome unknown and every repeat answers 410 with `Idempotency-Key-Status:
+outcome_unknown`; raising `OutcomeUnknownError` does the same on purpose. A claim older than ten
+minutes is taken over, except on an `at_most_once` route, where it too answers 410. A withheld route's
+response is kept like any other: the record is storage, not a log, and nothing logs it.
+
+`get_request_identity` (in `presentation/dependencies.py`, beside `get_idempotency_keys`) gives a
+handler the key, or a per-request id that survives the route's retries on a transaction conflict.
+
+### The stored record
+
+`DocumentIdempotencyKeys` keeps one document per key in collection `idempotency_keys`, unpartitioned,
+so a service's adapter sees collection id `{FEATURE_ENVIRONMENT}{SERVICE}_idempotency_keys` and
+document id the 64-character hex key id. Its shape is `tests/fixtures/documents/idempotency_key.json`:
+`status` (`claimed`, `done`, `outcome_unknown`), `claimed_at`, `response` (`status_code`,
+`body_base64`, `media_type`, or `null`) and `ttl`, a week after the record's last write. A first
+claim is one `create`; taking over an expired or abandoned claim is a unit of work that reads it with
+`exists` and `get` and replaces it with `set`, so of two takers at most one commits and every other
+fails with `TRANSACTION_CONFLICT`, which the route's retry absorbs. A record whose `ttl` has passed counts as
+absent even before the backend purges it.
+
+### Adapter checklist
+
+1. Nothing new in the port: `create`, `exists`, `get`, `set` and `delete` as section 9 requires.
+2. Expiry on `ttl` for the collection `{env}{service}_idempotency_keys` of every service that has
+   an idempotent route (on Firestore a TTL policy on the collection group `idempotency_keys`; on
+   DynamoDB and Cosmos the table or container setting of section 9). Without it records are never
+   purged, though they stop counting after a week. `TestIdempotencyKeys` runs the implementation
+   against every provider, its expiry probe included.
+3. Room for a record of about 380 KB (a 280 000-byte answer in base64 plus the rest).

@@ -59,6 +59,6 @@ Before checks, run `m run-code-formatting`, then the narrowest matching validato
 | Cross-cutting or pre-merge | `m run-checks` |
 | `docs/product/prds` | `m sync-prd-links`, then `m check-prd-links` |
 
-When backend API contracts change, run `m compile-api` on a branch that has the backend language installed; never hand-edit `packages/acme-api/openapi.json` or the generated clients. `m check-api-contract` fails when either is out of date; `docs/cloud-providers.md` describes how the regenerated files reach `main` in this template.
+When backend API contracts change, run `m compile-api` on a branch that has the backend language installed; never hand-edit `packages/acme-api/openapi.json`, `packages/acme-tools/manifest.json` or the generated clients. `m check-api-contract` fails when any of them is out of date; `docs/cloud-providers.md` describes how the regenerated files reach `main` in this template.
 
 Deployment changes shared infrastructure. Run deployment targets only when the user explicitly asks.

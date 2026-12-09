@@ -177,29 +177,47 @@ Adding a service still needs one `main` edit: the `Service` enum in
 
 ## The API contract
 
-`packages/acme-api/openapi.json` is the canonical API contract and `packages/acme-api/src/api.d.ts`
-is the client compiled from it. Both are base files, committed on `main`, because every surface and
-every backend language builds against the same contract. The generator that produces the contract
-lives in the language slot (`infrastructure/cli/language/generate-openapi`), so `main` cannot
-regenerate it on its own.
+`packages/acme-api/openapi.json` is the canonical API contract, `packages/acme-api/src/api.d.ts`
+is the client compiled from it, and `packages/acme-tools/manifest.json` lists the routes an agent
+may call as tools. All three are base files, committed on `main`, because every surface and every
+backend language builds against the same contract. The generator that produces the contract lives
+in the language slot (`infrastructure/cli/language/generate-openapi`), so `main` cannot regenerate
+it on its own.
 
-`m compile-api` runs the slot generator when it is installed and canonicalizes its output with
-`infrastructure/cli/_helpers/canonicalize_openapi.py` into `openapi.json`; with or without a
-language installed it then compiles `api.d.ts` from that file. `m check-api-contract` compiles both
-into a temporary directory and fails on any difference: on `main` it proves `api.d.ts` matches
-`openapi.json`, and on a language branch or leaf it also proves the backend matches the contract.
-`pull-request-checks.yaml` runs it on every pull request.
+`m compile-api` runs the slot generator once when it is installed and feeds its raw output to two
+helpers: `infrastructure/cli/_helpers/canonicalize_openapi.py` writes `openapi.json`, and
+`infrastructure/cli/_helpers/generate_tool_manifest.py` writes `manifest.json`. The manifest is
+read from the raw output because canonicalizing drops the field descriptions a tool's input schema
+needs. With or without a language installed it then compiles `api.d.ts` from `openapi.json`;
+without one it keeps the committed `openapi.json` and `manifest.json`. `m check-api-contract`
+compiles all three into a temporary directory (`API_CONTRACT_OUTPUT`) and fails on any difference:
+on `main` it proves `api.d.ts` matches `openapi.json`, and on a language branch or leaf it also
+proves the backend matches the contract and the manifest. `pull-request-checks.yaml` runs it on
+every pull request.
+
+A route becomes a tool by declaring it: `openapi_extra=tool(name=..., description=...,
+who_may_call=(...), asks_first=...)` from `control_plane.presentation.tools` puts an `x-tool`
+object on the operation, and `withheld_words()` merged into the same mapping adds
+`x-withheld-words`. The next `m compile-api` writes one manifest entry for it: the tool fields,
+`withheld_words`, the service named by its `/rest/<service>/` path, its method and path, and one
+input schema built from its path and query parameters and its JSON body with every `$ref` inlined,
+with `path_params`, `query_params` and `body_fields` saying where each input goes. The generator
+refuses a duplicate tool name, a malformed `x-tool`, a header or cookie parameter, a non-JSON body
+and a schema that refers to itself. `@packages/acme-tools` validates the manifest when it loads
+and gives the MCP server `tools()`, `toolsFor(role)`, `findTool(name)` and `buildRequest(tool,
+input)`.
 
 To change the contract in this template:
 
 1. Change the routes on the language branch (`lang/python`) and commit there.
 2. Check out a leaf of that language (`python/gcp`), run `m init` and `m compile-api`.
-3. Copy the regenerated `packages/acme-api/openapi.json` and `packages/acme-api/src/api.d.ts` to
-   `main` and commit them there; discard the leaf's working-tree copy.
+3. Copy the regenerated `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts` and
+   `packages/acme-tools/manifest.json` to `main` and commit them there; discard the leaf's
+   working-tree copy.
 4. Run `m sync-branches`.
 
-In a generated product `main` carries the backend, so `m compile-api` just regenerates the two files
-in place and the product's pull-request checks keep them honest.
+In a generated product `main` carries the backend, so `m compile-api` just regenerates the three
+files in place and the product's pull-request checks keep them honest.
 
 ## Standalone releases
 
