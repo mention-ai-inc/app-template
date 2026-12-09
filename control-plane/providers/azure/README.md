@@ -61,16 +61,38 @@ is converted to the native form the next time it is written; until then Cosmos d
 
 **Field queries are projections.** `query_fields` runs `SELECT c.a, c.b` over the collection's
 `documentType`, mapping `id` to `entityId` and `ttl` to `expiresAt`, and leaves a field out of a
-record when the item lacks it.
+record when the item lacks it. Items hold the entity's JSON dump, so each selected field the entity
+declares is validated against its annotation and dumped back in Python form: a `datetime` stored as
+an ISO string comes back as the `datetime`, as the local provider returns it. A field the entity does
+not declare comes back as stored.
+
+**Idempotency keys share the service's container.** `DocumentIdempotencyKeys` writes collection
+`idempotency_keys`, so its records are `documentType` `{feature_environment}{service}_idempotency_keys`
+in the container named after the service (the admin API's in its own `admin` container). Every such
+container already has `default_ttl = -1`, so the record's `ttl` expires it with nothing further, and
+a 280 000-byte answer in base64 stays well under Cosmos's 2 MB item limit.
 
 **Named tasks are Service Bus duplicate detection.** Every task queue has
-`requires_duplicate_detection` on, with a ten-minute window (`duplicate_detection_window` on the
-`service-bus-queue` module). A named task is sent with its name as the `MessageId`; unnamed tasks get
-a random one. Each queue belongs to one service and one command, so the name alone de-duplicates per
-`(service, task, name)`. Service Bus applies duplicate detection to scheduled messages as well, so a
+`requires_duplicate_detection` on, with a one-hour window (`duplicate_detection_window` on the
+`service-bus-queue` module), the hour Cloud Tasks keeps a task name. A named task is sent with its
+name as the `MessageId`; unnamed tasks get a random one. Each queue belongs to one handler and one
+command, so the name alone de-duplicates per `(handled_by, task, name)`. Service Bus applies duplicate detection to scheduled messages as well, so a
 named, delayed task keeps its `scheduled_enqueue_time_utc` and is still sent once. A name outside
 `TASK_NAME_PATTERN` is refused before anything is sent. Duplicate detection can only be set when a
 queue is created, so turning it on replaces every existing queue.
+
+**An app is addressed exactly as a service is.** Nothing in the adapter tells an `App` from a
+`Service`; every resource is derived from the deployable's name, so an app called `<name>` needs:
+
+- for each command it handles, a Service Bus queue `{feature_environment}<name>-<command>` (underscores
+  in the command become hyphens) from the `service-bus-queue` module, and the entry
+  `"<name>:<command>": "<queue>"` in `SERVICE_BUS_QUEUES_JSON` of every deployable that submits it;
+- a user-assigned managed identity `{feature_environment}<name>-s`, which `service_identity` answers
+  and which a caller's `client_of` admits as the token's `iss`;
+- an RSA 2048 Key Vault key `{feature_environment}<name>-s-signing` with `sign` and `verify`, the
+  identity holding `Key Vault Crypto User` to sign with it. `sign_jwt` names the key version in `kid`
+  and `verifying_keys(identity=iss)` lists the enabled versions of that same key, so a verifier needs
+  read access to the key and nothing else.
 
 **Pools consume instead of being pushed.** Service Bus has no push delivery, so `pool_driver()`
 returns a driver that receives from the queue or subscription, then replays the push that never

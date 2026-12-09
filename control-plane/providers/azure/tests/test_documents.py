@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from control_plane.application.ports.documents import ArrayRemove, ArrayUnion, DocumentID, Increment, QueryFilter
+from control_plane.domain.entities import Entity
 from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane_provider_azure.documents import (
@@ -17,6 +18,7 @@ from control_plane_provider_azure.documents import (
     to_cosmos_item,
     to_cosmos_value,
     to_expiry_fields,
+    to_field_adapters,
     to_partition_value,
     to_patch_operations,
     to_projected_fields,
@@ -24,9 +26,17 @@ from control_plane_provider_azure.documents import (
     to_selected_fields,
     to_sql_condition,
     to_subcollection_type,
+    to_typed_fields,
 )
 from control_plane_provider_azure.provider import AzureProvider
-from tests.infrastructure.persistence.mocks import CompositeSubId, IntSubId, MainEntity, MockPartitionKey
+from tests.infrastructure.persistence.mocks import CompositeSubId, IntSubId, MainEntity, MainId, MockPartitionKey
+
+
+class StampedEntity(Entity[MainId]):
+    name: str
+    stamped_at: datetime
+    stamps: list[datetime] = []
+
 
 ORGANIZATION_ID = "org_1"
 DOCUMENT_ID = DocumentID("main_1")
@@ -218,6 +228,21 @@ class TestFieldSelection:
         item = {ENTITY_ID_FIELD: "main_1", EXPIRES_AT_FIELD: "2026-01-02T12:00:00+00:00", "ttl": 9, "_ts": 1}
 
         assert to_selected_fields(item, fields=["id", "ttl", "name"]) == {"id": "main_1", "ttl": EXPIRES_AT}
+
+    def test_a_datetime_stored_as_an_iso_string_comes_back_as_the_datetime_the_entity_holds(self) -> None:
+        fields = ["name", "stamped_at", "stamps"]
+        stored = StampedEntity(id=MainId(), name="kept", stamped_at=EXPIRES_AT, stamps=[NOW]).model_dump(mode="json")
+
+        typed = to_typed_fields(
+            {field: stored[field] for field in fields}, adapters=to_field_adapters(StampedEntity, fields=fields)
+        )
+
+        assert typed == {"name": "kept", "stamped_at": EXPIRES_AT, "stamps": [NOW]}
+
+    def test_a_field_the_entity_does_not_declare_comes_back_as_stored(self) -> None:
+        assert to_typed_fields({"extra": "2026-01-02T12:00:00+00:00"}, adapters={}) == {
+            "extra": "2026-01-02T12:00:00+00:00"
+        }
 
 
 class TestQueryTranslation:

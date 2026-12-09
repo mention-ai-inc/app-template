@@ -14,6 +14,8 @@ from control_plane_provider_azure.settings import REGION, RESOURCE_GROUP, SUBSCR
 
 IDENTITY = "notes-s"
 SIGNING_KEY_NAME = "notes-s-signing"
+APP_IDENTITY = "channels-s"
+APP_SIGNING_KEY_NAME = "channels-s-signing"
 
 
 @dataclass
@@ -104,6 +106,9 @@ class TestServiceIdentity:
 
         assert AzureIdentity().service_identity(service="notes") == "pr7notes-s"
 
+    def test_an_app_s_identity_is_named_as_a_service_s_is(self) -> None:
+        assert AzureIdentity().service_identity(service="channels") == APP_IDENTITY
+
 
 class TestSigning:
     async def test_a_signed_token_has_three_segments(self, key_client: FakeKeyClient) -> None:  # noqa: ARG002
@@ -130,6 +135,18 @@ class TestSigning:
         await AzureIdentity().sign_jwt(identity=IDENTITY, payload={})
 
         assert key_client.requested[0] == (SIGNING_KEY_NAME, None)
+
+    async def test_an_app_signs_and_is_verified_with_the_one_key_named_after_its_identity(
+        self, key_client: FakeKeyClient
+    ) -> None:
+        key_client.keys[APP_SIGNING_KEY_NAME] = make_key(version="v1")
+        identity = AzureIdentity()
+
+        token = await identity.sign_jwt(identity=APP_IDENTITY, payload={})
+        verifying_keys = await identity.verifying_keys(identity=decode_segment(token.split(".")[1])["iss"])
+
+        assert decode_segment(token.split(".")[0])["kid"] in verifying_keys
+        assert {name for name, _ in key_client.requested} == {APP_SIGNING_KEY_NAME}
 
 
 class TestVerifyingKeys:

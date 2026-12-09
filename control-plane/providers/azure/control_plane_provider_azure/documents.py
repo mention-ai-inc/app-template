@@ -8,6 +8,7 @@ from typing import Any, Literal, Self, cast
 
 from azure.cosmos.aio import ContainerProxy
 from azure.cosmos.exceptions import CosmosResourceExistsError, CosmosResourceNotFoundError
+from pydantic import BaseModel, TypeAdapter
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
@@ -133,6 +134,18 @@ def to_selected_fields(item: dict[str, Any], /, *, fields: list[str]) -> dict[st
         elif field in item:
             selected[field] = item[field]
     return selected
+
+
+def to_field_adapters(model: type[BaseModel], /, *, fields: list[str]) -> dict[str, TypeAdapter[Any]]:
+    annotations = {field: info.annotation for field, info in model.model_fields.items()}
+    return {field: TypeAdapter(annotation) for field in fields if (annotation := annotations.get(field)) is not None}
+
+
+def to_typed_fields(record: dict[str, Any], /, *, adapters: dict[str, TypeAdapter[Any]]) -> dict[str, Any]:
+    return {
+        field: adapters[field].dump_python(adapters[field].validate_python(value)) if field in adapters else value
+        for field, value in record.items()
+    }
 
 
 def to_cosmos_id(*, document_type: str, document_id: DocumentID) -> str:
@@ -533,7 +546,8 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
     ) -> list[dict[str, Any]]:
         projection = ", ".join(f"c.{field}" for field in to_projected_fields(fields))
         items = await self.__run_query(projection=projection, filters=filters, cursor=None, limit=None, sort_by=None)
-        return [to_selected_fields(item, fields=fields) for item in items]
+        adapters = to_field_adapters(cast(type[BaseModel], self._model), fields=fields)
+        return [to_typed_fields(to_selected_fields(item, fields=fields), adapters=adapters) for item in items]
 
     async def query_one(self, *, filters: list[QueryFilter], uow: CosmosTransaction | None = None) -> EntityT | None:
         results = await self.query(filters=filters, uow=uow)

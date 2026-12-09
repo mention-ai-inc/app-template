@@ -65,8 +65,8 @@ def routing_table(variable: str, /) -> dict[str, Any]:
     return table
 
 
-def route_key(*, service: str, name: str) -> str:
-    return f"{service}:{name}"
+def route_key(*, deployable: str, name: str) -> str:
+    return f"{deployable}:{name}"
 
 
 def tls_verification_enabled() -> bool:

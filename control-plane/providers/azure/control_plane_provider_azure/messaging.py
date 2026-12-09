@@ -36,14 +36,14 @@ def to_task_message_id(name: str | None, /) -> str:
     return name
 
 
-def queue_name_for(*, service: str, task: str) -> str:
+def queue_name_for(*, handled_by: str, task: str) -> str:
     queues = routing_table(SERVICE_BUS_QUEUES_JSON)
-    queue_name = queues.get(route_key(service=service, name=task))
+    queue_name = queues.get(route_key(deployable=handled_by, name=task))
 
     if not isinstance(queue_name, str):
         raise InfrastructureError(
             error_type=InfrastructureErrorType.CLOUD_ERROR,
-            message=f"No Service Bus queue is declared for service={service} task={task}",
+            message=f"No Service Bus queue is declared for handled_by={handled_by} task={task}",
         )
 
     return queue_name
@@ -75,15 +75,15 @@ class ServiceBusEventBus:
 
 
 class ServiceBusTaskQueue:
-    def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str:
-        queue_name = queue_name_for(service=service, task=task)
+    def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
+        queue_name = queue_name_for(handled_by=handled_by, task=task)
         query = "" if params is None else f"?{urlencode(params)}"
         return f"sb://{required(SERVICE_BUS_NAMESPACE)}/{queue_name}{COMMAND_PATH_PREFIX}/{task}{query}"
 
     async def add_task(
         self,
         *,
-        service: str,
+        handled_by: str,
         task: str,
         body: dict[str, Any],
         params: dict[str, str] | None = None,
@@ -92,7 +92,7 @@ class ServiceBusTaskQueue:
         name: str | None = None,
     ) -> None:
         message_id = to_task_message_id(name)
-        queue_name = queue_name_for(service=service, task=task)
+        queue_name = queue_name_for(handled_by=handled_by, task=task)
         properties: dict[str | bytes, Any] = {
             ROUTE_PROPERTY: task,
             PARAMS_PROPERTY: json.dumps(params or {}),

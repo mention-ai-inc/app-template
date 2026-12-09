@@ -12,7 +12,8 @@ from control_plane_provider_azure.settings import SERVICE_BUS_NAMESPACE, SERVICE
 
 NAMESPACE = "acme.servicebus.windows.net"
 QUEUE_NAME = "notes-reindex"
-QUEUES_JSON = json.dumps({"notes:reindex": QUEUE_NAME})
+APP_QUEUE_NAME = "channels-deliver-push"
+QUEUES_JSON = json.dumps({"notes:reindex": QUEUE_NAME, "channels:deliver_push": APP_QUEUE_NAME})
 
 
 @pytest.fixture(autouse=True)
@@ -63,27 +64,35 @@ class TestTheEventBus:
 
 class TestTheTaskQueue:
     def test_a_command_is_routed_by_the_queue_the_estate_declared(self) -> None:
-        assert queue_name_for(service="notes", task="reindex") == QUEUE_NAME
+        assert queue_name_for(handled_by="notes", task="reindex") == QUEUE_NAME
+
+    def test_a_command_an_app_handles_is_routed_by_the_app_s_queue_the_same_way(self) -> None:
+        assert queue_name_for(handled_by="channels", task="deliver_push") == APP_QUEUE_NAME
+
+    async def test_a_task_an_app_handles_is_sent_to_the_app_s_queue(self, service_bus: FakeSendingClient) -> None:
+        await ServiceBusTaskQueue().add_task(handled_by="channels", task="deliver_push", body={}, name="cmd_1")
+
+        assert service_bus.queues == [APP_QUEUE_NAME]
 
     def test_an_undeclared_command_has_nowhere_to_go(self) -> None:
         with pytest.raises(InfrastructureError, match="No Service Bus queue is declared"):
-            queue_name_for(service="notes", task="absent")
+            queue_name_for(handled_by="notes", task="absent")
 
     def test_the_url_names_the_queue_and_the_command(self) -> None:
-        url = ServiceBusTaskQueue().get_url(service="notes", task="reindex")
+        url = ServiceBusTaskQueue().get_url(handled_by="notes", task="reindex")
 
         assert url == f"sb://{NAMESPACE}/{QUEUE_NAME}/commands/reindex"
 
     def test_params_become_a_query_string_on_the_same_url(self) -> None:
         queue = ServiceBusTaskQueue()
 
-        assert queue.get_url(service="notes", task="reindex", params={"page": "2"}) == (
-            f"{queue.get_url(service='notes', task='reindex')}?page=2"
+        assert queue.get_url(handled_by="notes", task="reindex", params={"page": "2"}) == (
+            f"{queue.get_url(handled_by='notes', task='reindex')}?page=2"
         )
 
     async def test_the_body_params_and_headers_travel_with_the_message(self, service_bus: FakeSendingClient) -> None:
         await ServiceBusTaskQueue().add_task(
-            service="notes",
+            handled_by="notes",
             task="reindex",
             body={"note_id": "note_1"},
             params={"command_id": "cmd_1"},
@@ -99,12 +108,12 @@ class TestTheTaskQueue:
     async def test_a_delay_becomes_a_scheduled_enqueue_time(self, service_bus: FakeSendingClient) -> None:
         scheduled_time = datetime(2026, 1, 1, tzinfo=UTC)
 
-        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={}, scheduled_time=scheduled_time)
+        await ServiceBusTaskQueue().add_task(handled_by="notes", task="reindex", body={}, scheduled_time=scheduled_time)
 
         assert service_bus.sender.sent[0].scheduled_enqueue_time_utc == scheduled_time
 
     async def test_an_immediate_task_is_not_scheduled(self, service_bus: FakeSendingClient) -> None:
-        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={})
+        await ServiceBusTaskQueue().add_task(handled_by="notes", task="reindex", body={})
 
         assert service_bus.sender.sent[0].scheduled_enqueue_time_utc is None
 
@@ -113,7 +122,7 @@ class TestNamedTasks:
     async def test_the_name_is_the_message_id_service_bus_detects_duplicates_by(
         self, service_bus: FakeSendingClient
     ) -> None:
-        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={}, name="cmd_1")
+        await ServiceBusTaskQueue().add_task(handled_by="notes", task="reindex", body={}, name="cmd_1")
 
         assert service_bus.sender.sent[0].message_id == "cmd_1"
 
@@ -123,15 +132,15 @@ class TestNamedTasks:
         scheduled_time = datetime(2026, 1, 1, tzinfo=UTC)
 
         await ServiceBusTaskQueue().add_task(
-            service="notes", task="reindex", body={}, scheduled_time=scheduled_time, name="cmd_1"
+            handled_by="notes", task="reindex", body={}, scheduled_time=scheduled_time, name="cmd_1"
         )
 
         sent = service_bus.sender.sent[0]
         assert (sent.message_id, sent.scheduled_enqueue_time_utc) == ("cmd_1", scheduled_time)
 
     async def test_unnamed_tasks_get_message_ids_of_their_own(self, service_bus: FakeSendingClient) -> None:
-        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={})
-        await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={})
+        await ServiceBusTaskQueue().add_task(handled_by="notes", task="reindex", body={})
+        await ServiceBusTaskQueue().add_task(handled_by="notes", task="reindex", body={})
 
         assert len({message.message_id for message in service_bus.sender.sent}) == 2
 
@@ -140,7 +149,7 @@ class TestNamedTasks:
         self, service_bus: FakeSendingClient, name: str
     ) -> None:
         with pytest.raises(InfrastructureError) as exc_info:
-            await ServiceBusTaskQueue().add_task(service="notes", task="reindex", body={}, name=name)
+            await ServiceBusTaskQueue().add_task(handled_by="notes", task="reindex", body={}, name=name)
 
         assert exc_info.value.error_type == InfrastructureErrorType.VALIDATION_ERROR
         assert service_bus.sender.sent == []
