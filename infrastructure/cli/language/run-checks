@@ -11,3 +11,11 @@ for package in $(language_packages); do
         echo "Environment for $package already exists."
     fi
 done
+
+for service in $(contracted_service_packages); do
+    echo "Checking the module contracts of $service..."
+    if ! (cd "$service" && uv run lint-imports); then
+        echo "The module contracts of $service failed."
+        exit 1
+    fi
+done
