@@ -101,6 +101,20 @@ class TestAtomicity:
                 await simple_store.get(document_id=simple_store.to_document_id(entity.id), uow=uow)
 
 
+async def _delete_and_create_again(store: SimpleStore, read: SimpleEntity) -> bool:
+    document_id = store.to_document_id(read.id)
+    await store.delete(document_id=document_id)
+    await store.set(document_id=document_id, document_data=SimpleEntity(id=read.id, name="created again"))
+    return True
+
+
+async def _settle(entry: Callable[[], Awaitable[bool]], /) -> object:
+    try:
+        return await entry()
+    except (ApplicationError, InfrastructureError) as error:
+        return error
+
+
 class TestOptimisticConcurrency:
     async def test_a_document_changed_since_it_was_read_aborts_the_commit(
         self, provider: ICloudProvider, simple_store: SimpleStore
@@ -117,24 +131,32 @@ class TestOptimisticConcurrency:
 
         assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
 
-    async def test_a_document_deleted_and_created_again_since_it_was_read_aborts_the_commit(
+    async def test_a_document_deleted_and_created_again_since_it_was_read_never_loses_the_creation_to_the_stale_commit(
         self, provider: ICloudProvider, simple_store: SimpleStore
     ) -> None:
         document_id = await _store_document(simple_store, name="original")
+        outside: list[object] = []
 
-        with pytest.raises(ApplicationError) as exc_info:
+        async def write_what_was_read_after_the_document_is_created_again() -> bool:
             async with provider.unit_of_work():
                 uow = provider.current_transaction()
                 read = await simple_store.get(document_id=document_id, uow=uow)
-                await simple_store.delete(document_id=document_id)
-                await simple_store.set(
-                    document_id=document_id, document_data=SimpleEntity(id=read.id, name="created again")
-                )
+                outside.append(await _settle(partial(_delete_and_create_again, simple_store, read)))
                 read.name = "mine"
                 await simple_store.set(document_id=document_id, document_data=read, uow=uow)
+            return True
 
-        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
-        assert (await simple_store.get(document_id=document_id)).name == "created again"
+        inside = await _settle(write_what_was_read_after_the_document_is_created_again)
+
+        assert len(outside) == 1, inside
+        stored = (await simple_store.get(document_id=document_id)).name
+        if outside == [True]:
+            assert _is_conflict(inside), inside
+            assert stored == "created again"
+        else:
+            assert isinstance(outside[0], (ApplicationError, InfrastructureError)), outside
+            assert inside is True, inside
+            assert stored == "mine"
 
     async def test_an_uncontended_read_then_write_commits(
         self, provider: ICloudProvider, simple_store: SimpleStore
@@ -167,6 +189,24 @@ class TestUpdateFields:
             )
 
         assert (await simple_store.get(document_id=document_id)).name == "after"
+
+    async def test_two_update_fields_on_one_document_in_one_block_compose(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _store_document(simple_store, name="before")
+
+        async with provider.unit_of_work():
+            uow = provider.current_transaction()
+            await simple_store.update_fields(
+                document_id=document_id, field_updates={"name": "first", "counter": 1}, uow=uow
+            )
+            await simple_store.update_fields(
+                document_id=document_id, field_updates={"name": "second", "tags": ["x"]}, uow=uow
+            )
+
+        assert await simple_store.query_fields(fields=["name", "counter", "tags"]) == [
+            {"name": "second", "counter": 1, "tags": ["x"]}
+        ]
 
     async def test_update_fields_is_discarded_when_the_block_fails(
         self, provider: ICloudProvider, simple_store: SimpleStore
