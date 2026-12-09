@@ -14,6 +14,7 @@ SCRIPTS = (
     "infrastructure/cli/local/run-walk",
     "infrastructure/cli/local/validate-data",
     "infrastructure/cli/_helpers/set-feature-environment",
+    "infrastructure/cli/_helpers/validation_outcome.py",
 )
 VALIDATE_HOOK = "infrastructure/cli/language/validate-data"
 FAKE_PNPM = '#!/bin/bash\necho "pnpm $* in $(basename "$PWD") with $CLERK_PUBLISHABLE_KEY"\n'
@@ -62,6 +63,56 @@ def test_the_walk_never_targets_production(repository: Path) -> None:
     assert "never targets production" in result.stderr
 
 
+@pytest.mark.parametrize("environment", ["production", "main"])
+def test_the_walk_refuses_every_name_for_production(repository: Path, environment: str) -> None:
+    install_walk(repository)
+
+    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT=environment)
+
+    assert result.returncode == 1
+    assert "never targets production" in result.stderr
+
+
+@pytest.mark.parametrize("environment", ["wip/x", "Issue12", "12issue", "issue_12"])
+def test_the_walk_refuses_a_name_that_is_not_an_environment(repository: Path, environment: str) -> None:
+    install_walk(repository)
+
+    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT=environment)
+
+    assert result.returncode == 1
+    assert "is not an environment name" in result.stderr
+
+
+@pytest.mark.parametrize(("branch", "accepted"), [("issue-12", True), ("wip/x", False), ("main", False)])
+def test_the_walk_defaults_to_the_branchs_environment(repository: Path, branch: str, accepted: bool) -> None:
+    install_walk(repository)
+    subprocess.run(["git", "init", "-q", "-b", branch], cwd=repository, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Walker",
+            "-c",
+            "user.email=walker@example.com",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ],
+        cwd=repository,
+        check=True,
+    )
+    environment = {key: value for key, value in os.environ.items() if key != "FEATURE_ENVIRONMENT"}
+    environment["PATH"] = f"{repository.parent / 'bin'}{os.pathsep}{os.environ['PATH']}"
+
+    result = subprocess.run(
+        ["infrastructure/cli/local/run-walk"], cwd=repository, text=True, capture_output=True, env=environment
+    )
+
+    assert (result.returncode == 0) is accepted, result.stderr
+
+
 def test_without_a_walk_script_the_walk_says_so(repository: Path) -> None:
     result = run(repository, "infrastructure/cli/local/run-walk")
 
@@ -89,17 +140,100 @@ def test_the_walk_runs_the_web_apps_script_with_the_arguments(repository: Path) 
     assert result.stdout.strip() == "pnpm run walk --grep sign in in web with pk_test"
 
 
+def summary(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def install_hook(repository: Path, report: list[dict[str, object]], exit_code: int) -> None:
+    lines = "".join(f"echo '{json.dumps(line)}'\n" for line in report)
+    executable(
+        repository / VALIDATE_HOOK, f'#!/bin/bash\necho "$FEATURE_ENVIRONMENT $*" >&2\n{lines}exit {exit_code}\n'
+    )
+
+
+def service(name: str, errors: int) -> dict[str, object]:
+    error = {"service": name, "table_name": "t", "organization_id": "o", "document_id": "d", "error": "missing title"}
+    return {"service": name, "total_collections": 2, "total_records_validated": 5, "errors": [error] * errors}
+
+
 def test_without_a_language_there_is_no_data_to_validate(repository: Path) -> None:
     result = run(repository, "infrastructure/cli/local/validate-data", "--service", "notes")
 
     assert result.returncode == 0
-    assert "No backend language installed" in result.stdout
+    assert "No backend language installed" in result.stderr
+    assert result.stdout.splitlines() == [
+        json.dumps(
+            {
+                "outcome": "valid",
+                "hook_exit_code": 0,
+                "services": 0,
+                "total_collections": 0,
+                "total_records_validated": 0,
+                "total_errors": 0,
+            }
+        )
+    ]
 
 
-def test_the_language_hook_validates_with_the_arguments_and_its_exit_code(repository: Path) -> None:
-    executable(repository / VALIDATE_HOOK, '#!/bin/bash\necho "$FEATURE_ENVIRONMENT $*"\nexit 1\n')
+def test_the_language_hook_validates_with_the_arguments(repository: Path) -> None:
+    install_hook(repository, [service("notes", 0)], 0)
 
     result = run(repository, "infrastructure/cli/local/validate-data", "--service", "notes", FEATURE_ENVIRONMENT="a-b")
 
+    assert result.returncode == 0
+    assert result.stderr.strip() == "ab --service notes"
+    assert result.stdout.splitlines()[0] == json.dumps(service("notes", 0))
+    assert summary(result) == {
+        "outcome": "valid",
+        "hook_exit_code": 0,
+        "services": 1,
+        "total_collections": 2,
+        "total_records_validated": 5,
+        "total_errors": 0,
+    }
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_errors_in_the_report_are_invalid_data(repository: Path, exit_code: int) -> None:
+    install_hook(repository, [service("notes", 2), service("billing", 0)], exit_code)
+
+    result = run(repository, "infrastructure/cli/local/validate-data")
+
     assert result.returncode == 1
-    assert result.stdout.strip() == "ab --service notes"
+    assert len(result.stdout.splitlines()) == 3
+    assert summary(result)["outcome"] == "invalid"
+    assert summary(result)["total_errors"] == 2
+    assert summary(result)["services"] == 2
+
+
+@pytest.mark.parametrize(
+    ("report", "exit_code"),
+    [
+        ([], 2),
+        ([service("notes", 1)], 2),
+        ([], 1),
+        ([service("notes", 0)], 1),
+        ([service("notes", 0)], 137),
+        ([{"service": "notes"}], 0),
+    ],
+)
+def test_a_hook_that_could_not_finish_is_never_read_as_valid_or_invalid(
+    repository: Path, report: list[dict[str, object]], exit_code: int
+) -> None:
+    install_hook(repository, report, exit_code)
+
+    result = run(repository, "infrastructure/cli/local/validate-data")
+
+    assert result.returncode == 1
+    assert summary(result)["outcome"] == "could_not_run"
+    assert summary(result)["hook_exit_code"] == exit_code
+
+
+def test_output_that_is_not_json_could_not_run(repository: Path) -> None:
+    executable(repository / VALIDATE_HOOK, "#!/bin/bash\nprintf 'Traceback'\nexit 0\n")
+
+    result = run(repository, "infrastructure/cli/local/validate-data")
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[0] == "Traceback"
+    assert summary(result)["outcome"] == "could_not_run"
