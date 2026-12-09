@@ -1,6 +1,6 @@
 ---
 paths:
-  - "services/*/*/infrastructure/**/*.py"
+  - "services/*/*/**/infrastructure/**/*.py"
 ---
 
 ## A query that needs an index ships with it

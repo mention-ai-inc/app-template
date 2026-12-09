@@ -3,7 +3,7 @@ paths:
   - "docs/product/glossary.md"
   - "docs/product/prds/**"
   - "library/library/domain/**/*.py"
-  - "services/*/*/domain/**/*.py"
+  - "services/*/*/**/domain/**/*.py"
 ---
 
 ## Name the domain with the glossary

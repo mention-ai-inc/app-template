@@ -4,9 +4,9 @@ paths:
   - "apps/mobile/**"
   - "apps/web/src/**"
   - "packages/acme-api-client/src/**"
-  - "services/*/*/application/**/dtos.py"
-  - "services/*/*/infrastructure/queries/**/*.py"
-  - "services/*/*/presentation/servers/rest/routers/**/*.py"
+  - "services/*/*/**/application/**/dtos.py"
+  - "services/*/*/**/infrastructure/queries/**/*.py"
+  - "services/*/*/**/presentation/servers/rest/routers/**/*.py"
 ---
 
 ## Read models are a product contract, not a projection of the aggregate

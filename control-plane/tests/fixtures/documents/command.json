@@ -9,7 +9,7 @@
   "attempt_count": 0,
   "causation_id": "causation-golden",
   "correlation_id": "correlation-golden",
-  "created_at": "2026-01-02T03:04:05Z",
+  "created_at": "2099-01-02T03:04:05Z",
   "delay_seconds": 0,
   "dispatched_at": null,
   "executor_name": "summarize_note",
@@ -23,5 +23,5 @@
   },
   "processed_at": null,
   "success": null,
-  "ttl": "2026-01-03T03:04:05Z"
+  "ttl": "2099-01-03T03:04:05Z"
 }
