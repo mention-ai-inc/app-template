@@ -41,10 +41,10 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Run backend tests
-        run: make -f infrastructure/cli/Makefile run-tests-backend
+        run: ./infrastructure/cli/_bin/m run-tests-backend
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
@@ -92,11 +92,87 @@ jobs:
       - name: Ensure feature environment exists
         id: ensure-env
         continue-on-error: true
-        run: make -f infrastructure/cli/Makefile ensure-feature-environment
+        run: ./infrastructure/cli/_bin/m ensure-feature-environment
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Update feature environment
         if: steps.ensure-env.outcome == 'success'
-        run: make -f infrastructure/cli/Makefile create-feature-environment
+        run: ./infrastructure/cli/_bin/m create-feature-environment
+
+  validate-schemas:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Find the language's data validator
+        id: hook
+        run: |
+          if [ -x infrastructure/cli/language/validate-data ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No backend language is installed, so there is no stored data to validate."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python
+        if: steps.hook.outputs.present == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+
+      - name: Install uv
+        if: steps.hook.outputs.present == 'true'
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install pnpm
+        if: steps.hook.outputs.present == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Authenticate to Azure
+        if: steps.hook.outputs.present == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Initialize environment
+        if: steps.hook.outputs.present == 'true'
+        run: ./infrastructure/cli/_bin/m init
+
+      - name: Validate production data
+        id: validate
+        if: steps.hook.outputs.present == 'true'
+        run: |
+          export FEATURE_ENVIRONMENT=
+          source infrastructure/cli/_helpers/set-feature-environment
+          source infrastructure/cli/provider/helpers/environment-resources
+          load_cosmos_environment
+          set +e
+          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl
+          EXIT_CODE=$?
+          set -e
+          cat validation-report.jsonl
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          exit $EXIT_CODE
+
+      - name: Post the validation report
+        if: failure() && steps.validate.outputs.exit_code == '1'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('validation-report.jsonl', 'utf8');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: '## Schema validation report\n\nProduction documents that do not parse against this branch:\n\n```json\n' + report + '\n```\n',
+            });
