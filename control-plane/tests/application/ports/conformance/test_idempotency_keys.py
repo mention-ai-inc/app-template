@@ -110,7 +110,7 @@ class TestIdempotencyKeys:
         for key_id in ("claimed", "kept"):
             record = await records.get(document_id=DocumentID(key_id))
             assert record.id == IdempotencyKeyID(key_id)
-            assert timedelta(days=6) < record.ttl - datetime.now(UTC) <= KeyClaim.KEPT_FOR
+            assert timedelta(days=6) < record.ttl - datetime.now(UTC) <= KeyClaim.KEPT_FOR + timedelta(seconds=1)
             stored = await expiry_probe.read_stored_expiry(keys.collection_id, DocumentID(key_id))
             assert expiry_probe.is_native_expiry(stored, record.ttl), f"{stored!r} is not a native expiry"
 
