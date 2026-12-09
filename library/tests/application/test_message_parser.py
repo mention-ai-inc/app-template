@@ -65,7 +65,7 @@ async def test_uses_event_name_when_it_differs_from_class_name() -> None:
     assert event.data == _AliasPayload(value="ok")
 
 
-async def test_a_duplicate_event_id_is_refused_when_deduplication_is_on() -> None:
+async def test_a_duplicate_event_id_is_refused_as_a_duplicate_message_when_deduplication_is_on() -> None:
     parser = MessageParser(data_models=[NoteCreated], cache=_cache(), deduplication_ttl_ms=30_000)
     created = NoteCreated(organization_id=OrganizationID("org_test"), note_id=NoteID())
 
@@ -82,4 +82,4 @@ async def test_a_duplicate_event_id_is_refused_when_deduplication_is_on() -> Non
     with pytest.raises(ApplicationError) as exc_info:
         await parse_once()
 
-    assert exc_info.value.error_type == ApplicationErrorType.PROCESS_FAILED
+    assert exc_info.value.error_type == ApplicationErrorType.DUPLICATE_MESSAGE
