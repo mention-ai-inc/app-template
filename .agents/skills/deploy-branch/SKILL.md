@@ -286,7 +286,9 @@ Before that apply, in production and in every live feature environment:
 
 1. List the queues and their counts:
    `az servicebus queue list --resource-group <rg> --namespace-name <namespace> --query "[?starts_with(name, '<env>')].{name:name, deduplicated:requiresDuplicateDetection, active:countDetails.activeMessageCount, scheduled:countDetails.scheduledMessageCount, deadLettered:countDetails.deadLetterMessageCount}" --output table`
-   (an empty `<env>` in production). Queues already `deduplicated` are not touched.
+   (an empty `<env>` in production). Queues already `deduplicated` are not touched. In the shared
+   feature namespace the prefix also lists longer environments' queues (`issue1` lists `issue12`'s);
+   the environment's own are the `queues` of `terraform output -json task_entities` in its workspace.
 2. Stop new commands: deactivate the active revision of each `<env><service>-p-triggers` pool
    (`az containerapp revision deactivate`). Their `submit_command` triggers leave commands in the
    outbox, undispatched, until they come back.
@@ -295,6 +297,14 @@ Before that apply, in production and in every live feature environment:
    message you still need.
 4. Apply services Terraform, then reactivate the trigger pools' revisions
    (`az containerapp revision activate`); the outbox dispatches what accumulated into the new queues.
+
+**Signing roles move from the resource group to each key once.** The first services apply on an
+environment created before per-key signing removes every deployable's resource-group Key Vault
+Crypto User and grants Crypto User on its own key and Key Vault Reader on the others'; the first
+admin apply does the same for admin, on the keys of `impersonated_services`. Terraform may remove
+before it grants and Azure RBAC takes minutes to propagate, so service-to-service calls and
+impersonation can fail with 403s from Key Vault for those minutes. Apply services, then admin, in a
+quiet window, and retry what failed.
 
 Notes that bite:
 - Services terraform applies on **every** production dispatch, regardless of inputs. So a dispatch
