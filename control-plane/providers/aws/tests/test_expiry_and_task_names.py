@@ -9,8 +9,9 @@ from botocore.exceptions import ClientError
 from conftest import REGION
 
 from control_plane.domain.value_objects.common import Service
+from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
-from control_plane_provider_aws.messaging import TASK_NAME_WINDOW, SqsTaskQueue
+from control_plane_provider_aws.messaging import TASK_NAME_SENT_ATTRIBUTE, TASK_NAME_WINDOW, SqsTaskQueue
 from control_plane_provider_aws.serialization import from_item, to_item
 from control_plane_provider_aws.transactions import (
     COLLECTION_ATTRIBUTE,
@@ -126,12 +127,67 @@ class TestTaskNameClaims:
 
         assert [task.name for task in read_recorded_tasks()] == ["cmd_1"]
 
-    async def test_a_send_that_fails_releases_the_name(
-        self, dynamodb: Any, moto_endpoint: str, monkeypatch: pytest.MonkeyPatch
+    async def test_a_send_that_fails_leaves_the_name_for_the_next_call_to_deliver(
+        self, moto_endpoint: str, monkeypatch: pytest.MonkeyPatch, read_recorded_tasks: Any
     ) -> None:
-        monkeypatch.setenv("SQS_EXECUTOR_QUEUES_JSON", f'{{"notes:reindex": "{moto_endpoint}/{ACCOUNT_ID}/missing"}}')
+        with monkeypatch.context() as failing:
+            failing.setenv("SQS_EXECUTOR_QUEUES_JSON", f'{{"notes:reindex": "{moto_endpoint}/{ACCOUNT_ID}/missing"}}')
+            with pytest.raises(ClientError):
+                await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
 
-        with pytest.raises(ClientError):
+        await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
+
+        assert [task.name for task in read_recorded_tasks()] == ["cmd_1"]
+
+    async def test_a_claim_left_unsent_by_a_crash_is_delivered_by_the_next_call(
+        self, dynamodb: Any, read_recorded_tasks: Any
+    ) -> None:
+        _put_claim(dynamodb, "cmd_1", sent={"BOOL": False})
+
+        await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
+
+        assert [task.name for task in read_recorded_tasks()] == ["cmd_1"]
+        claim = _stored_claim(dynamodb, "cmd_1")
+        assert claim is not None
+        assert claim[TASK_NAME_SENT_ATTRIBUTE] == {"BOOL": True}
+
+    async def test_a_name_already_sent_is_dropped(self, dynamodb: Any, read_recorded_tasks: Any) -> None:
+        await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
+        await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
+
+        assert [task.name for task in read_recorded_tasks()] == ["cmd_1"]
+        claim = _stored_claim(dynamodb, "cmd_1")
+        assert claim is not None
+        assert claim[TASK_NAME_SENT_ATTRIBUTE] == {"BOOL": True}
+
+    async def test_a_claim_from_before_the_sent_marker_still_holds_the_name(
+        self, dynamodb: Any, read_recorded_tasks: Any
+    ) -> None:
+        _put_claim(dynamodb, "cmd_1", sent=None)
+
+        await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
+
+        assert read_recorded_tasks() == []
+
+    async def test_a_claim_the_table_refuses_is_an_infrastructure_error(
+        self,
+        provider_under_test: Any,  # noqa: ARG002
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("DYNAMODB_TABLE_NAME", "missing")
+
+        with pytest.raises(InfrastructureError) as exc_info:
             await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
 
-        assert _stored_claim(dynamodb, "cmd_1") is None
+        assert exc_info.value.error_type == InfrastructureErrorType.CLOUD_ERROR
+
+
+def _put_claim(dynamodb: Any, name: str, /, *, sent: dict[str, bool] | None) -> None:
+    item: dict[str, Any] = {
+        PARTITION_KEY_ATTRIBUTE: {"S": SqsTaskQueue().name_partition_key(handled_by=SERVICE, task=TASK, name=name)},
+        SORT_KEY_ATTRIBUTE: {"S": ROOT_SORT_KEY},
+        "ttl": {"N": str(int((datetime.now(UTC) + TASK_NAME_WINDOW).timestamp()))},
+    }
+    if sent is not None:
+        item[TASK_NAME_SENT_ATTRIBUTE] = sent
+    dynamodb.put_item(TableName=TABLE_NAME, Item=item)

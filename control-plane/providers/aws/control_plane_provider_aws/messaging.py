@@ -14,6 +14,7 @@ from control_plane.conventions import COMMAND_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_aws.clients import (
     client,
+    cloud_error,
     error_code,
     get_account_id,
     get_document_table_name,
@@ -28,6 +29,7 @@ MAXIMUM_DELAY_SECONDS = 900
 POOL_HOST_SUFFIX = "ecs.internal"
 TASK_NAME_WINDOW = timedelta(hours=1)
 TASK_NAME_PARTITION_PREFIX = "task-name#"
+TASK_NAME_SENT_ATTRIBUTE = "sent"
 
 
 class SnsEventBus:
@@ -114,17 +116,15 @@ class SqsTaskQueue:
             "name": name,
         }
 
-        try:
-            async with client("sqs") as sqs:
-                await sqs.send_message(
-                    QueueUrl=await self.queue_url(handled_by=handled_by, task=task),
-                    MessageBody=json.dumps(payload),
-                    DelaySeconds=self.delay_seconds(scheduled_time),
-                )
-        except BaseException:
-            if name is not None:
-                await self.__release_name(handled_by=handled_by, task=task, name=name)
-            raise
+        async with client("sqs") as sqs:
+            await sqs.send_message(
+                QueueUrl=await self.queue_url(handled_by=handled_by, task=task),
+                MessageBody=json.dumps(payload),
+                DelaySeconds=self.delay_seconds(scheduled_time),
+            )
+
+        if name is not None:
+            await self.__mark_name_sent(handled_by=handled_by, task=task, name=name)
 
     def delay_seconds(self, scheduled_time: datetime | None, /) -> int:
         if scheduled_time is None:
@@ -161,6 +161,7 @@ class SqsTaskQueue:
                 PARTITION_KEY_ATTRIBUTE: self.name_partition_key(handled_by=handled_by, task=task, name=name),
                 SORT_KEY_ATTRIBUTE: ROOT_SORT_KEY,
                 EXPIRY_FIELD: delivered_by + TASK_NAME_WINDOW,
+                TASK_NAME_SENT_ATTRIBUTE: False,
             }
         )
 
@@ -169,27 +170,45 @@ class SqsTaskQueue:
                 await dynamodb.put_item(
                     TableName=get_document_table_name(),
                     Item=item,
-                    ConditionExpression="attribute_not_exists(#partition_key_name) OR #expiry_name < :now",
+                    ConditionExpression=(
+                        "attribute_not_exists(#partition_key_name) OR #expiry_name < :now OR #sent_name = :unsent"
+                    ),
                     ExpressionAttributeNames={
                         "#partition_key_name": PARTITION_KEY_ATTRIBUTE,
                         "#expiry_name": EXPIRY_FIELD,
+                        "#sent_name": TASK_NAME_SENT_ATTRIBUTE,
                     },
-                    ExpressionAttributeValues={":now": to_attribute_value(to_epoch_seconds(now))},
+                    ExpressionAttributeValues={
+                        ":now": to_attribute_value(to_epoch_seconds(now)),
+                        ":unsent": to_attribute_value(False),
+                    },
                 )
         except ClientError as error:
             if error_code(error) == "ConditionalCheckFailedException":
                 return False
-            raise
+            raise cloud_error(f"the claim on task name {name}", error) from error
         return True
 
-    async def __release_name(self, *, handled_by: str, task: str, name: str) -> None:
-        async with client("dynamodb") as dynamodb:
-            await dynamodb.delete_item(
-                TableName=get_document_table_name(),
-                Key={
-                    PARTITION_KEY_ATTRIBUTE: to_attribute_value(
-                        self.name_partition_key(handled_by=handled_by, task=task, name=name)
-                    ),
-                    SORT_KEY_ATTRIBUTE: to_attribute_value(ROOT_SORT_KEY),
-                },
-            )
+    async def __mark_name_sent(self, *, handled_by: str, task: str, name: str) -> None:
+        try:
+            async with client("dynamodb") as dynamodb:
+                await dynamodb.update_item(
+                    TableName=get_document_table_name(),
+                    Key={
+                        PARTITION_KEY_ATTRIBUTE: to_attribute_value(
+                            self.name_partition_key(handled_by=handled_by, task=task, name=name)
+                        ),
+                        SORT_KEY_ATTRIBUTE: to_attribute_value(ROOT_SORT_KEY),
+                    },
+                    UpdateExpression="SET #sent_name = :sent",
+                    ConditionExpression="attribute_exists(#partition_key_name)",
+                    ExpressionAttributeNames={
+                        "#partition_key_name": PARTITION_KEY_ATTRIBUTE,
+                        "#sent_name": TASK_NAME_SENT_ATTRIBUTE,
+                    },
+                    ExpressionAttributeValues={":sent": to_attribute_value(True)},
+                )
+        except ClientError as error:
+            if error_code(error) == "ConditionalCheckFailedException":
+                return
+            raise cloud_error(f"marking task name {name} sent", error) from error

@@ -80,10 +80,16 @@ Items written before this conversion hold `ttl` as an ISO string. They read back
 
 `SqsTaskQueue.add_task(..., name=...)` sends to the same standard queue as an unnamed task, so a
 named task keeps its delay. Before sending it claims the name with a conditional `PutItem` in the
-document table, at `pk = <feature environment>task-name#<service>#<task>#<name>`, `sk = root`. The
-item has no `_collection`, so it stays out of the collection GSI, and no trigger's partition prefix
-matches it. A claim that already exists means the task was already submitted: the call returns
-without sending. A failed send deletes the claim so a retry can submit again.
+document table, at `pk = <feature environment>task-name#<handled_by>#<task>#<name>`, `sk = root`,
+written with `sent = false`; once `SendMessage` has succeeded it sets `sent = true`. The item has no
+`_collection`, so it stays out of the collection GSI, and no trigger's partition prefix matches it.
+
+A claim marked sent means the task was already submitted: the call returns without sending. A claim
+still marked unsent means an earlier call claimed the name and then crashed or failed before its
+send was confirmed, so the call takes the claim over and sends. A named task is therefore never
+lost, and at worst delivered twice: when the first call's send landed but its mark did not, or when
+two calls race while the claim is unsent. Executors already tolerate a repeat delivery. Claims
+written before the `sent` attribute existed carry none and are treated as sent.
 
 A claim holds its name for one hour after the later of submission and the task's scheduled time.
 It carries that instant as its `ttl`, so DynamoDB removes it, and the claim condition
@@ -93,8 +99,9 @@ delayed command up to its delivery, and matches what Cloud Tasks keeps a name fo
 
 The pool driver honours a scheduled time beyond the 15-minute `DelaySeconds` ceiling: a command
 received before its `scheduled_time` is sent back to its queue with the remaining delay, up to 15
-minutes at a time, and the received copy is deleted. It is not delivered early, and the deferral
-does not count against the queue's receive limit.
+minutes at a time, and the received copy is deleted after the new one is sent. It is not delivered
+early, and the deferral does not count against the queue's receive limit. The re-send is
+at-least-once: a crash after the send and before the delete delivers the command twice.
 
 ## Configuration
 
@@ -150,8 +157,13 @@ dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS c
   `DelaySeconds` caps there, so the pool driver re-sends an early command with the remaining delay
   until its time arrives.
 - **Named-task de-duplication is the adapter's, not SQS's.** SQS FIFO de-duplicates but takes no
-  per-message delay, so names are claimed in DynamoDB and the queue stays standard. SQS standard
-  still delivers at least once, so an executor must still tolerate a rare repeat delivery.
+  per-message delay, so names are claimed in DynamoDB and the queue stays standard. A second call
+  with a name whose send was confirmed is dropped; one whose send was not confirmed sends again, so
+  a crash between claim and send costs at worst a duplicate, never the task. SQS standard also
+  delivers at least once, so an executor must tolerate a repeat delivery.
+- **A long-delayed command is re-sent at least once.** The pool driver sends the deferred copy and
+  then deletes the copy it received. A crash between the two leaves both on the queue, so the
+  command is delivered twice. Deleting first would turn the same crash into a lost command.
 - **`ITaskQueue.get_url` names a pool that does not listen.** An ECS pool has no inbound address at
   all — it polls. The URL identifies the pool and the command, and is the path the driver replays.
 - **`IIdentity.id_token` is a KMS-signed JWT.** AWS has no equivalent of GCP's minted ID token; a
