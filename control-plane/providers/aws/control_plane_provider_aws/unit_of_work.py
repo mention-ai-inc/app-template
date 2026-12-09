@@ -1,13 +1,13 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, cast
 
 from botocore.exceptions import ClientError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_aws.clients import client, error_code, get_document_table_name
+from control_plane_provider_aws.clients import client, cloud_error, error_code, get_document_table_name
 from control_plane_provider_aws.serialization import AttributeValue, to_attribute_value
 from control_plane_provider_aws.transactions import (
     COMMIT_ITEM_LIMIT,
@@ -22,9 +22,10 @@ from control_plane_provider_aws.transactions import (
 )
 
 CONFLICT_PUBLIC_MESSAGE = "Error connecting to the database. Probably temporary! Please try again."
-CONTENDED_ERROR_CODES = frozenset(
-    {"TransactionCanceledException", "TransactionConflictException", "ConditionalCheckFailedException"}
-)
+CANCELLED_ERROR_CODE = "TransactionCanceledException"
+CONTENDED_ERROR_CODES = frozenset({"TransactionConflictException", "ConditionalCheckFailedException"})
+CONTENDED_CANCELLATION_REASONS = frozenset({"ConditionalCheckFailed", "TransactionConflict"})
+UNCANCELLED_ITEM_REASON = "None"
 
 _transaction: ContextVar[AwsTransaction | None] = ContextVar("aws_transaction", default=None)
 
@@ -68,17 +69,25 @@ async def commit(transaction: AwsTransaction, /) -> None:
         try:
             await dynamodb.transact_write_items(TransactItems=transact_items)
         except ClientError as error:
-            if error_code(error) in CONTENDED_ERROR_CODES:
+            if is_contention(error):
                 raise ApplicationError(
                     error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
                     message=f"A document changed during the transaction: {error}",
                     public_message=CONFLICT_PUBLIC_MESSAGE,
                 ) from error
-            raise InfrastructureError(
-                error_type=InfrastructureErrorType.CLOUD_ERROR,
-                message=f"DynamoDB rejected the transaction: {error}",
-                public_message="The database rejected the request. Please try again later.",
-            ) from error
+            raise cloud_error("the transaction", error) from error
+
+
+def is_contention(error: ClientError, /) -> bool:
+    code = error_code(error)
+    if code in CONTENDED_ERROR_CODES:
+        return True
+    if code != CANCELLED_ERROR_CODE:
+        return False
+
+    reasons = cast(list[dict[str, Any]], error.response.get("CancellationReasons", []))
+    codes = {str(reason.get("Code", "")) for reason in reasons} - {UNCANCELLED_ITEM_REASON}
+    return len(codes) > 0 and codes <= CONTENDED_CANCELLATION_REASONS
 
 
 def __transact_items(transaction: AwsTransaction, /) -> list[dict[str, Any]]:

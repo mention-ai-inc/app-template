@@ -23,7 +23,13 @@ from control_plane.domain.entities import IEntity
 from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_aws.clients import client, error_code, get_collection_index_name, get_document_table_name
+from control_plane_provider_aws.clients import (
+    client,
+    cloud_error,
+    error_code,
+    get_collection_index_name,
+    get_document_table_name,
+)
 from control_plane_provider_aws.queries import (
     apply_field_updates,
     is_after_cursor,
@@ -207,7 +213,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         except ClientError as error:
             if error_code(error) == "ConditionalCheckFailedException":
                 return False
-            raise
+            raise cloud_error(f"creating {self._collection_id}/{document_id}", error) from error
         return True
 
     async def update_fields(
@@ -520,6 +526,12 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         return matched
 
     async def __read_collection(self, *, projection: list[str] | None = None) -> list[dict[str, Any]]:
+        try:
+            return await self.__query_collection_index(projection=projection)
+        except ClientError as error:
+            raise cloud_error(f"reading {self._collection_id} through {get_collection_index_name()}", error) from error
+
+    async def __query_collection_index(self, *, projection: list[str] | None) -> list[dict[str, Any]]:
         roots: list[dict[str, Any]] = []
         start_key: dict[str, AttributeValue] | None = None
         names: dict[str, str] = {"#collection_name": COLLECTION_ATTRIBUTE}
