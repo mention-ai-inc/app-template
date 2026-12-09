@@ -38,12 +38,18 @@ variable "frontend_framework" {
 
 variable "sentry_dsn" {
   type        = string
-  description = "The web app's Sentry DSN, a public value the build reads as VITE_SENTRY_DSN. Empty leaves Sentry out of the web build."
+  description = "The web app's Sentry DSN, a public value the build reads as VITE_SENTRY_DSN when enable_sentry is true."
   default     = ""
 }
 
-variable "sentry_source_maps" {
-  type        = bool
-  description = "Whether the web build uploads source maps to Sentry with the operations project's SENTRY_AUTH_TOKEN secret, which must have a version first."
-  default     = false
+variable "sentry_org" {
+  type        = string
+  description = "The Sentry organization the web build uploads source maps to when enable_sentry is true."
+  default     = ""
+}
+
+variable "sentry_project" {
+  type        = string
+  description = "The Sentry project the web build uploads source maps to when enable_sentry is true."
+  default     = ""
 }
