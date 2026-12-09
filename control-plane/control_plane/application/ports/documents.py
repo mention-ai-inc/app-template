@@ -80,9 +80,7 @@ class IDocumentStore[
         self, *, document_id: DocumentID, document_data: EntityT, uow: TransactionT | None = None
     ) -> None: ...
 
-    async def create(
-        self, *, document_id: DocumentID, document_data: EntityT, uow: TransactionT | None = None
-    ) -> bool: ...
+    async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool: ...
 
     async def update_fields(
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: TransactionT

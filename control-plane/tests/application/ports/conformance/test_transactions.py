@@ -199,16 +199,6 @@ class TestWritesOutsideTheTransaction:
         assert (await simple_store.get(document_id=document_id)).name == "after"
 
 
-async def _create_after_both_have_looked(
-    provider: ICloudProvider, store: SimpleStore, *, entity: SimpleEntity, barrier: asyncio.Barrier
-) -> bool:
-    async with provider.unit_of_work():
-        uow = provider.current_transaction()
-        created = await store.create(document_id=store.to_document_id(entity.id), document_data=entity, uow=uow)
-        await barrier.wait()
-    return created
-
-
 async def _set_if_absent_after_both_have_looked(
     provider: ICloudProvider, store: SimpleStore, *, entity: SimpleEntity, barrier: asyncio.Barrier
 ) -> None:
@@ -227,92 +217,6 @@ def _conflicts(outcomes: list[object], /) -> list[ApplicationError]:
         for outcome in outcomes
         if isinstance(outcome, ApplicationError) and outcome.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
     ]
-
-
-class TestCreateInsideAUnitOfWork:
-    async def test_a_created_document_lands_when_the_block_commits(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        entity = SimpleEntity(id=MainId(), name="created")
-        document_id = simple_store.to_document_id(entity.id)
-
-        async with provider.unit_of_work():
-            created = await simple_store.create(
-                document_id=document_id, document_data=entity, uow=provider.current_transaction()
-            )
-            assert await simple_store.exists(document_id=document_id) is False
-
-        assert created is True
-        assert (await simple_store.get(document_id=document_id)).name == "created"
-
-    async def test_creating_a_present_document_answers_false_and_writes_nothing(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        document_id = await _store_document(simple_store, name="original")
-
-        async with provider.unit_of_work():
-            created = await simple_store.create(
-                document_id=document_id,
-                document_data=SimpleEntity(id=MainId(document_id), name="replacement"),
-                uow=provider.current_transaction(),
-            )
-
-        assert created is False
-        assert (await simple_store.get(document_id=document_id)).name == "original"
-
-    async def test_a_failed_block_discards_the_create(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        entity = SimpleEntity(id=MainId(), name="doomed")
-
-        with pytest.raises(RuntimeError):
-            async with provider.unit_of_work():
-                await simple_store.create(
-                    document_id=simple_store.to_document_id(entity.id),
-                    document_data=entity,
-                    uow=provider.current_transaction(),
-                )
-                raise RuntimeError("use case failed")
-
-        assert await simple_store.count() == 0
-
-    async def test_a_document_created_elsewhere_during_the_block_aborts_the_commit(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        entity = SimpleEntity(id=MainId(), name="mine")
-        document_id = simple_store.to_document_id(entity.id)
-
-        with pytest.raises(ApplicationError) as exc_info:
-            async with provider.unit_of_work():
-                await simple_store.create(
-                    document_id=document_id, document_data=entity, uow=provider.current_transaction()
-                )
-                await simple_store.create(
-                    document_id=document_id, document_data=SimpleEntity(id=entity.id, name="theirs")
-                )
-
-        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
-        assert (await simple_store.get(document_id=document_id)).name == "theirs"
-
-    async def test_of_two_blocks_creating_the_same_document_one_commits_and_one_conflicts(
-        self, provider: ICloudProvider, simple_store: SimpleStore
-    ) -> None:
-        entity_id = MainId()
-        barrier = asyncio.Barrier(2)
-
-        outcomes = await asyncio.gather(
-            _create_after_both_have_looked(
-                provider, simple_store, entity=SimpleEntity(id=entity_id, name="a"), barrier=barrier
-            ),
-            _create_after_both_have_looked(
-                provider, simple_store, entity=SimpleEntity(id=entity_id, name="b"), barrier=barrier
-            ),
-            return_exceptions=True,
-        )
-
-        assert outcomes.count(True) == 1
-        assert len(_conflicts(list(outcomes))) == 1
-        assert await simple_store.count() == 1
 
 
 class TestAbsentReads:

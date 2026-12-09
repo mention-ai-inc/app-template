@@ -98,6 +98,14 @@ class TestNamedTasks:
 
         assert [task.task for task in read_recorded_tasks()] == [TASK, "summarize"]
 
+    async def test_a_scheduled_named_task_is_delivered_once_at_its_time(
+        self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]
+    ) -> None:
+        await task_queue.add_task(service=SERVICE, task=TASK, body={}, scheduled_time=SCHEDULED_TIME, name="cmd_1")
+        await task_queue.add_task(service=SERVICE, task=TASK, body={}, scheduled_time=SCHEDULED_TIME, name="cmd_1")
+
+        assert [(task.name, task.scheduled_time) for task in read_recorded_tasks()] == [("cmd_1", SCHEDULED_TIME)]
+
     @pytest.mark.parametrize("name", ["", "cmd.1", "cmd/1", "x" * 129])
     async def test_a_name_outside_the_portable_pattern_is_refused(self, task_queue: ITaskQueue, name: str) -> None:
         with pytest.raises(InfrastructureError) as exc_info:

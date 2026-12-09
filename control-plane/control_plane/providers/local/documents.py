@@ -121,17 +121,15 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
         self.__write(uow, self._collection_id, document_id, {**record, SUBCOLLECTION_METADATA_FIELD: metadata})
 
-    async def create(
-        self, *, document_id: DocumentID, document_data: EntityT, uow: LocalTransaction | None = None
-    ) -> bool:
+    async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
         if self._model.get_subentity_names():
             raise InfrastructureError(
                 error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
                 message=f"{self._model.__name__} has subentities, so it is never created in one write.",
             )
-        if await self.exists(document_id=document_id, uow=uow):
+        if await self.exists(document_id=document_id):
             return False
-        await self.set(document_id=document_id, document_data=document_data, uow=uow)
+        await self.set(document_id=document_id, document_data=document_data)
         return True
 
     async def update_fields(

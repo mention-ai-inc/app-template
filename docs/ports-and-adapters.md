@@ -325,20 +325,16 @@ every provider to each one.
 
 ### Create if absent
 
-`IDocumentStore.create(*, document_id, document_data, uow=None) -> bool` writes the document only if
-no document with that id exists, and answers whether it wrote it.
+`IDocumentStore.create(*, document_id, document_data) -> bool` writes the document only if no
+document with that id exists, and answers whether it wrote it. It is one atomic conditional write and
+never joins a unit of work. Of any number of concurrent creators of the same id exactly one gets
+`True`; the rest get `False`, and the stored document is the winner's, never overwritten. A model
+with subentities is refused with `InfrastructureError(ENVIRONMENT_ERROR)`: a document and its
+subcollections are never created in one conditional write on every backend.
 
-- **Outside a unit of work** it is one atomic conditional write. Of any number of concurrent creators
-  of the same id exactly one gets `True`; the rest get `False`, and the stored document is the
-  winner's, never overwritten.
-- **Inside a unit of work** it is a read followed by a buffered write: it answers `False` and buffers
-  nothing when the document is there, and otherwise buffers the write and answers `True`. The read is
-  a read like any other, so it must come before the block's first write (`read-after-write.md`), and
-  it is recorded as an absent read (below): if anyone creates the document before the block commits,
-  the commit raises `ApplicationError(TRANSACTION_CONFLICT)`. A retried block then answers `False`.
-  It is exactly `exists(uow=...)` followed by `set(uow=...)`, offered as one call.
-- A model with subentities is refused with `InfrastructureError(ENVIRONMENT_ERROR)`: a document and
-  its subcollections are never created in one conditional write on every backend.
+Inside a unit of work, create-if-absent is `exists(uow=...)` followed by `set(uow=...)`, which the
+absent read below makes safe. There is deliberately no transactional `create`: it would be a second
+path to the same guarantee that every adapter would have to implement.
 
 ### Absent reads
 
@@ -383,7 +379,10 @@ last write, so its adapter must also keep the absolute instant to give back the 
 `ITaskQueue.add_task(..., name=None)` takes an optional name. Two tasks with the same name for the
 same `service` and `task` are delivered once: the second call is accepted and dropped, returns `None`
 and raises nothing, because a re-submission is the case it exists for and the caller treats it as
-success. Unnamed tasks are never de-duplicated. A name must match `TASK_NAME_PATTERN`
+success. A named task with a `scheduled_time` must be both de-duplicated and delivered no earlier
+than that time: the outbox submits every delayed command that way (name = command id, schedule =
+now plus its delay). An adapter whose queue cannot do both natively keeps the delay and
+de-duplicates the name itself; it never drops either. Unnamed tasks are never de-duplicated. A name must match `TASK_NAME_PATTERN`
 (`[A-Za-z0-9_-]{1,128}`, the characters and length Cloud Tasks, SQS and Service Bus all accept); any
 other is refused with `InfrastructureError(VALIDATION_ERROR)` before anything is sent. The guarantee
 holds for at least five minutes after the first submission, the shortest window any backend offers
@@ -413,16 +412,16 @@ holds for at least five minutes after the first submission, the shortest window 
 
 What each cloud provider must now implement, and the conformance classes that check it:
 
-1. `create` on every `IDocumentStore` (including the blob-backed one): atomic conditional create
-   outside a unit of work (Firestore `create`, DynamoDB `PutItem` with `attribute_not_exists`, Cosmos
-   `create_item` catching 409); inside one, a recorded read and then a buffered create. A conditional
-   failure at commit (Firestore `AlreadyExists`, DynamoDB `TransactionCanceledException` with
-   `ConditionalCheckFailed`, Cosmos 409/412) raises `ApplicationError(TRANSACTION_CONFLICT)`.
-   `TestCreateIfAbsent`, `TestCreateInsideAUnitOfWork`.
+1. `create` on every `IDocumentStore` (including the blob-backed one), with no `uow` parameter: one
+   atomic conditional create (Firestore `create`, DynamoDB `PutItem` with `attribute_not_exists`,
+   Cosmos `create_item` catching 409). `TestCreateIfAbsent`.
 2. `exists(..., uow=None)`: inside a unit of work it obeys the read-before-write guard and records the
    read; an absent read becomes a commit-time condition that the document is still absent
    (DynamoDB `ConditionCheck` with `attribute_not_exists`, Cosmos a batch operation that fails if the
-   item appeared, Firestore a transactional read). `TestAbsentReads`.
+   item appeared, Firestore a transactional read), and a failed condition raises
+   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path: two
+   blocks that both see a document absent and both `set` it end with one commit and one conflict.
+   `TestAbsentReads`.
 3. `query_fields`: a projection query (Firestore `select`, DynamoDB `ProjectionExpression`, Cosmos
    `SELECT c.a, c.b`) whose values are converted back to the port's form. `TestFieldQuery`.
 4. `ttl`: stored natively as in the table above on every write path (`set`, `create`, `set_merge`,
@@ -433,10 +432,10 @@ What each cloud provider must now implement, and the conformance classes that ch
    instant. A provider without a probe fails, it does not skip. `TestExpiry`.
 5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(service, task, name)` — Cloud
    Tasks task name (409 is success), Service Bus `MessageId` with duplicate detection on (window of at
-   least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. SQS FIFO queues accept no
-   per-message delay, so an AWS adapter that keeps `scheduled_time` on FIFO needs another way to
-   schedule, or another way to de-duplicate (a conditional write on the name before sending). The
-   provider's `RecordedTask` carries the name. `TestNamedTasks`.
+   least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. A named task with a
+   `scheduled_time` must honour both. SQS FIFO queues accept no per-message delay, so an AWS adapter
+   sends scheduled tasks to a standard queue and de-duplicates the name itself (a conditional write
+   on the name before sending). The provider's `RecordedTask` carries the name. `TestNamedTasks`.
 6. Nothing for `after_commit` or `active_uow`, but `TestAfterCommit` runs against every provider
    through the registry, so a provider whose `unit_of_work()` does not commit before it returns, or
    does not raise on a conflict, fails it.
