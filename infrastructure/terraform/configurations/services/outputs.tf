@@ -38,6 +38,14 @@ output "cosmos_database_name" {
   value       = azurerm_cosmosdb_sql_database.services.name
 }
 
+output "local_environment" {
+  description = "The nonsecret settings a process outside Container Apps needs to reach this environment's resource group, Cosmos DB database, Service Bus namespace, blob storage and Key Vault as a deployable would; `m environment-settings` exports them."
+  value = {
+    for name, value in local.env_variables : name => value
+    if contains(["FEATURE_ENVIRONMENT", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_REGION", "AZURE_KEY_VAULT_URI", "COSMOS_ENDPOINT", "COSMOS_DATABASE", "SERVICE_BUS_NAMESPACE", "BLOB_ACCOUNT_URL"], name)
+  }
+}
+
 output "service_identity_ids" {
   description = "Resource IDs of the per-deployable user-assigned managed identities, keyed by service or app name."
   value       = { for service, identity in module.service-identity : service => identity.id }

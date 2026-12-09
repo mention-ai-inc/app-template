@@ -48,6 +48,9 @@ never edit the shared file here.
   exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. `ILogReader` queries
   `ContainerAppConsoleLogs_CL` — note that wants the workspace GUID, not the ARM resource id — and
   ingestion lags, so an execution can finish before its logs arrive.
+- **`m admin` reads Terraform's settings.** The services and admin configurations publish
+  `local_environment`, the nonsecret settings those adapters and the audit record read, and
+  `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
 - **The gate is the platform's.** `IOperatorAuth` reads the `X-MS-CLIENT-PRINCIPAL` header the
   container app's built-in auth injects after terminating Entra sign-in. `admin_ip_allowlist` narrows
   who can reach the login page; it is not the thing keeping anyone out.

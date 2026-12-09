@@ -104,6 +104,14 @@ run "one_app" {
     condition     = azurerm_key_vault_secret.confirmation-token-secret.name == "CONFIRMATION-TOKEN-SECRET"
     error_message = "production names the secret without a prefix"
   }
+  assert {
+    condition     = output.local_environment["COSMOS_ENDPOINT"] == "https://p.documents.azure.com:443/" && output.local_environment["AZURE_RESOURCE_GROUP"] == "acme-production-0000" && output.local_environment["FEATURE_ENVIRONMENT"] == ""
+    error_message = "m environment-settings exports the environment's Cosmos DB endpoint, resource group and feature environment"
+  }
+  assert {
+    condition     = !contains(keys(output.local_environment), "REDIS_HOST") && !contains(keys(output.local_environment), "CLERK_JWKS_URL")
+    error_message = "m environment-settings exports only what a process outside Container Apps needs"
+  }
 }
 
 run "zero_services_zero_apps" {
