@@ -147,6 +147,13 @@ dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS c
   all — it polls. The URL identifies the pool and the command, and is the path the driver replays.
 - **`IIdentity.id_token` is a KMS-signed JWT.** AWS has no equivalent of GCP's minted ID token; a
   caller that wants AWS-native authentication wants SigV4.
+- **Every deployable signs with its own KMS key.** A service's or app's identity is its task role,
+  `{env}<name>-s`, and `KmsIdentity` signs with the key aliased `alias/{env}<name>-s`. The services
+  Terraform creates one RSA_2048 `SIGN_VERIFY` key per service and app (`identity.tf`); each role may
+  `kms:Sign` and `kms:DescribeKey` with its own key and `kms:GetPublicKey` on every deployable's key,
+  because an impersonation token is verified against whichever issuer signed it. Admin has no key
+  of its own: it mints impersonation tokens as a service, so its role may sign with the services'
+  keys.
 - **Secret versions are stages.** Secrets Manager has no integer version sequence: `latest` maps to
   `AWSCURRENT`, a UUID maps to `VersionId`, and anything else is treated as a version stage label.
 - **`get_saved_at` is recorded by the adapter.** S3's `LastModified` only has whole-second

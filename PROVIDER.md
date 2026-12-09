@@ -19,7 +19,7 @@ never edit the shared file here.
       `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a Terraform
       workspace.
-- [x] `infrastructure/docker/provider/{services,mcp,admin}/` — build and push recipes. The
+- [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — build and push recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
@@ -66,3 +66,18 @@ never edit the shared file here.
   composes the `{job}-{task}` execution id the port promises. `ILogReader` reads the log group the
   `ecs-job` module already creates; `IOperatorAuth` verifies the `x-amzn-oidc-data` header the ALB's
   Clerk OIDC action injects.
+- **Apps are services that own nothing.** A backend app under `apps/<name>` is an entry in the
+  services configuration's `apps` map, shaped like a `services` entry without triggers. It gets the
+  task role `{env}<name>-s`, its queues `{env}<name>-c-<task>`, entries keyed `<name>:<task>` in
+  `SQS_EXECUTOR_QUEUES_JSON` and `EXECUTOR_POOLS_JSON`, and its image in `{env}apps`. The deploy
+  script recognises an app by `apps/<name>/pyproject.toml`.
+- **Every deployable has a KMS signing key.** `IIdentity` signs JWTs with the key aliased after the
+  deployable's role, `alias/{env}<name>-s`; see the adapter README for who may sign and verify with
+  which key.
+- **Generated secrets never enter state.** `{env}CONFIRMATION_TOKEN_SECRET` is written once from an
+  ephemeral random password into a write-only `secret_string`, so the services configuration needs
+  Terraform 1.11 or later.
+- **A laptop reads an environment's settings from Terraform.** Subnet, security-group and cluster
+  ids exist only once Terraform has created them, so `m environment-settings` prints the services
+  and admin configurations' `local_environment` outputs as `export` lines for `m admin` and
+  `m validate-data`.
