@@ -20,7 +20,7 @@ directory under `apps/` with a `pyproject.toml`. Nothing else under `apps/` is t
 - `pyproject.toml` names its path dependencies under `[tool.uv.sources]`, each editable:
   `control-plane` always, and `library` when the app uses the product kernel's commands and events.
   The servers, pools and jobs are `[project.scripts]` entries named as a service's are
-  (`run-server-rest`, `run-pool-<name>`, `run-job-<name>`).
+  (`run-server-rest`, `run-pool-<type>s` (`executors`, `listeners`, `triggers`), `run-job-<name>`).
 - A command the app executes names it as its handler, as a service's command does
   (`docs/add-service.md` section 2).
 
