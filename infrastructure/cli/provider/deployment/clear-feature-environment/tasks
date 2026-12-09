@@ -7,5 +7,5 @@ if [ -z "$FEATURE_ENVIRONMENT" ]; then
     exit 1
 fi
 
-source library/.venv/bin/activate
+source control-plane/providers/aws/.venv/bin/activate
 python infrastructure/cli/provider/helpers/purge_feature_tasks.py

@@ -33,7 +33,7 @@ TASK_QUEUES = ("notes-c-reindex", "notes-c-summarize")
 SECRET_NAME = "conformance-secret"
 SECRET_VALUE = "conformance-secret-value"
 SIGNING_KEY_ALIAS = "alias/notes-s"
-TABLE_NAME = "acme-documents"
+TABLE_NAME = "acme"
 CONFORMANCE_BUCKET_NAME = f"{ACCOUNT_ID}--{Service.NOTES.value}-{BucketName.CACHE.value}"
 DRAIN_ATTEMPTS = 50
 

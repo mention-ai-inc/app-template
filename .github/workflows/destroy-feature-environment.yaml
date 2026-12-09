@@ -54,9 +54,6 @@ jobs:
       - name: Initialize environment
         run: ./infrastructure/cli/_bin/m init
 
-      - name: Install library
-        run: ./infrastructure/cli/_bin/m create-venv-library
-
       - name: Destroy feature environment
         run: ./infrastructure/cli/_bin/m destroy-feature-environment
         env:

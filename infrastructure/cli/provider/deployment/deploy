@@ -65,7 +65,7 @@ service_image_uri() {
 }
 
 component_keys() {
-    jq -r --arg prefix "$1-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS"
+    jq -r --arg prefix "$1-" 'keys[] | select(startswith($prefix) and (ltrimstr($prefix) | test("^(server|pool|job)-")))' <<< "$DEPLOYABLE_COMPONENTS"
 }
 
 deploy_component() {
@@ -93,7 +93,7 @@ deploy_service() {
     load_deployable_components || return 1
 
     if [ -z "$(component_keys "$SERVICE_NAME")" ]; then
-        echo "Deployment failed: terraform has published no components for $SERVICE_NAME in '${FEATURE_ENVIRONMENT:-production}'. Add it to the services configuration and run 'm terraform-services' first." >&2
+        echo "Deployment failed: terraform has published no components for $SERVICE_NAME in '${FEATURE_ENVIRONMENT:-production}'. Add it to the services or apps map of the services configuration and run 'm terraform-services' first." >&2
         FAILED=1
         return 1
     fi
@@ -111,12 +111,6 @@ build_and_deploy_component() {
     SERVICE_NAME=$1
     COMPONENT_TYPE=$2
     COMPONENT_NAME=$3
-
-    if [ $COMPONENT_TYPE == "worker" ]; then
-        echo "AWS has no worker components: every pool runs on ECS. Deploy it as a pool, or deploy the whole service." >&2
-        FAILED=1
-        return 1
-    fi
 
     build_image "$SERVICE_NAME" || return 1
 

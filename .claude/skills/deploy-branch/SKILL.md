@@ -52,11 +52,11 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library input, so name each service) |
+| `library/**` | **every** service and backend app deploys (demo does this automatically; production has no library input, so name each one) |
 | `control-plane/providers/aws/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
-| `apps/<name>/**` for a backend app (`apps/<name>/pyproject.toml`) | that app; demo deploys it on merge. The production dispatch's `services` input rejects app names, so a production app deploy has no workflow path yet: say so in the plan and ask |
+| `apps/<name>/**` for a backend app (`apps/<name>/pyproject.toml`) | that app; demo deploys it on merge, and production takes its name in the `services` input beside the services |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
@@ -110,8 +110,9 @@ Order: <e.g. "backfill `foo` (apply) → deploy notes + web", or "deploy web →
 Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, platform=ios">
 ```
 
-Name only the services and tick only the boxes the diff requires — they are exactly the
-`workflow_dispatch` inputs in `deployment.yaml` (`services` is one space-separated text input), so
+Name only the services and backend apps and tick only the boxes the diff requires — they are exactly the
+`workflow_dispatch` inputs in `deployment.yaml` (`services` is one space-separated text input that
+takes service and backend app names alike), so
 check that file rather than trusting this list. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
@@ -244,8 +245,8 @@ gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → services → web → admin
-terraform → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: services terraform → MCP terraform → admin
+terraform → services → web → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
@@ -271,7 +272,7 @@ Notes that bite:
 - `terraform_operations=true` applies operations terraform — shared infrastructure, and the account's
   only VPC, ECS cluster and hosted zone live in it. Confirm with the user before including it even if
   the diff implies it.
-- There is no library input. Library changes mean naming every service in `services`.
+- There is no library input. Library changes mean naming every service and backend app in `services`.
 - A deploy leaves the previous task definition revision in place. Rolling back is
   `aws ecs update-service --cluster acme --service <name> --task-definition <family>:<previous revision>`,
   which is faster than re-running the workflow on an older ref.

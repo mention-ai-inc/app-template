@@ -10,7 +10,6 @@ from botocore.exceptions import ClientError
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 
 DEFAULT_REGION = "us-east-1"
-DEFAULT_DOCUMENT_TABLE_NAME = "acme-documents"
 DEFAULT_COLLECTION_INDEX_NAME = "gsi1"
 JOB_CONTAINER_NAME = "app"
 
@@ -44,7 +43,7 @@ def reset_account_id() -> None:
 
 
 def get_document_table_name() -> str:
-    return os.getenv("DYNAMODB_TABLE_NAME") or DEFAULT_DOCUMENT_TABLE_NAME
+    return _required("DYNAMODB_TABLE_NAME")
 
 
 def get_collection_index_name() -> str:
@@ -76,7 +75,7 @@ def _required(variable: str, /) -> str:
     if not value:
         raise InfrastructureError(
             error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
-            message=f"{variable} is not set; this component cannot reach the job control plane",
+            message=f"{variable} is not set",
         )
     return value
 

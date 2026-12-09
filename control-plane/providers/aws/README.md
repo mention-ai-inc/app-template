@@ -94,7 +94,7 @@ does not count against the queue's receive limit.
 | `AWS_REGION` | Region for every client. |
 | `AWS_ACCOUNT_ID` | Deployment id; looked up with STS when absent. |
 | `AWS_ENDPOINT_URL` | Points every client at a local emulator. Presigning ignores it. |
-| `DYNAMODB_TABLE_NAME` | The one document table, which also holds named-task claims. |
+| `DYNAMODB_TABLE_NAME` | The one document table, which also holds named-task claims; required. Terraform sets it to `{env}acme` on every deployable. |
 | `DYNAMODB_COLLECTION_INDEX` | The collection GSI; `gsi1` by default. |
 | `EVENT_TOPIC_ARNS_JSON` | Topic name to topic ARN, for the event bus. |
 | `SQS_EXECUTOR_QUEUES_JSON` | `"<service>:<command>"` to queue URL. |
