@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TypedDict
 
 import git
+from mention_template.setup import services
 
 LAST_DEPLOYED_TAG = "demo-deployed"
 PYTHON_MANIFEST = "pyproject.toml"
@@ -55,10 +56,9 @@ def changed_paths(*, repo: git.Repo, baseline: str, include_uncommitted: bool) -
     return _paths_of(diffs=uncommitted) | set(repo.untracked_files)
 
 
-def changed_services(*, paths: set[str]) -> list[str]:
-    return sorted(
-        {parts[1] for parts in (path.split("/") for path in paths) if len(parts) >= 3 and parts[0] == "services"}
-    )
+def changed_services(*, root: Path, paths: set[str]) -> list[str]:
+    changed = {parts[1] for parts in (path.split("/") for path in paths) if len(parts) >= 3 and parts[0] == "services"}
+    return sorted(changed & set(services(root)))
 
 
 def affected_python_packages(*, root: Path, parent: str, paths: set[str]) -> list[str]:
@@ -123,7 +123,7 @@ def main() -> None:
     )
 
     diff: Diff = {
-        "services": changed_services(paths=paths),
+        "services": changed_services(root=root, paths=paths),
         "python_apps": affected_python_packages(root=root, parent="apps", paths=paths),
         "internal": affected_python_packages(root=root, parent="internal", paths=paths),
         "control_plane": any(path.startswith("control-plane/") for path in paths),

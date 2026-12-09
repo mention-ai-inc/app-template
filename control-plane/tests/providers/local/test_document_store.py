@@ -370,6 +370,25 @@ class TestExpiry:
         assert await store.create(document_id=document_id, document_data=renewed) is True
         assert (await store.get(document_id=document_id)).ttl == renewed.ttl
 
+    async def test_a_document_purged_and_created_again_since_it_was_read_aborts_the_commit(self) -> None:
+        store = _lease_store()
+        lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) + timedelta(days=1))
+        document_id = store.to_document_id(lease.id)
+        await store.set(document_id=document_id, document_data=lease)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with local_unit_of_work():
+                uow = get_current_local_transaction()
+                read = await store.get(document_id=document_id, uow=uow)
+                await store.set(
+                    document_id=document_id, document_data=Lease(id=lease.id, ttl=datetime.now(UTC) - timedelta(1))
+                )
+                assert await store.count() == 0
+                await store.create(document_id=document_id, document_data=lease)
+                await store.set(document_id=document_id, document_data=read, uow=uow)
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+
     async def test_a_document_whose_expiry_is_ahead_stays(self) -> None:
         store = _lease_store()
         lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) + timedelta(days=1))

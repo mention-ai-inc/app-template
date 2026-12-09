@@ -8,6 +8,7 @@ from control_plane.infrastructure.errors import InfrastructureError, Infrastruct
 from tests.application.ports.conformance.providers import RecordedTask
 
 SERVICE = "notes"
+OTHER_HANDLER = "other"
 TASK = "reindex"
 SCHEDULED_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -97,6 +98,14 @@ class TestNamedTasks:
         await task_queue.add_task(handled_by=SERVICE, task="summarize", body={}, name="cmd_1")
 
         assert [task.task for task in read_recorded_tasks()] == [TASK, "summarize"]
+
+    async def test_a_name_is_scoped_to_its_handler(
+        self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]
+    ) -> None:
+        await task_queue.add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
+        await task_queue.add_task(handled_by=OTHER_HANDLER, task=TASK, body={}, name="cmd_1")
+
+        assert sorted(task.handled_by for task in read_recorded_tasks()) == sorted([SERVICE, OTHER_HANDLER])
 
     async def test_a_scheduled_named_task_is_delivered_once_at_its_time(
         self, task_queue: ITaskQueue, read_recorded_tasks: Callable[[], list[RecordedTask]]

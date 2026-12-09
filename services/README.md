@@ -3,6 +3,8 @@
 This directory is a backend language slot. On `main` it holds only this file; the language branch
 adds one directory per service, `notes` being the sample that ships with the template.
 
+A service is a directory under `services/` that holds at least one file git tracks or would track (not ignored). Every place that lists services uses that rule: `m doctor`, `m deployment-settings` (`tools/mention-template/src/mention_template/setup.py` `services()`) and the change set from `infrastructure/cli/_helpers/get_changed.py`; ignored leftovers such as `.venv` do not make one.
+
 Whatever the language, a service is one deployable unit with its own tests, its own dependency
 manifest and lockfile, and the components the cloud branches deploy without reading its code:
 
