@@ -32,3 +32,18 @@ this directory holds only this file, and installs exactly one provider on a clou
 Adding a cloud means adding a directory here on that cloud's branch. `docs/ports-and-adapters.md`
 section 4 has the full rationale, and the conformance suite under
 `control-plane/tests/application/ports/conformance/` is the definition of done.
+
+## What a provider implements
+
+Every port in `control-plane/control_plane/application/ports/`, plus the persistence contracts in
+`docs/ports-and-adapters.md` section 9: `IDocumentStore.create` (one atomic create if absent, never
+inside a unit of work), `exists(..., uow=...)` recording absent reads (inside a unit of work,
+create-if-absent is `exists` then `set`), `query_fields`, the `ttl` field stored
+in the backend's native expiry form, and `ITaskQueue.add_task(..., name=...)` de-duplicating named
+tasks, delayed or not. The checklist at the end of that section says what each one takes on each cloud.
+
+A provider's own suite runs the shared conformance classes against its `ProviderUnderTest`. The
+classes that check the contracts above are `TestCreateIfAbsent`, `TestFieldQuery` and `TestExpiry`
+(`test_document_store.py`), `TestAbsentReads` and `TestAfterCommit`
+(`test_transactions.py`), and `TestNamedTasks` (`test_task_queue.py`). `TestExpiry` needs the
+provider's `ExpiryProbe` and fails without one.

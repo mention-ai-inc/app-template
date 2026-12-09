@@ -17,12 +17,13 @@ from tests.application.ports.conformance.providers import (
     CONFORMANCE_BUCKET,
     CONFORMANCE_SERVICE,
     PROVIDERS_UNDER_TEST,
+    ExpiryProbe,
     ProviderUnderTest,
     RecordedMessage,
     RecordedTask,
 )
-from tests.application.ports.conformance.stores import MainStore, SimpleStore
-from tests.infrastructure.persistence.mocks import MainEntity, MockPartitionKey, SimpleEntity
+from tests.application.ports.conformance.stores import ExpiringStore, MainStore, SimpleStore
+from tests.infrastructure.persistence.mocks import ExpiringEntity, MainEntity, MockPartitionKey, SimpleEntity
 
 
 @pytest.fixture(params=PROVIDERS_UNDER_TEST, ids=[entry.name for entry in PROVIDERS_UNDER_TEST])
@@ -66,6 +67,23 @@ def main_store(provider: ICloudProvider) -> MainStore:
         partition_key_type=MockPartitionKey,
         service=CONFORMANCE_SERVICE,
     )
+
+
+@pytest.fixture
+def expiring_store(provider: ICloudProvider) -> ExpiringStore:
+    return provider.document_store(
+        collection="expiring",
+        model=ExpiringEntity,
+        partition_key_type=MockPartitionKey,
+        service=CONFORMANCE_SERVICE,
+    )
+
+
+@pytest.fixture
+def expiry_probe(provider_under_test: ProviderUnderTest) -> ExpiryProbe:
+    if provider_under_test.expiry_probe is None:
+        pytest.fail(f"{provider_under_test.name} must supply an expiry probe: the ttl contract is not optional")
+    return provider_under_test.expiry_probe
 
 
 @pytest.fixture

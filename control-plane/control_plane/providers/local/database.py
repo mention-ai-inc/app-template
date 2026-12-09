@@ -1,9 +1,10 @@
 import copy
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
-from control_plane.application.ports.documents import ArrayRemove, ArrayUnion, FieldUpdate, Increment
+from control_plane.application.ports.documents import EXPIRY_FIELD, ArrayRemove, ArrayUnion, FieldUpdate, Increment
 
 
 @dataclass
@@ -48,11 +49,18 @@ class LocalDatabase:
 
     @classmethod
     def read(cls, *, collection_id: str, document_id: str) -> StoredDocument | None:
-        return cls._collections.get(collection_id, {}).get(document_id)
+        stored = cls._collections.get(collection_id, {}).get(document_id)
+        if stored is not None and _has_expired(stored.data):
+            cls.remove(collection_id=collection_id, document_id=document_id)
+            return None
+        return stored
 
     @classmethod
     def read_all(cls, *, collection_id: str) -> dict[str, StoredDocument]:
-        return cls._collections.get(collection_id, {})
+        collection = cls._collections.get(collection_id, {})
+        for document_id in [document_id for document_id, stored in collection.items() if _has_expired(stored.data)]:
+            del collection[document_id]
+        return collection
 
     @classmethod
     def write(cls, *, collection_id: str, document_id: str, data: dict[str, Any]) -> None:
@@ -101,6 +109,11 @@ class LocalDatabase:
     @classmethod
     def clear(cls) -> None:
         cls._collections = {}
+
+
+def _has_expired(data: dict[str, Any], /) -> bool:
+    expires_at = data.get(EXPIRY_FIELD)
+    return isinstance(expires_at, datetime) and expires_at.tzinfo is not None and expires_at <= datetime.now(UTC)
 
 
 def _as_number(value: Any, /) -> int | float:

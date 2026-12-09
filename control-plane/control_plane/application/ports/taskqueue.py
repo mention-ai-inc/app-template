@@ -1,5 +1,8 @@
+import re
 from datetime import datetime
 from typing import Any, Protocol
+
+TASK_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 class ITaskQueue(Protocol):
@@ -14,4 +17,5 @@ class ITaskQueue(Protocol):
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
         scheduled_time: datetime | None = None,
+        name: str | None = None,
     ) -> None: ...
