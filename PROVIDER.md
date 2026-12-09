@@ -77,6 +77,13 @@ never edit the shared file here.
 - **Generated secrets never enter state.** `{env}CONFIRMATION_TOKEN_SECRET` is written once from an
   ephemeral random password into a write-only `secret_string`, so the services configuration needs
   Terraform 1.11 or later.
+- **Two secrets do enter state.** Whoever can read these state files can read the values, so treat
+  the state bucket as a secret store:
+  - the ElastiCache auth token: the operations configuration generates it with `random_password`
+    and writes it to `REDIS_PASSWORD`, so its value is in the operations state;
+  - `SENTRY_AUTH_TOKEN`: the web configuration reads it from Secrets Manager (when `enable_sentry`
+    is on) and writes it to the Vercel project as a sensitive environment variable, so its value is
+    in every web state, production's and each feature environment's.
 - **A laptop reads an environment's settings from Terraform.** Subnet, security-group and cluster
   ids exist only once Terraform has created them, so `m environment-settings` prints the services
   and admin configurations' `local_environment` outputs as `export` lines for `m admin` and
