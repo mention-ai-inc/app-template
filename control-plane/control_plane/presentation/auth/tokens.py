@@ -9,15 +9,16 @@ from cryptography.hazmat.primitives import serialization
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
 from control_plane.providers.registry import get_cloud_provider
 
+SIGNING_ALGORITHMS = ("RS256",)
+REQUIRED_CLAIMS = ("iss", "aud", "iat", "exp")
 
-async def verified_identity_claims(
-    token: str, /, *, issuers: Collection[str] | None, audience: str | None
-) -> dict[str, Any]:
+
+async def verified_identity_claims(token: str, /, *, issuers: Collection[str], audience: str) -> dict[str, Any]:
     """Verify a JWT one of our deployables signed with `IIdentity.sign_jwt`, and answer its claims.
 
-    The signature is checked against the issuer's `verifying_keys`, refreshed once on an unknown key id. With `issuers`
-    given, a token from any other issuer is refused before any key is fetched. With `audience` given, the token must
-    name it; without, it must name none.
+    A token from an issuer outside `issuers`, or signed with an algorithm outside `SIGNING_ALGORITHMS`, is refused
+    before any key is fetched. The signature is checked against the issuer's `verifying_keys`, refreshed once on an
+    unknown key id. The token must name `audience` and carry `iat` and an `exp` still ahead.
     """
     try:
         headers = jwt.get_unverified_header(token)
@@ -25,15 +26,24 @@ async def verified_identity_claims(
     except Exception as error:
         raise __invalid(str(error)) from error
 
-    if issuers is not None and issuer not in issuers:
+    if issuer not in issuers:
         raise PresentationError(
             error_type=PresentationErrorType.AUTHORIZATION_ERROR, message=f"{issuer} is not an accepted issuer."
         )
+    if headers.get("alg") not in SIGNING_ALGORITHMS:
+        raise __invalid(f"{headers.get('alg')} is not an accepted signing algorithm.")
 
     try:
         public_keys = await __verifying_keys_for(identity=issuer, key_id=headers["kid"])
         public_key = __load_public_key(public_keys[headers["kid"]])
-        return jwt.decode(token, public_key, algorithms=headers["alg"], audience=audience)
+        return jwt.decode(
+            token,
+            public_key,
+            algorithms=list(SIGNING_ALGORITHMS),
+            audience=audience,
+            issuer=issuer,
+            options={"require": list(REQUIRED_CLAIMS)},
+        )
     except Exception as error:
         raise __invalid(str(error)) from error
 

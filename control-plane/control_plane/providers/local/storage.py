@@ -1,14 +1,18 @@
-import base64
 import hashlib
-import json
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
 from control_plane.domain.value_objects.common import PresignedURL
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.persistence.storage import ObjectNotFoundError
+
+SIGNING_ALGORITHM = "RS256"
 
 
 @dataclass
@@ -83,25 +87,41 @@ class LocalSecretStore:
 
 @dataclass
 class LocalIdentity:
-    signing_key: str = "local-signing-key"
+    signing_keys: dict[str, rsa.RSAPrivateKey] = field(default_factory=dict[str, rsa.RSAPrivateKey])
 
     def service_identity(self, *, service: str) -> str:
         return f"{service}@local.invalid"
 
     async def sign_jwt(self, *, identity: str, payload: dict[str, Any]) -> str:
-        header = self.__encode({"alg": "none", "kid": self.signing_key, "typ": "JWT"})
-        body = self.__encode({**payload, "iss": identity})
-        signature = hashlib.sha256(f"{self.signing_key}.{header}.{body}".encode()).hexdigest()
-        return f"{header}.{body}.{signature}"
+        signing_key = self.__signing_key(identity)
+        return jwt.encode(
+            {**payload, "iss": identity},
+            signing_key,
+            algorithm=SIGNING_ALGORITHM,
+            headers={"kid": _key_id(signing_key.public_key())},
+        )
 
     async def id_token(self, *, identity: str, audience: str) -> str:
         return await self.sign_jwt(identity=identity, payload={"aud": audience})
 
     async def verifying_keys(self, *, identity: str, refresh: bool = False) -> dict[str, str]:  # noqa: ARG002
-        return {self.signing_key: f"local-public-key-for-{identity}"}
+        public_key = self.__signing_key(identity).public_key()
+        return {_key_id(public_key): _public_key_pem(public_key)}
 
-    def __encode(self, claims: dict[str, Any], /) -> str:
-        return base64.urlsafe_b64encode(json.dumps(claims, default=str, sort_keys=True).encode()).decode().rstrip("=")
+    def __signing_key(self, identity: str, /) -> rsa.RSAPrivateKey:
+        if identity not in self.signing_keys:
+            self.signing_keys[identity] = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        return self.signing_keys[identity]
+
+
+def _public_key_pem(public_key: rsa.RSAPublicKey, /) -> str:
+    return public_key.public_bytes(
+        encoding=serialization.Encoding.PEM, format=serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode()
+
+
+def _key_id(public_key: rsa.RSAPublicKey, /) -> str:
+    return hashlib.sha256(_public_key_pem(public_key).encode()).hexdigest()[:16]
 
 
 @dataclass

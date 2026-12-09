@@ -83,10 +83,16 @@ def digest(content: bytes) -> str:
 
 
 def services(root: Path) -> list[str]:
-    directory = root / "services"
-    if not directory.is_dir():
+    if not (root / "services").is_dir():
         return []
-    return sorted(entry.name for entry in directory.iterdir() if entry.is_dir() and not entry.name.startswith("."))
+    listed = run(root, "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "services")
+    return sorted(
+        {
+            parts[1]
+            for path in listed.split("\0")
+            if len(parts := path.split("/")) >= 3 and not parts[1].startswith(".") and (root / path).is_file()
+        }
+    )
 
 
 def product_package(relative: str, slug: str) -> str:

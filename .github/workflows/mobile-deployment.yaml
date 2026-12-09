@@ -28,10 +28,6 @@ on:
     branches:
       - main
 
-concurrency:
-  group: mobile-deployment
-  cancel-in-progress: false
-
 jobs:
   build-and-submit:
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'mobile'))
@@ -78,15 +74,19 @@ jobs:
         run: |
           eas build \
             --non-interactive \
+            --json \
             --profile "$PROFILE" \
-            --platform "$PLATFORM"
+            --platform "$PLATFORM" > "$RUNNER_TEMP/builds.json"
+          jq -r '.[] | "\(.platform | ascii_downcase) \(.id)"' "$RUNNER_TEMP/builds.json" > "$RUNNER_TEMP/builds.txt"
 
       - name: Submit
         if: env.SUBMIT == 'true' && steps.project.outputs.mobile == 'true'
         working-directory: apps/mobile
         run: |
-          eas submit \
-            --non-interactive \
-            --latest \
-            --profile "$PROFILE" \
-            --platform "$PLATFORM"
+          while read -r -u 3 platform id; do
+            eas submit \
+              --non-interactive \
+              --profile "$PROFILE" \
+              --platform "$platform" \
+              --id "$id"
+          done 3< "$RUNNER_TEMP/builds.txt"
