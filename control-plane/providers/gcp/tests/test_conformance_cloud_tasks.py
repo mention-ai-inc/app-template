@@ -16,6 +16,7 @@ from control_plane_provider_gcp.cloud.project import get_project_id
 from control_plane_provider_gcp.provider import GcpProvider
 from tests.application.ports.conformance.providers import ProviderUnderTest, RecordedTask
 from tests.application.ports.conformance.test_task_queue import (
+    OTHER_HANDLER,
     SERVICE,
     TASK,
     TestEnqueueing,
@@ -27,6 +28,7 @@ OTHER_TASK = "summarize"
 QUEUES = {
     f"{SERVICE}:{TASK}": f"{SERVICE}-{TASK}-0a1b2c3d",
     f"{SERVICE}:{OTHER_TASK}": f"{SERVICE}-{OTHER_TASK}-4e5f6a7b",
+    f"{OTHER_HANDLER}:{TASK}": f"{OTHER_HANDLER}-{TASK}-8c9d0e1f",
 }
 POOLS = {key: "default" for key in QUEUES}
 TASKS_PATH = re.compile(rf"/projects/{FEATURE_PROJECT_ID}/locations/{REGION}/queues/(?P<queue>[^/]+)/tasks")
