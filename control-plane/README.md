@@ -20,7 +20,16 @@ services are written in:
   audit publisher and snapshot context.
 - **API scaffolding** — `presentation/api/` builds the FastAPI applications, pools and runners that
   services and `admin` serve from, and `presentation/auth/impersonation.py` mints
-  service-to-service tokens.
+  service-to-service tokens. `presentation/auth/client.py` admits a request from another of our
+  deployables by a token it signed; both verify through `presentation/auth/tokens.py`.
+  `presentation/auth/confirmation.py` issues and redeems the
+  confirmation tokens a destructive tool call must present, `presentation/auth/caller.py` records
+  who a request acts for, `presentation/tools.py` declares a route as an agent tool (`x-tool`),
+  and `presentation/idempotency.py` marks a route that honours an `Idempotency-Key` header
+  (`x-idempotency`; see `docs/ports-and-adapters.md` section 11).
+- **Test utilities** — `_testutils/` holds the cache, users-client and idempotency-key fakes, the
+  Sentry capturing transport, and the concurrency helpers (`race`, `transaction_conflicts`, `deliver_together`,
+  `rerun_on_conflict`).
 - **Providers** — `providers/registry.py` resolves the installed cloud provider; `providers/local/`
   is the in-memory provider the test suites run against. Cloud providers are distributions of
   their own under `control-plane/providers/<cloud>/`, added by the cloud branches.
@@ -32,8 +41,8 @@ kernel, it is not control plane.
 ## Stored document shapes
 
 `tests/fixtures/documents/` holds the golden shapes of every document the platform stores or
-transmits — commands, events, audit events, the sample `Note`, task bodies and headers, and
-outbound messages — with fixed ids and timestamps. Every language kernel must emit them
+transmits — commands, events, audit events, idempotency keys, the sample `Note`, task bodies and
+headers, and outbound messages — with fixed ids and timestamps. Every language kernel must emit them
 byte-for-byte after key sort; the Python kernel's suite asserts that it does.
 
 ## Tests

@@ -27,6 +27,11 @@ the trigger pool is the kernel's, run unchanged.
 | `control-plane/control_plane/domain/value_objects/common.py` | Add the service to the `Service` enum. Aggregates and commands resolve their owning service from the `SERVICE` environment variable through this enum, and the test runner sets it from the directory name, so the value must equal the directory name. In the template this is a `main` edit. |
 | `control-plane/control_plane/infrastructure/persistence/storage.py` | Add a `SERVICE_BUCKETS` entry only if the service reads or writes a bucket. |
 
+A deployable that owns no aggregates is an app under `apps/<name>`, not a service. It goes in the `App`
+enum beside `Service` instead, with its value equal to its directory name; the template declares no
+app, so `App` starts empty. A command payload names the `Service` or `App` that handles it, and the
+stored command and its task carry that value as `handled_by`.
+
 Section 2 of `docs/add-service.language.md`: the ID value objects other services or surfaces will
 reference, the event payloads the service publishes, and the command payloads it executes, in the
 backend's kernel.
@@ -36,7 +41,7 @@ backend's kernel.
 | File | What |
 | --- | --- |
 | `pyproject.toml` (root) | Nothing: the ruff `src` globs already cover `services/*`. The type-checker environment for the new package is section 3 of `docs/add-service.language.md`. |
-| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts` | Nothing to edit: the language slot's generator discovers every `services/*` package, and `m compile-api` merges the service's REST routes into the contract and the client. Regenerate and commit both files as `docs/cloud-providers.md` describes; `m check-api-contract` fails until they match. |
+| `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts`, `packages/acme-tools/manifest.json` | Nothing to edit: the language slot's generator discovers every `services/*` package, and `m compile-api` merges the service's REST routes into the contract and the client, and its tool routes into the manifest. Regenerate and commit the three files as `docs/cloud-providers.md` describes; `m check-api-contract` fails until they match. |
 
 The build, deploy, change-detection, and test scripts are generic. `m deploy-<name>` and
 `m deploy-<name>-<type>-<component>` work as soon as Terraform knows the service, where
@@ -90,6 +95,9 @@ Routes appear in the generated client after `m compile-api`. Query hooks and key
 `packages/acme-api-client/src/`, web routes under `apps/web/src/routes/`, mobile screens under
 `apps/mobile/app/`, and MCP tools under `apps/mcp/src/tools/` registered in `tools/index.ts`. The
 `build-feature`, `web-frontend`, and `mobile-frontend` skills cover these.
+
+A route declared with `openapi_extra=tool(...)` also lands in `packages/acme-tools/manifest.json`
+after `m compile-api`; `docs/cloud-providers.md` (The API contract) describes the entry.
 
 ## 8. Verify
 

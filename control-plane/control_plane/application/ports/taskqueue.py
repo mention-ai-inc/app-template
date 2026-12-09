@@ -6,12 +6,12 @@ TASK_NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 class ITaskQueue(Protocol):
-    def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str: ...
+    def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str: ...
 
     async def add_task(
         self,
         *,
-        service: str,
+        handled_by: str,
         task: str,
         body: dict[str, Any],
         params: dict[str, str] | None = None,

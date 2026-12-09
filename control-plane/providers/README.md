@@ -37,8 +37,9 @@ section 4 has the full rationale, and the conformance suite under
 
 Every port in `control-plane/control_plane/application/ports/`, plus the persistence contracts in
 `docs/ports-and-adapters.md` section 9: `IDocumentStore.create` (one atomic create if absent, never
-inside a unit of work), `exists(..., uow=...)` recording absent reads (inside a unit of work,
-create-if-absent is `exists` then `set`), `query_fields`, the `ttl` field stored
+inside a unit of work), `exists(..., uow=...)` recording absent reads so a block's write never
+overwrites a document created after it looked (inside a unit of work, create-if-absent is `exists`
+then `set`; which racing contender loses is the backend's choice), `query_fields`, the `ttl` field stored
 in the backend's native expiry form, and `ITaskQueue.add_task(..., name=...)` de-duplicating named
 tasks, delayed or not. The checklist at the end of that section says what each one takes on each cloud.
 
