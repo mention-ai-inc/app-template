@@ -85,7 +85,7 @@ class AwsEstate:
             scheduled_time = envelope["scheduled_time"]
             recorded.append(
                 RecordedTask(
-                    service=envelope["service"],
+                    handled_by=envelope["handled_by"],
                     task=envelope["task"],
                     body=envelope["body"],
                     params=envelope["params"],

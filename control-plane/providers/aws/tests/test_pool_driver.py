@@ -120,7 +120,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "service": "notes",
+                    "handled_by": "notes",
                     "task": "summarize_note",
                     "body": {"note_id": "note_1"},
                     "params": {"page": "2"},
@@ -138,7 +138,7 @@ class TestReplayingThePush:
         pool = Pool()
         sqs.send_message(
             QueueUrl=queues["executor"],
-            MessageBody=json.dumps({"service": "notes", "task": "summarize_note", "body": {}}),
+            MessageBody=json.dumps({"handled_by": "notes", "task": "summarize_note", "body": {}}),
         )
 
         await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
@@ -150,7 +150,7 @@ class TestReplayingThePush:
         pool.refuse = True
         sqs.send_message(
             QueueUrl=queues["executor"],
-            MessageBody=json.dumps({"service": "notes", "task": "summarize_note", "body": {}}),
+            MessageBody=json.dumps({"handled_by": "notes", "task": "summarize_note", "body": {}}),
         )
 
         await _drain_pool(pool, until=lambda: len(pool.commands) >= 1)
@@ -165,7 +165,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "service": "notes",
+                    "handled_by": "notes",
                     "task": "summarize_note",
                     "body": {},
                     "scheduled_time": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
@@ -188,7 +188,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "service": "notes",
+                    "handled_by": "notes",
                     "task": "summarize_note",
                     "body": {"note_id": "note_1"},
                     "scheduled_time": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),

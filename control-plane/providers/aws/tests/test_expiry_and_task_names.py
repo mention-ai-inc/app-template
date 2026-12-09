@@ -36,7 +36,7 @@ def _stored_claim(dynamodb: Any, name: str, /) -> dict[str, Any] | None:
     response = dynamodb.get_item(
         TableName=TABLE_NAME,
         Key={
-            PARTITION_KEY_ATTRIBUTE: {"S": SqsTaskQueue().name_partition_key(service=SERVICE, task=TASK, name=name)},
+            PARTITION_KEY_ATTRIBUTE: {"S": SqsTaskQueue().name_partition_key(handled_by=SERVICE, task=TASK, name=name)},
             SORT_KEY_ATTRIBUTE: {"S": ROOT_SORT_KEY},
         },
         ConsistentRead=True,
@@ -100,7 +100,9 @@ class TestTaskNameClaims:
     async def test_a_claim_expires_a_window_after_the_scheduled_time(self, dynamodb: Any) -> None:
         scheduled_time = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=3)
 
-        await SqsTaskQueue().add_task(service=SERVICE, task=TASK, body={}, scheduled_time=scheduled_time, name="cmd_1")
+        await SqsTaskQueue().add_task(
+            handled_by=SERVICE, task=TASK, body={}, scheduled_time=scheduled_time, name="cmd_1"
+        )
 
         claim = _stored_claim(dynamodb, "cmd_1")
         assert claim is not None
@@ -113,14 +115,14 @@ class TestTaskNameClaims:
             TableName=TABLE_NAME,
             Item={
                 PARTITION_KEY_ATTRIBUTE: {
-                    "S": SqsTaskQueue().name_partition_key(service=SERVICE, task=TASK, name="cmd_1")
+                    "S": SqsTaskQueue().name_partition_key(handled_by=SERVICE, task=TASK, name="cmd_1")
                 },
                 SORT_KEY_ATTRIBUTE: {"S": ROOT_SORT_KEY},
                 "ttl": {"N": str(int((datetime.now(UTC) - timedelta(minutes=1)).timestamp()))},
             },
         )
 
-        await SqsTaskQueue().add_task(service=SERVICE, task=TASK, body={}, name="cmd_1")
+        await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
 
         assert [task.name for task in read_recorded_tasks()] == ["cmd_1"]
 
@@ -130,6 +132,6 @@ class TestTaskNameClaims:
         monkeypatch.setenv("SQS_EXECUTOR_QUEUES_JSON", f'{{"notes:reindex": "{moto_endpoint}/{ACCOUNT_ID}/missing"}}')
 
         with pytest.raises(ClientError):
-            await SqsTaskQueue().add_task(service=SERVICE, task=TASK, body={}, name="cmd_1")
+            await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
 
         assert _stored_claim(dynamodb, "cmd_1") is None

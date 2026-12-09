@@ -76,22 +76,22 @@ class SnsEventBus:
 
 
 class SqsTaskQueue:
-    def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str:
+    def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
         query = "" if params is None else f"?{urlencode(params)}"
-        return f"https://{self.pool_host(service=service, task=task)}{COMMAND_PATH_PREFIX}/{task}{query}"
+        return f"https://{self.pool_host(handled_by=handled_by, task=task)}{COMMAND_PATH_PREFIX}/{task}{query}"
 
-    def pool_host(self, *, service: str, task: str) -> str:
-        pool = json.loads(os.getenv("EXECUTOR_POOLS_JSON", "{}")).get(f"{service}:{task}")
-        sanitized_service = service.replace("_", "-")
+    def pool_host(self, *, handled_by: str, task: str) -> str:
+        pool = json.loads(os.getenv("EXECUTOR_POOLS_JSON", "{}")).get(f"{handled_by}:{task}")
+        sanitized_handler = handled_by.replace("_", "-")
         if pool is None:
-            return f"{scope_resource_name(sanitized_service)}.{get_region()}.{POOL_HOST_SUFFIX}"
+            return f"{scope_resource_name(sanitized_handler)}.{get_region()}.{POOL_HOST_SUFFIX}"
         sanitized_pool = str(pool).replace("_", "-")
-        return f"{scope_resource_name(f'{sanitized_service}-p-{sanitized_pool}')}.{get_region()}.{POOL_HOST_SUFFIX}"
+        return f"{scope_resource_name(f'{sanitized_handler}-p-{sanitized_pool}')}.{get_region()}.{POOL_HOST_SUFFIX}"
 
     async def add_task(
         self,
         *,
-        service: str,
+        handled_by: str,
         task: str,
         body: dict[str, Any],
         params: dict[str, str] | None = None,
@@ -100,12 +100,12 @@ class SqsTaskQueue:
         name: str | None = None,
     ) -> None:
         if name is not None and not await self.__claim_name(
-            service=service, task=task, name=name, scheduled_time=scheduled_time
+            handled_by=handled_by, task=task, name=name, scheduled_time=scheduled_time
         ):
             return
 
         payload = {
-            "service": service,
+            "handled_by": handled_by,
             "task": task,
             "body": body,
             "params": params,
@@ -117,13 +117,13 @@ class SqsTaskQueue:
         try:
             async with client("sqs") as sqs:
                 await sqs.send_message(
-                    QueueUrl=await self.queue_url(service=service, task=task),
+                    QueueUrl=await self.queue_url(handled_by=handled_by, task=task),
                     MessageBody=json.dumps(payload),
                     DelaySeconds=self.delay_seconds(scheduled_time),
                 )
         except BaseException:
             if name is not None:
-                await self.__release_name(service=service, task=task, name=name)
+                await self.__release_name(handled_by=handled_by, task=task, name=name)
             raise
 
     def delay_seconds(self, scheduled_time: datetime | None, /) -> int:
@@ -132,22 +132,22 @@ class SqsTaskQueue:
         delay = int((scheduled_time - datetime.now(UTC)).total_seconds())
         return max(0, min(delay, MAXIMUM_DELAY_SECONDS))
 
-    async def queue_url(self, *, service: str, task: str) -> str:
-        configured = json.loads(os.getenv("SQS_EXECUTOR_QUEUES_JSON", "{}")).get(f"{service}:{task}")
+    async def queue_url(self, *, handled_by: str, task: str) -> str:
+        configured = json.loads(os.getenv("SQS_EXECUTOR_QUEUES_JSON", "{}")).get(f"{handled_by}:{task}")
         if configured is not None:
             return str(configured)
 
         async with client("sqs") as sqs:
-            response = await sqs.get_queue_url(QueueName=self.queue_name(service=service, task=task))
+            response = await sqs.get_queue_url(QueueName=self.queue_name(handled_by=handled_by, task=task))
         return str(response["QueueUrl"])
 
-    def queue_name(self, *, service: str, task: str) -> str:
-        return scope_resource_name(f"{service.replace('_', '-')}-c-{task.replace('_', '-')}")
+    def queue_name(self, *, handled_by: str, task: str) -> str:
+        return scope_resource_name(f"{handled_by.replace('_', '-')}-c-{task.replace('_', '-')}")
 
-    def name_partition_key(self, *, service: str, task: str, name: str) -> str:
-        return scope_resource_name(f"{TASK_NAME_PARTITION_PREFIX}{service}#{task}#{name}")
+    def name_partition_key(self, *, handled_by: str, task: str, name: str) -> str:
+        return scope_resource_name(f"{TASK_NAME_PARTITION_PREFIX}{handled_by}#{task}#{name}")
 
-    async def __claim_name(self, *, service: str, task: str, name: str, scheduled_time: datetime | None) -> bool:
+    async def __claim_name(self, *, handled_by: str, task: str, name: str, scheduled_time: datetime | None) -> bool:
         if TASK_NAME_PATTERN.fullmatch(name) is None:
             raise InfrastructureError(
                 error_type=InfrastructureErrorType.VALIDATION_ERROR,
@@ -158,7 +158,7 @@ class SqsTaskQueue:
         delivered_by = now if scheduled_time is None else max(now, scheduled_time)
         item = to_item(
             {
-                PARTITION_KEY_ATTRIBUTE: self.name_partition_key(service=service, task=task, name=name),
+                PARTITION_KEY_ATTRIBUTE: self.name_partition_key(handled_by=handled_by, task=task, name=name),
                 SORT_KEY_ATTRIBUTE: ROOT_SORT_KEY,
                 EXPIRY_FIELD: delivered_by + TASK_NAME_WINDOW,
             }
@@ -182,13 +182,13 @@ class SqsTaskQueue:
             raise
         return True
 
-    async def __release_name(self, *, service: str, task: str, name: str) -> None:
+    async def __release_name(self, *, handled_by: str, task: str, name: str) -> None:
         async with client("dynamodb") as dynamodb:
             await dynamodb.delete_item(
                 TableName=get_document_table_name(),
                 Key={
                     PARTITION_KEY_ATTRIBUTE: to_attribute_value(
-                        self.name_partition_key(service=service, task=task, name=name)
+                        self.name_partition_key(handled_by=handled_by, task=task, name=name)
                     ),
                     SORT_KEY_ATTRIBUTE: to_attribute_value(ROOT_SORT_KEY),
                 },
