@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from "react";
+import * as Sentry from "@sentry/react-native";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 import { ScrollView, Text, View } from "react-native";
 
 type Props = { children: ReactNode };
@@ -13,6 +14,12 @@ export class RootErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    Sentry.captureException(error, {
+      contexts: { react: { componentStack: info.componentStack ?? "" } },
+    });
   }
 
   render() {
