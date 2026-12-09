@@ -1,8 +1,8 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from google.api_core.exceptions import Aborted, AlreadyExists
+from google.api_core.exceptions import Aborted, AlreadyExists, DeadlineExceeded, ServiceUnavailable
 from google.cloud.firestore import ArrayRemove as FirestoreArrayRemove
 from google.cloud.firestore import ArrayUnion as FirestoreArrayUnion
 from google.cloud.firestore import Increment as FirestoreIncrement
@@ -513,3 +513,38 @@ class TestQueryTranslation:
 
         chainable.order_by.assert_called_once_with("name", direction="ASCENDING")
         chainable.start_after.assert_called_once_with({"name": "b"})
+
+
+WRITES_OUTSIDE_A_TRANSACTION: dict[str, Callable[[Firestore[SimpleEntity, MockPartitionKey]], Awaitable[object]]] = {
+    "set": lambda store: store.set(document_id=DocumentID("main_1"), document_data=SimpleEntity(id=MainId())),
+    "delete": lambda store: store.delete(document_id=DocumentID("main_1")),
+    "field_set": lambda store: store.field_set(document_id=DocumentID("main_1"), field="name", value="x"),
+    "mutate_fields": lambda store: store.mutate_fields(
+        document_id=DocumentID("main_1"), field_updates={"count": Increment(1)}
+    ),
+    "set_merge": lambda store: store.set_merge(document_id=DocumentID("main_1"), document_data={"name": "x"}),
+}
+
+
+class TestContentionOutsideATransaction:
+    @pytest.mark.parametrize("write", WRITES_OUTSIDE_A_TRANSACTION.values(), ids=WRITES_OUTSIDE_A_TRANSACTION.keys())
+    @pytest.mark.parametrize(
+        "contention",
+        [Aborted("Transaction lock timeout."), ServiceUnavailable("503"), DeadlineExceeded("504")],
+        ids=["aborted", "unavailable", "deadline"],
+    )
+    async def test_a_write_that_meets_a_locked_document_is_a_transaction_conflict(
+        self,
+        mocker: MockerFixture,
+        write: Callable[[Firestore[SimpleEntity, MockPartitionKey]], Awaitable[object]],
+        contention: Exception,
+    ) -> None:
+        document = patch_firestore_client(mocker).collection.return_value.document.return_value
+        for method in ("set", "delete", "update"):
+            setattr(document, method, AsyncMock(side_effect=contention))
+
+        with pytest.raises(ApplicationError) as exc_info:
+            await write(_make_simple_firestore())
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert exc_info.value.__cause__ is contention

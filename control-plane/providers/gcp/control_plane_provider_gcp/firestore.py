@@ -3,11 +3,13 @@ import copy
 import os
 import random
 import re
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from functools import wraps
+from types import CoroutineType
 from typing import Any, Literal, NewType, Self, cast
 
-from google.api_core.exceptions import Aborted, AlreadyExists
+from google.api_core.exceptions import Aborted, AlreadyExists, DeadlineExceeded, ServiceUnavailable
 from google.cloud import firestore
 from google.cloud.firestore import ArrayRemove, ArrayUnion, AsyncCollectionReference, AsyncQuery, FieldFilter, Increment
 from google.cloud.firestore_admin_v1 import FirestoreAdminClient
@@ -34,6 +36,30 @@ UOW = NewType("UOW", firestore.AsyncTransaction)
 NoOrganizationIDSelectedError = InfrastructureError(
     error_type=InfrastructureErrorType.QUERY_ERROR, message="Must select an Organization ID to use this collection"
 )
+
+
+CONTENTION_ERRORS = (Aborted, ServiceUnavailable, DeadlineExceeded)
+
+
+def contention_conflict(error: Exception, /) -> ApplicationError:
+    return ApplicationError(
+        error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+        message=f"There was contention on a resource in the database: {error}",
+        public_message="Error connecting to the database. Probably temporary! Please try again.",
+    )
+
+
+def contention_is_a_conflict[**P, R](
+    write: Callable[P, CoroutineType[Any, Any, R]], /
+) -> Callable[P, CoroutineType[Any, Any, R]]:
+    @wraps(write)
+    async def translated(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await write(*args, **kwargs)
+        except CONTENTION_ERRORS as error:
+            raise contention_conflict(error) from error
+
+    return translated
 
 
 IN_QUERY_MAX_ITEMS = 30
@@ -225,6 +251,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
 
         return parsed_entities
 
+    @contention_is_a_conflict
     async def set(self, *, document_id: DocumentID, document_data: EntityT, uow: UOW | None = None) -> None:
         document = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
         subentity_names = self._model.get_subentity_names()
@@ -264,6 +291,7 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         else:
             uow.set(document, record)
 
+    @contention_is_a_conflict
     async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
         if self._model.get_subentity_names():
             raise InfrastructureError(
@@ -299,18 +327,22 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         document = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
         uow.update(document, to_firestore_field_updates(field_updates))
 
+    @contention_is_a_conflict
     async def field_set(self, *, document_id: DocumentID, field: str, value: Primitive) -> None:
         document = self.get_client().collection(self._collection_id).document(document_id)
         await document.update({field: value})  # does not use transaction
 
+    @contention_is_a_conflict
     async def mutate_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate]) -> None:
         document = self.get_client().collection(self._collection_id).document(document_id)
         await document.update(to_firestore_field_updates(field_updates))  # does not use transaction
 
+    @contention_is_a_conflict
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:
         document = self.get_client().collection(self._collection_id).document(document_id)
         await document.set(document_data, merge=True)  # does not use transaction
 
+    @contention_is_a_conflict
     async def delete(self, *, document_id: DocumentID, uow: UOW | None = None) -> None:
         document = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
         subentity_names = self._model.get_subentity_names()
