@@ -213,10 +213,9 @@ input schema, the role read from the token's `org_role` claim (`org:admin` is `a
 `buildRequest` makes the request, sent with the caller's bearer token and, on anything but a GET, a
 fresh `Idempotency-Key`. A refusal comes back as the route's `detail`. An `asks_first` route's first
 answer is a preview and a confirmation token; the server returns the preview and tells the agent to
-call again with the same input and that token as `confirmation`. Each call is logged with its tool,
-status and arguments, and a `withheld_words` tool's arguments are logged as `[withheld]`. A web or
-mobile surface that calls a tool uses `createToolCaller` from `@packages/acme-api-client`, which
-reads the same manifest and sends the `Idempotency-Key` its caller gives.
+call again with the same input and that token as `confirmation`. A web or mobile surface that calls
+a tool uses `createToolCaller` from `@packages/acme-api-client`, which reads the same manifest and
+sends the `Idempotency-Key` its caller gives.
 
 To change the contract in this template:
 

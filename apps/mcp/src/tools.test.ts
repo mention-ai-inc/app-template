@@ -1,9 +1,4 @@
-import {
-  callTool,
-  offered,
-  type Caller,
-  type ToolCallRecord,
-} from "@/tools.js";
+import { callTool, offered, type Caller } from "@/tools.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../packages/acme-tools/manifest.json", async () => ({
@@ -191,28 +186,5 @@ describe("callTool", () => {
       content: [{ type: "text", text: "fetch failed" }],
       isError: true,
     });
-  });
-
-  it("logs a call's arguments, and withholds a withheld-words tool's", async () => {
-    answering(Response.json({ id: "n1" }), Response.json({ id: "d1" }));
-    const records: ToolCallRecord[] = [];
-    const log = (record: ToolCallRecord) => records.push(record);
-    await callTool("create_note", { title: "T", body: "B" }, MEMBER, log);
-    const diary = await callTool(
-      "write_diary",
-      { words: "Dear diary" },
-      MEMBER,
-      log,
-    );
-    expect(text(diary)).toBe('{"id":"d1"}');
-    expect(records).toEqual([
-      {
-        tool: "create_note",
-        status: 200,
-        arguments: { title: "T", body: "B" },
-      },
-      { tool: "write_diary", status: 200, arguments: "[withheld]" },
-    ]);
-    expect(JSON.stringify(records)).not.toContain("Dear diary");
   });
 });

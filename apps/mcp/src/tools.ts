@@ -13,26 +13,12 @@ import { randomUUID } from "node:crypto";
 
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 
-const WITHHELD = "[withheld]";
-
 const DONE = "Done.";
 
 export interface Caller {
   apiUrl: string;
   token: string;
   role: Role;
-}
-
-export interface ToolCallRecord {
-  tool: string;
-  status: number | null;
-  arguments: Record<string, unknown> | typeof WITHHELD;
-}
-
-export type ToolCallLog = (record: ToolCallRecord) => void;
-
-export function logToolCall(record: ToolCallRecord): void {
-  console.log(JSON.stringify({ message: "tool call", ...record }));
 }
 
 function declaration(tool: ManifestTool): Tool {
@@ -95,33 +81,24 @@ export async function callTool(
   name: string,
   args: Record<string, unknown>,
   caller: Caller,
-  log: ToolCallLog = logToolCall,
 ): Promise<CallToolResult> {
   const tool = findTool(name);
   if (tool === undefined || !tool.who_may_call.includes(caller.role)) {
     return result(`There is no tool named ${name} for this member.`, true);
   }
-  const record = (status: number | null): ToolCallRecord => ({
-    tool: name,
-    status,
-    arguments: tool.withheld_words ? WITHHELD : args,
-  });
   const request = buildRequest(tool, args);
   if (typeof request === "string") {
-    log(record(null));
     return result(request, true);
   }
   let response: Response;
   try {
     response = await send(caller, request);
   } catch (error) {
-    log(record(null));
     return result(
       error instanceof Error ? error.message : "The tool failed.",
       true,
     );
   }
-  log(record(response.status));
   const text = await response.text();
   if (!response.ok) {
     return result(refusal(text), true);

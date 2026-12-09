@@ -16,9 +16,7 @@ function tokenFor(orgRole: string): string {
 
 async function connect(token: string): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createServer(token, "https://api.example.com", () => {}).connect(
-    serverSide,
-  );
+  await createServer(token, "https://api.example.com").connect(serverSide);
   const client = new Client({ name: "test", version: "0" });
   await client.connect(clientSide);
   return client;
