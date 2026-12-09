@@ -23,13 +23,14 @@ A query whose only other filter is a single equality needs none.
 
   ```hcl
   firestore_indexes = [
-    { collection = "note", fields = [{ path = "_partition" }, { path = "status" }, { path = "created_at" }] },
+    { collection = "note", fields = [{ path = "_partition" }, { path = "status" }, { path = "created_at", order = "DESCENDING" }] },
     { collection = "note", fields = [{ path = "_partition" }, { path = "tags", array = "CONTAINS" }] },
   ]
   ```
 
-- Its fields are `_partition` first, then the query's equality filters, then the range or sort field, matching the query's directions. `array = "CONTAINS"` marks an `array_contains*` field; `vector_dimension = <n>` marks the embedding field of a vector search.
+- Its fields are `_partition` first, then the query's equality filters, then the range or sort field, matching the query's directions: a field is ascending unless it sets `order = "DESCENDING"`. `array = "CONTAINS"` marks an `array_contains*` field; `vector_dimension = <n>` marks the embedding field of a vector search.
 - Run `m terraform-services` before `m deploy-<service>`. An index takes minutes to build; the feature-environment check after deploying exercises the query.
+- An index Firestore already has (built by an earlier environment or by hand) fails the apply with "index already exists"; `run-terraform` then imports it into the resource that tried to create it, so the next attempt passes. Rerun the apply; do not delete the index.
 
 ### Review checklist
 

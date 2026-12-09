@@ -19,19 +19,24 @@ GitHub Actions workflow, which the `deploy-branch` skill drives end to end.
 | Changed path | Target |
 | --- | --- |
 | `services/<name>/**` | `m deploy-<name>` — `m deploy-notes` for the scaffold's one service |
-| `library/**` | `m deploy-<name>` for **every** service; they all vendor the library |
+| `library/**` | `m deploy-<name>` for **every** service and backend app; they all vendor the library |
+| `apps/<name>/**` with a `pyproject.toml` (a backend app) | `m deploy-<name>`, after `m terraform-services` when its `apps` entry in `terraform.tfvars` is new or changed |
 | `apps/web/**` | `m deploy-web` (this also applies the web Terraform) |
 | `apps/mcp/**` | `m deploy-mcp` |
 | `apps/mobile/**` | no `m deploy-*` target; mobile ships via `mobile-deployment.yaml` |
 | `internal/admin/**` | `m deploy-admin` |
 | `infrastructure/terraform/configurations/services/**` | `m terraform-services` |
 | a new `firestore_indexes` entry | `m terraform-services` before `m deploy-<service>`; the index takes minutes to build and the query fails until it has |
-| `infrastructure/terraform/configurations/operations/**` | `m terraform-operations` |
+| `infrastructure/terraform/configurations/operations/**` | `m terraform-operations`; a new name in `secrets.tf` then needs its value added in Secret Manager by a person before any configuration that references it applies |
+| `infrastructure/terraform/configurations/web/**` | `m deploy-web` |
 | `infrastructure/terraform/configurations/mcp/**` | `m terraform-mcp` |
 | `infrastructure/terraform/configurations/admin/**` | `m terraform-admin` |
 | `backfills/**` | `m deploy-admin`, then `m admin -- backfill run <name> --apply` |
 
 `m deploy-<service>` redeploys every component of that service, which is almost always what you want.
+A backend app (`apps/<name>` with a `pyproject.toml`, listed under `apps` in the services
+`terraform.tfvars`) deploys the same way: `m deploy-<app>` builds `infrastructure/docker/apps/Dockerfile`
+and redeploys every component Terraform published for it.
 A service's components are its REST server, its pools, and its jobs — `m deploy-notes-pool-standard`
 names one, and only when you are certain nothing else in the service changed. `m deploy-changes`
 infers targets from the diff — convenient, but it hides the ordering below, so prefer explicit targets

@@ -18,7 +18,7 @@ never edit the shared file here.
 - [x] `infrastructure/cli/provider/envrc` — application default credentials, project, and
       `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a project.
-- [x] `infrastructure/docker/provider/{services,mcp,admin}/` — Cloud Build recipes. The
+- [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — Cloud Build recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
@@ -41,6 +41,13 @@ never edit the shared file here.
 - **Images build in the cloud.** Each component has a `cloudbuild.yaml` rather than a local
   `docker buildx` invocation, which is why `.gcloudignore` exists and why the build service account
   needs `logging.logWriter` and `artifactregistry.writer` before the first deploy.
+- **Secrets are references.** `configurations/operations/secrets.tf` declares every secret a provider
+  issues, once and empty; a person adds the values. Cloud Run services and jobs name a secret and
+  read its latest version at start (`secrets` on the `cloud-run-*` modules), so no secret value
+  passes through Terraform variables or state. The only values Terraform makes are generated:
+  `REDIS_PASSWORD`, which the cache VM reads at boot, and each environment's
+  `CONFIRMATION_TOKEN_SECRET`. The web build is the exception: Vercel cannot read Secret Manager,
+  so `SENTRY_AUTH_TOKEN` is copied into the Vercel project as a sensitive variable.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token through the workload identity
   pool in `modules/workload-identity`.
 - **The control plane is pushed to as well.** `IJobRunner` is Cloud Run jobs and `ILogReader` is
@@ -90,6 +97,32 @@ A command's handler (`handled_by`) and a token's issuer are a service or an app,
 
 Underscores become hyphens in the URL and queue name. `cloud/project.py`'s
 `deployable_service_account` is the one place the suffix is chosen.
+
+The services configuration creates both from `terraform.tfvars`: `services` and `apps` are merged
+into one map of deployables, so an app's servers, pools, listeners, executors and jobs, and the
+`CLOUD_TASKS_QUEUES_JSON` and `EXECUTOR_POOLS_JSON` entries for them, come out exactly as a service's.
+An app gets an `-a` service account with fewer roles than a service (no Firestore, no buckets, no
+Eventarc triggers or indexes), and every service may act as it, because a service enqueues the
+tasks an app's executors run. `apps` defaults to empty:
+
+```hcl
+apps = {
+  bot = {
+    servers        = { rest = {} },
+    executor_pools = { standard = { timeout_seconds = 60 } },
+    executors      = { deliver_message = { pool = "standard" } },
+    listeners = {
+      deliver_message = {
+        subscriptions = [{ event_name = "NoteCreated", source_service_name = "notes", topic_name = "domain_events" }]
+      },
+    },
+  },
+}
+```
+
+A server answers under `path_prefix`, `/rest/<name>/` unless the entry sets one, and `m deploy-<app>`
+builds `infrastructure/docker/apps/Dockerfile` with `APP=<name>` into the environment's `apps`
+registry.
 
 ## Tests
 
