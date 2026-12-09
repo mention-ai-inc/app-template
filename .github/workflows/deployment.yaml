@@ -10,7 +10,7 @@ on:
           - demo
         default: production
       services:
-        description: "Services to deploy, space or comma separated"
+        description: "Services and backend apps to deploy, space or comma separated"
         type: string
         default: ""
       terraform_operations:

@@ -112,12 +112,6 @@ build_and_deploy_component() {
     COMPONENT_TYPE=$2
     COMPONENT_NAME=$3
 
-    if [ $COMPONENT_TYPE == "worker" ]; then
-        echo "Azure has no worker components: every pool runs as a Container App. Deploy it as a pool, or deploy the whole service." >&2
-        FAILED=1
-        return 1
-    fi
-
     build_image "$SERVICE_NAME" || return 1
 
     load_deployable_components || return 1

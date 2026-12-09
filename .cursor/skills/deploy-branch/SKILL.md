@@ -10,9 +10,9 @@ is the durable record of the production plan, so a later session can resume at "
 nothing but the PR number.
 
 Deploys run through GitHub Actions; **backfills do not** — there is no Backfill workflow, and on Azure
-they run as Container Apps jobs against the deployed `backfills` image (section 7). `gh` is required — no MCP
-tool can dispatch a workflow. Preflight `gh auth status`; the token needs the `repo` scope, which covers
-both dispatching workflows and reading runs. If it is invalid, stop and ask the user to run
+`m admin` starts them as Container Apps job executions against the deployed `backfills` image
+(section 7). `gh` is required — no MCP tool can dispatch a workflow. Preflight `gh auth status`; the
+token needs the `repo` scope, which covers both dispatching workflows and reading runs. If it is invalid, stop and ask the user to run
 `gh auth login -h github.com` (suggest they type `! gh auth login -h github.com`). Do not attempt to
 work around a bad token.
 
@@ -53,7 +53,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `apps/<name>/**` with a `pyproject.toml` | that backend app deploys on demo; production cannot deploy it yet (see section 7) |
+| `apps/<name>/**` with a `pyproject.toml` | that backend app deploys; demo deploys it on merge, and production names it in the `services` input beside the services |
 | `library/**` | **every** service deploys (demo does this automatically; in production name every service in the `services` input) |
 | `control-plane/providers/azure/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
@@ -62,7 +62,8 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
-Read the backfill names out of the migration modules themselves.
+Read the backfill names out of the migration modules themselves, and cross-check them against
+`m admin -- backfill list` once admin is deployed (see section 7).
 
 Then decide **order**, which is branch-specific and is the part worth thinking hardest about:
 
@@ -92,13 +93,13 @@ contract — keep the headings verbatim.
 ```markdown
 ## Production deployment
 
-Backfills (in order, run as a Container Apps job execution of `admin-j-backfill` by someone who can start it):
+Backfills (in order, run with `m admin -- backfill run` by someone whose role can start `admin-j-backfill`):
 
 1. `<backfill-name>` — <one line: what it migrates, and any `--organization-id` narrowing>
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] services: <space-separated service names>
+- [ ] services: <space-separated service and backend app names>
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -111,7 +112,7 @@ Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, plat
 
 Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
 `deployment.yaml`, so check that file rather than trusting this list. `services` is a text input
-naming the services to deploy; every other input is a checkbox. Tick `admin` whenever the
+naming the services and backend apps to deploy; every other input is a checkbox. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -190,10 +191,10 @@ demo broken — new code reading unmigrated documents. Ask whether to run them t
 FEATURE_ENVIRONMENT=demo m deploy-admin
 ```
 
-Then start the backfill job, exactly as in section 7 but against the `demo`-prefixed job
-(`demoadmin-j-backfill`) in the feature resource group. Dry-run first (drop `--apply`) and read the
-Log Analytics output it writes — for an LLM-backed backfill that output is your only review of what it
-will write.
+Then run the backfill exactly as in section 7, with `FEATURE_ENVIRONMENT=demo` on both
+`m environment-settings` and `m admin` so they address `demoadmin-j-backfill` in the feature resource
+group. Dry-run first (drop `--apply`) and read the log it prints — for an LLM-backed backfill that
+output is your only review of what it will write.
 
 Confirm demo is up: `https://demoapi.<domain>/rest/<service>/openapi` should serve the spec, and
 new routes should appear in it. Browser-level verification needs a signed-in human (see the `verify`
@@ -214,46 +215,35 @@ deploy: images build into `<branch>services` and `<branch>admin` repositories in
 Container App points at, while the terraform steps still apply against production. Pass `--ref main`
 explicitly.
 
-**Run the backfill as a Container Apps job execution.** That is what the admin API would do once it
-had authenticated, minus the audit event, and it runs as the caller's own Azure identity. The job is
-`admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere), in the production resource group
-(feature environments live in the feature resource group):
+**Run the backfill with `m admin`, after exporting the environment's settings.** The CLI resolves the
+Azure `IJobRunner` and `ILogReader` the admin API uses and writes the same audit record, as your own
+Azure identity. Its adapters read `AZURE_SUBSCRIPTION_ID` and `AZURE_RESOURCE_GROUP` to address the job,
+`AZURE_LOG_ANALYTICS_WORKSPACE_ID` (the workspace GUID) for the catalogue and the execution's logs, and
+`COSMOS_ENDPOINT` and `COSMOS_DATABASE` for the audit record. `m environment-settings` reads them from
+the services and admin configurations' `local_environment` outputs and prints them as `export` lines;
+it reads Terraform state, so it needs the sign-in `m terraform-*` uses. From a `main` checkout
+(production):
 
 ```bash
-az containerapp job start \
-  --name admin-j-backfill \
-  --resource-group acme-production-0000 \
-  --command backfill \
-  --args run <backfill-name> \
-  --query name --output tsv
+eval "$(m environment-settings)"
+m admin -- backfill list
+m admin -- backfill run <backfill-name>
+m admin -- backfill run <backfill-name> --apply
 ```
 
-Starting it needs `Microsoft.App/jobs/start/action` on the resource group. Engineers hold Contributor
-on the feature resource group but only Reader on production, so a production backfill is started by a
-subscription Owner (or the Terraform identity), not by an engineer's default roles.
+The CLI starts `admin-j-backfill` (`<env>admin-j-backfill` elsewhere) with `run <name> [--apply]
+[--organization-id <id>]` as its arguments, polls the execution and prints its Log Analytics output,
+which lags the execution by a minute or two. There is no `--confirm production`. Dry run first, read
+its output, then re-run with `--apply` — unless the user waives the dry run. A run without
+`--organization-id` writes one audit record per organization, listed from Clerk with
+`CLERK_SECRET_KEY`: a secret, so `m environment-settings` does not print it; export the environment's
+`CLERK-SECRET-KEY` from its Key Vault first.
 
-`m admin -- backfill` is not the path on Azure yet. The CLI would resolve the same `IJobRunner`, but
-its process lacks what the adapters read: `AZURE_LOG_ANALYTICS_WORKSPACE_ID` (the workspace GUID, which
-only Terraform output or an ARM lookup gives) for the catalogue and the execution's logs, and
-`COSMOS_ENDPOINT`/`COSMOS_DATABASE` for the audit record it writes. Engineers also have no production
-Cosmos DB data role to write that record with.
-
-The job already carries the network, identity, secrets and environment Terraform gave it, so nothing
-has to be reconstructed on the command line — which is the main way this differs from the other
-clouds. The container command is the bare `backfill` CLI — `run <name> [--apply]
-[--organization-id <id>]`. There is no `--confirm production`; that flag was a client-side guard in
-`m admin`. Dry run first, read its output, then re-run with `--apply` appended — unless the user
-waives the dry run.
-
-`job start` returns as soon as the execution is accepted, so wait for it and then read the log:
-
-```bash
-az containerapp job execution show --name admin-j-backfill \
-  --resource-group acme-production-0000 --job-execution-name <execution name> \
-  --query properties.status --output tsv
-az monitor log-analytics query --workspace <workspace id> --analytics-query \
-  "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith 'admin-j-backfill' | order by TimeGenerated desc | take 200"
-```
+Starting the job needs `Microsoft.App/jobs/start/action` on the resource group, and the audit record
+needs a Cosmos DB data role on the account. Engineers hold both on the feature resource group but only
+Reader on production, with no production Cosmos DB data role, so a production backfill is run by
+someone whose role can start jobs and write admin's container there, not by an engineer's default
+roles.
 
 The job runs the **deployed** `backfills` image, which the admin deploy ships, so admin must have
 deployed first — see the two-dispatch ordering below. Add `--organization-id` when the plan narrows
@@ -283,10 +273,6 @@ step 3 redeploys it. So the window is the other way round from what you might ex
 still there, but nothing can reach it. Messages still sitting in a destroyed queue go with it, and the
 old code's attempts to dispatch that command fail loudly — `SERVICE_BUS_QUEUES_JSON` no longer names a
 queue for it — rather than being silently dropped.
-
-**Apps.** `m deployment-settings` accepts only names under `services/` for the `services` input, so a
-backend app under `apps/` reaches demo through the merge's `deploy-changes` but has no production
-dispatch yet. Say so in the plan rather than ticking it into `services`.
 
 **Task queues are replaced once when duplicate detection arrives.** Every Service Bus task queue is
 created with duplicate detection, which a queue can only get when it is created. The first services

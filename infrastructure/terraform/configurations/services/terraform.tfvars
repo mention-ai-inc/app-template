@@ -61,6 +61,8 @@ services = {
   }
 }
 
+apps = {}
+
 topics = {
   command_results = {
     name = "command_results",
