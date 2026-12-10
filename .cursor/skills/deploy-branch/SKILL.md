@@ -21,8 +21,11 @@ proves them; `AWS_PROFILE` comes from `infrastructure/cli/provider/envrc`. Every
 GitHub OIDC — there are no access keys anywhere, and you should never create one.
 
 Production needs no separate go-ahead: invoking this skill is the approval, and the run continues
-through section 7 without stopping to ask. Stop only when something earlier failed or when the plan
-itself is uncertain (an ordering the diff does not settle, a `terraform_operations` apply).
+through section 7 without stopping to ask. It stops for the user in exactly these cases, each named
+where it arises: something earlier failed; the ordering is one the diff does not settle, including a
+deploy-first window in which unmigrated documents fail to load (section 2); and a
+`terraform_operations` apply (section 7). Everything else, a red `validate-schemas` at merge and
+demo backfills included, is reported and carried on with.
 
 **Worktrees.** Use the checked-in `./infrastructure/cli/_bin/m` from the checkout being tested.
 Initialize missing environments with the repository CLI. Image builds use that checkout's working
@@ -123,9 +126,12 @@ forgotten.
 
 `gh pr checks <number> --watch --fail-fast`.
 
-Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `validate-schemas`, and
-`update-feature-environment` — the last reports as `skipping` unless the PR carries the
-`needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
+The checks come from three workflows. **Pull Request Checks**: `run-checks`, `vulnerability-scan`,
+and `launcher` once per leg of its matrix (Ubuntu and macOS, Python 3.11 and 3.13, so four).
+**Pull Request Cloud Checks**: `run-backend-tests`, `validate-schemas` (skipped for a fork), and
+`update-feature-environment`, skipped unless the PR carries the `needs-feature-environment` label.
+**Mobile Version**: `Mobile Version`, skipped unless the PR carries the `mobile` label. A skipped
+check is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
@@ -137,8 +143,8 @@ tell this from an ordinary failure.
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
 migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
 merge. `main` carries no branch protection, so `gh pr merge --squash` goes through with that single
-check red. Say so explicitly to the user, get their go-ahead, and record the reasoning in the PR
-body. Every other check must be green first.
+check red. Merge without stopping: tell the user it is red for this reason, and record the
+reasoning in the PR body. Every other check must be green first.
 
 For other failures: report the failing job with its log excerpt, fix if the fix is clearly in scope,
 push, and re-watch. Do not merge red for any other reason.
@@ -157,9 +163,11 @@ Two failures worth recognising because they are cheap to fix and easy to misread
 
 `gh pr merge <number> --squash`.
 
-Squash is the only method the repo allows, and for a reason worth knowing: the demo deploy detects
-changed services with `get_changed.py --compare-to=previous`, i.e. `HEAD~1`. A merge commit would
-make that diff wrong and services would silently not deploy. The branch is deleted automatically.
+Squash is the only method the repo allows. The demo deploy runs `m deploy-changes` with
+`DEPLOY_COMPARE_TO=last-deployed`: it deploys what changed since the commit tagged `demo-deployed`,
+which the workflow moves after every complete demo deploy, and since `HEAD~1` when there is no tag.
+A failed or paused demo deploy leaves the tag behind, so the next merge deploys that merge's changes
+too. The branch is deleted automatically.
 
 Write the squash commit message to describe the branch, not to concatenate the commits.
 
@@ -180,11 +188,15 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services and MCP terraform, deploys changed services (all of them if `library/`
-changed), and deploys web. Report what actually deployed from the run log rather than from the plan.
+A merge does not deploy every service. The demo leg, in order: applies services terraform, and
+MCP and admin terraform when those surfaces are enabled in `project.json`; runs `m deploy-changes`,
+which deploys the services and backend apps changed since `demo-deployed` (every one when `library/`
+or `control-plane/` changed), and web or MCP when their files changed; then deploys web, MCP and
+admin for every enabled surface whether or not they changed, so a changed web or MCP deploys twice.
+Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
-demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
+demo broken — new code reading unmigrated documents. Run them there. From a **current
 `main` checkout** (the image is built from the local tree, so pull first):
 
 ```bash
@@ -257,8 +269,9 @@ gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → MCP terraform → admin
-terraform → services → web → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: operations terraform (only with
+`terraform_operations`) → services terraform → MCP terraform → admin terraform → services → web →
+mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
