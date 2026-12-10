@@ -294,6 +294,25 @@ run "triggers_match_the_document_types_the_store_writes" {
   }
 }
 
+run "a_trigger_parks_a_change_after_the_attempts_executors_and_listeners_get" {
+  command = plan
+  assert {
+    condition     = module.cosmos-change-feed-trigger["notes-publish_event"].routing.max_delivery_attempts == 5 && jsondecode(local.change_feed_triggers_json)["notes:publish_event"].max_delivery_attempts == 5
+    error_message = "a trigger's pool parks a change after five consecutive failed deliveries unless the trigger says otherwise"
+  }
+}
+
+run "a_trigger_may_set_its_own_attempts" {
+  command = plan
+  variables {
+    services = { notes = { triggers = { publish_event = { collection = "events", max_delivery_attempts = 9 } } } }
+  }
+  assert {
+    condition     = module.cosmos-change-feed-trigger["notes-publish_event"].routing.max_delivery_attempts == 9
+    error_message = "a trigger's max_delivery_attempts reaches its pool's routing"
+  }
+}
+
 run "feature_triggers_match_their_environments_document_types" {
   command = plan
   override_module {

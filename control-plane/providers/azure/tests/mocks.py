@@ -154,6 +154,10 @@ class LeaseContainer:
             raise CosmosAccessConditionFailedError()
         return self.__store(body)
 
+    async def upsert_item(self, *, body: dict[str, Any]) -> dict[str, Any]:
+        await asyncio.sleep(0)
+        return self.__store(body)
+
     def __store(self, body: dict[str, Any], /) -> dict[str, Any]:
         self.__version += 1
         self.items[body["id"]] = {**body, "_etag": f"etag-{self.__version}"}

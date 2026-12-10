@@ -55,7 +55,14 @@ def a_trigger(received: list[str], respond: Respond, /) -> FastAPI:
 
 
 class Pool:
-    def __init__(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, feed: FakeChangeFeedContainer) -> None:
+    def __init__(
+        self,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        feed: FakeChangeFeedContainer,
+        *,
+        max_delivery_attempts: int = 5,
+    ) -> None:
         self.feed = feed
         self.leases = LeaseContainer()
         self.pauses: list[float] = []
@@ -69,6 +76,7 @@ class Pool:
                         "container_name": SERVICE,
                         "lease_container_name": LEASES,
                         "document_type": DOCUMENT_TYPE,
+                        "max_delivery_attempts": max_delivery_attempts,
                     }
                 }
             ),
@@ -95,6 +103,10 @@ class Pool:
     @property
     def continuation(self) -> str | None:
         return self.leases.items[TRIGGER]["continuation"]
+
+    @property
+    def parked(self) -> list[dict[str, Any]]:
+        return [item for item_id, item in self.leases.items.items() if item_id != TRIGGER]
 
 
 class TestAFailedDelivery:
@@ -147,6 +159,116 @@ class TestAFailedDelivery:
         monkeypatch.setattr("control_plane_provider_azure.pools.CHANGE_FEED_MAX_BACKOFF_SECONDS", 60)
 
         assert [change_feed_backoff_seconds(failures) for failures in range(1, 8)] == [2, 4, 8, 16, 32, 60, 60]
+
+
+class TestAnItemThatNeverSucceeds:
+    async def test_is_parked_after_its_attempts_and_the_items_after_it_are_delivered(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        pool = Pool(
+            mocker,
+            monkeypatch,
+            FakeChangeFeedContainer(pages=[[change("a")], [change("b"), change("c")]]),
+            max_delivery_attempts=3,
+        )
+
+        async def respond(item_id: str, _: list[str]) -> int:
+            if item_id == "b":
+                return 500
+            if item_id == "c":
+                terminate_this_process()
+            return 200
+
+        received: list[str] = []
+        with caplog.at_level(logging.ERROR, logger=SIMPLE_LOGGER_NAME):
+            await pool.run(a_trigger(received, respond))
+
+        assert received == ["a", "b", "b", "b", "c"]
+        assert pool.continuation == "2"
+        assert len(pool.parked) == 1
+        parked = pool.parked[0]
+        assert parked["trigger"] == TRIGGER
+        assert parked["item"] == change("b")
+        assert parked["failures"] == 3
+        assert "500" in parked["reason"]
+        assert datetime.fromisoformat(parked["parkedAt"]).tzinfo is not None
+        assert any(
+            TRIGGER in record.message and "parked" in record.message and "item b" in record.message
+            for record in caplog.records
+        )
+
+    async def test_is_parked_before_the_continuation_moves_past_it(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[change("a")]]), max_delivery_attempts=1)
+        upsert_item = pool.leases.upsert_item
+        continuations_when_parked: list[str | None] = []
+
+        async def park(*, body: dict[str, Any]) -> dict[str, Any]:
+            continuations_when_parked.append(pool.continuation)
+            terminate_this_process()
+            return await upsert_item(body=body)
+
+        monkeypatch.setattr(pool.leases, "upsert_item", park)
+
+        async def respond(_: str, __: list[str]) -> int:
+            return 500
+
+        await pool.run(a_trigger([], respond))
+
+        assert continuations_when_parked == [None]
+        assert len(pool.parked) == 1
+
+    async def test_that_cannot_be_parked_keeps_its_trigger_where_it_was(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        pool = Pool(
+            mocker,
+            monkeypatch,
+            FakeChangeFeedContainer(pages=[[change("a")], [change("b"), change("c")]]),
+            max_delivery_attempts=2,
+        )
+
+        async def refuse(*, body: dict[str, Any]) -> dict[str, Any]:  # noqa: ARG001
+            raise unavailable()
+
+        monkeypatch.setattr(pool.leases, "upsert_item", refuse)
+
+        async def respond(item_id: str, received: list[str]) -> int:
+            if item_id == "b" and received.count("b") == 4:
+                terminate_this_process()
+            return 500 if item_id == "b" else 200
+
+        received: list[str] = []
+        with caplog.at_level(logging.ERROR, logger=SIMPLE_LOGGER_NAME):
+            await pool.run(a_trigger(received, respond))
+
+        assert "c" not in received
+        assert pool.continuation == "1"
+        assert pool.parked == []
+        assert any("could not park" in record.message and "item b" in record.message for record in caplog.records)
+
+    async def test_a_later_version_of_a_parked_item_is_still_delivered(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = {**change("b"), "_lsn": 1}
+        second = {**change("b"), "_lsn": 2}
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[first, second]]), max_delivery_attempts=1)
+        versions: list[int] = []
+
+        async def respond(_: str, __: list[str]) -> int:
+            versions.append(len(versions))
+            if len(versions) == 1:
+                return 500
+            terminate_this_process()
+            return 200
+
+        received: list[str] = []
+        await pool.run(a_trigger(received, respond))
+
+        assert received == ["b", "b"]
+        assert [parked["item"]["_lsn"] for parked in pool.parked] == [1]
+        assert pool.continuation == "1"
 
 
 class TestProgress:

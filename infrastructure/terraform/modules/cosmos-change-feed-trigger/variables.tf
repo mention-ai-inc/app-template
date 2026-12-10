@@ -38,6 +38,17 @@ variable "collection" {
   description = "The service-owned collection whose documents the trigger acts on, such as events. Every collection of a service shares one Cosmos container, so the trigger matches the documentType the store writes for it: <feature_environment><service_name>_<collection>."
 }
 
+variable "max_delivery_attempts" {
+  type        = number
+  description = "Consecutive failed deliveries of one change after which the trigger pool parks it in the lease container and moves on, the budget max_delivery_attempts and max_task_attempts give listeners and executors."
+  default     = 5
+
+  validation {
+    condition     = var.max_delivery_attempts >= 1 && floor(var.max_delivery_attempts) == var.max_delivery_attempts
+    error_message = "max_delivery_attempts is a whole number of deliveries, at least 1."
+  }
+}
+
 variable "max_throughput" {
   type        = number
   description = "Autoscale ceiling for the lease container, in request units per second. Ignored on serverless accounts."

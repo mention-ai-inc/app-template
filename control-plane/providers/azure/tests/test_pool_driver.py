@@ -35,6 +35,7 @@ TRIGGERS_JSON = json.dumps(
             "container_name": SERVICE,
             "lease_container_name": f"{SERVICE}-submit-command-leases",
             "document_type": f"{SERVICE}_commands",
+            "max_delivery_attempts": 7,
         }
     }
 )
@@ -145,9 +146,10 @@ class TestRoutingTables:
 
         sources = AzurePoolDriver().change_feed_sources(routes={"submit_command": "/triggers/submit_command"})
 
-        assert [(source.container_name, source.lease_container_name, source.document_type) for source in sources] == [
-            (SERVICE, f"{SERVICE}-submit-command-leases", f"{SERVICE}_commands")
-        ]
+        assert [
+            (source.container_name, source.lease_container_name, source.document_type, source.max_delivery_attempts)
+            for source in sources
+        ] == [(SERVICE, f"{SERVICE}-submit-command-leases", f"{SERVICE}_commands", 7)]
 
 
 class TestReplayingThePushThatNeverArrived:

@@ -1,6 +1,7 @@
 import asyncio
+import hashlib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -17,6 +18,9 @@ CONTINUATION_FIELD = "continuation"
 OWNER_FIELD = "owner"
 RENEWED_AT_FIELD = "renewedAt"
 ETAG_FIELD = "_etag"
+PARKED_ID_PREFIX = "parked-"
+PARKED_AT_FIELD = "parkedAt"
+PARKED_CHANGES_QUERY = f"SELECT * FROM c WHERE IS_DEFINED(c.{PARKED_AT_FIELD})"
 
 
 class LeaseLostError(Exception):
@@ -125,3 +129,39 @@ class ChangeFeedLease:
             OWNER_FIELD: owner,
             RENEWED_AT_FIELD: self.__now().isoformat(),
         }
+
+
+def change_version_key(item: Mapping[str, Any], /) -> str:
+    return f"{item.get('id')}:{item.get('_lsn')}"
+
+
+def parked_change_id(item: Mapping[str, Any], /) -> str:
+    return PARKED_ID_PREFIX + hashlib.sha256(change_version_key(item).encode()).hexdigest()
+
+
+class ParkedChanges:
+    def __init__(
+        self,
+        *,
+        container: ContainerProxy,
+        trigger_name: str,
+        now: Callable[[], datetime] = now_in_utc,
+    ) -> None:
+        self.__container = container
+        self.__trigger_name = trigger_name
+        self.__now = now
+
+    async def park(self, item: Mapping[str, Any], /, *, failures: int, reason: str) -> str:
+        parked_id = parked_change_id(item)
+        await self.__container.upsert_item(
+            body={
+                "id": parked_id,
+                "trigger": self.__trigger_name,
+                "itemId": str(item.get("id")),
+                "item": dict(item),
+                "failures": failures,
+                "reason": reason,
+                PARKED_AT_FIELD: self.__now().isoformat(),
+            }
+        )
+        return parked_id
