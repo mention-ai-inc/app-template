@@ -121,20 +121,65 @@ class TestWritesToOneDocumentCompose:
 
         assert _stored(dynamodb, store, document_id) is None
 
-    async def test_an_update_after_a_delete_starts_from_an_empty_document(
+    async def test_an_update_after_a_delete_is_not_found_and_the_delete_is_not_written(
         self, dynamodb: Any, store: SimpleDynamoDbStore
     ) -> None:
         document_id = await _stored_entity(store, name="before")
 
-        async with aws_unit_of_work():
-            uow = get_current_aws_transaction()
-            await store.delete(document_id=document_id, uow=uow)
-            await store.update_fields(document_id=document_id, field_updates={"counter": Increment(1)}, uow=uow)
+        with pytest.raises(ApplicationError) as exc_info:
+            async with aws_unit_of_work():
+                uow = get_current_aws_transaction()
+                await store.delete(document_id=document_id, uow=uow)
+                await store.update_fields(document_id=document_id, field_updates={"counter": Increment(1)}, uow=uow)
 
+        assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
         stored = _stored(dynamodb, store, document_id)
         assert stored is not None
-        assert "name" not in stored
-        assert stored["counter"] == 1
+        assert stored["name"] == "before"
+
+    async def test_an_update_of_a_document_deleted_before_the_commit_is_not_found(
+        self, store: SimpleDynamoDbStore
+    ) -> None:
+        document_id = await _stored_entity(store, name="before")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with aws_unit_of_work():
+                uow = get_current_aws_transaction()
+                await store.update_fields(document_id=document_id, field_updates={"name": "after"}, uow=uow)
+                await store.delete(document_id=document_id)
+
+        assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
+        assert await store.exists(document_id=document_id) is False
+
+    async def test_an_update_of_a_document_changed_since_it_was_read_is_a_conflict_not_a_miss(
+        self, store: SimpleDynamoDbStore
+    ) -> None:
+        document_id = await _stored_entity(store, name="before")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with aws_unit_of_work():
+                uow = get_current_aws_transaction()
+                await store.get(document_id=document_id, uow=uow)
+                await store.update_fields(document_id=document_id, field_updates={"name": "mine"}, uow=uow)
+                await store.field_set(document_id=document_id, field="name", value="elsewhere")
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+
+    async def test_a_deleted_update_target_beside_a_changed_read_is_a_conflict(
+        self, store: SimpleDynamoDbStore
+    ) -> None:
+        read_id = await _stored_entity(store, name="read")
+        updated_id = await _stored_entity(store, name="updated")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with aws_unit_of_work():
+                uow = get_current_aws_transaction()
+                await store.get(document_id=read_id, uow=uow)
+                await store.update_fields(document_id=updated_id, field_updates={"name": "after"}, uow=uow)
+                await store.field_set(document_id=read_id, field="name", value="elsewhere")
+                await store.delete(document_id=updated_id)
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
 
     async def test_composed_writes_still_conflict_with_a_write_since_the_read(self, store: SimpleDynamoDbStore) -> None:
         document_id = await _stored_entity(store, name="before")

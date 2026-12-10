@@ -3,6 +3,7 @@ from enum import Enum
 from typing import Any, Literal
 from uuid import uuid4
 
+from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import FieldUpdate, Increment
 from control_plane_provider_aws.queries import apply_field_updates
 from control_plane_provider_aws.serialization import (
@@ -42,7 +43,6 @@ class BufferedWrite:
     operation: Literal["put", "delete", "update"]
     item: dict[str, AttributeValue] | None = None
     field_updates: dict[str, FieldUpdate] | None = None
-    document_attributes: dict[str, Any] | None = None
 
 
 @dataclass
@@ -67,12 +67,17 @@ class AwsTransaction:
             return None
         if pending.operation == "put":
             return from_item(pending.item or {})
-        return apply_field_updates(committed or {}, pending.field_updates or {})
+        if committed is None:
+            return None
+        return apply_field_updates(committed, pending.field_updates or {})
 
 
 def compose_writes(earlier: BufferedWrite, later: BufferedWrite, /) -> BufferedWrite:
     if later.operation != "update":
         return later
+
+    if earlier.operation == "delete":
+        raise document_not_found(later.key)
 
     field_updates = later.field_updates or {}
     if earlier.operation == "update":
@@ -80,12 +85,10 @@ def compose_writes(earlier: BufferedWrite, later: BufferedWrite, /) -> BufferedW
             key=later.key,
             operation="update",
             field_updates=compose_field_updates(earlier.field_updates or {}, field_updates),
-            document_attributes=later.document_attributes,
         )
 
-    base = from_item(earlier.item or {}) if earlier.operation == "put" else dict(later.document_attributes or {})
     document = {
-        **apply_field_updates(base, field_updates),
+        **apply_field_updates(from_item(earlier.item or {}), field_updates),
         PARTITION_KEY_ATTRIBUTE: later.key[0],
         SORT_KEY_ATTRIBUTE: later.key[1],
         VERSION_ATTRIBUTE: new_version_token(),
@@ -166,3 +169,19 @@ def version_condition(observed: ObservedVersion, /) -> Condition:
         {"#expected_version_name": VERSION_ATTRIBUTE},
         {":expected_version": to_attribute_value(observed)},
     )
+
+
+def document_not_found(key: DocumentKey, /) -> ApplicationError:
+    return ApplicationError(
+        error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+        message=f"{key[0]} not found",
+        public_message="The requested resource was not found",
+    )
+
+
+def existence_condition(observed: ObservedVersion | None, /) -> Condition:
+    exists = f"attribute_exists({PARTITION_KEY_ATTRIBUTE})"
+    if observed is None:
+        return (exists, {}, {})
+    expression, names, values = version_condition(observed)
+    return (f"{exists} AND {expression}", names, values)

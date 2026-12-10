@@ -18,6 +18,8 @@ from control_plane_provider_aws.transactions import (
     Condition,
     DocumentKey,
     ObservedVersion,
+    document_not_found,
+    existence_condition,
     update_expression,
     version_condition,
 )
@@ -25,7 +27,8 @@ from control_plane_provider_aws.transactions import (
 CONFLICT_PUBLIC_MESSAGE = "Error connecting to the database. Probably temporary! Please try again."
 CANCELLED_ERROR_CODE = "TransactionCanceledException"
 CONTENDED_ERROR_CODES = frozenset({"TransactionConflictException", "ConditionalCheckFailedException"})
-CONTENDED_CANCELLATION_REASONS = frozenset({"ConditionalCheckFailed", "TransactionConflict"})
+CONDITION_FAILED_REASON = "ConditionalCheckFailed"
+CONTENDED_CANCELLATION_REASONS = frozenset({CONDITION_FAILED_REASON, "TransactionConflict"})
 UNCANCELLED_ITEM_REASON = "None"
 
 _transaction: ContextVar[AwsTransaction | None] = ContextVar("aws_transaction", default=None)
@@ -70,6 +73,9 @@ async def commit(transaction: AwsTransaction, /) -> None:
         try:
             await dynamodb.transact_write_items(TransactItems=transact_items)
         except ClientError as error:
+            absent = absent_update_targets(error, writes=list(transaction.writes.values()))
+            if absent:
+                raise document_not_found(absent[0]) from error
             if is_contention(error):
                 raise ApplicationError(
                     error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
@@ -77,6 +83,27 @@ async def commit(transaction: AwsTransaction, /) -> None:
                     public_message=CONFLICT_PUBLIC_MESSAGE,
                 ) from error
             raise cloud_error("the transaction", error) from error
+
+
+def absent_update_targets(error: ClientError, /, *, writes: list[BufferedWrite]) -> list[DocumentKey]:
+    if error_code(error) != CANCELLED_ERROR_CODE:
+        return []
+
+    reasons = cast(list[dict[str, Any]], error.response.get("CancellationReasons", []))
+    failed = [
+        (position, reason)
+        for position, reason in enumerate(reasons)
+        if str(reason.get("Code", "")) != UNCANCELLED_ITEM_REASON
+    ]
+    if not failed or not all(
+        reason.get("Code") == CONDITION_FAILED_REASON
+        and "Item" not in reason
+        and position < len(writes)
+        and writes[position].operation == "update"
+        for position, reason in failed
+    ):
+        return []
+    return [writes[position].key for position, _ in failed]
 
 
 def is_contention(error: ClientError, /) -> bool:
@@ -129,8 +156,9 @@ def __transact_item(
         "UpdateExpression": expression,
         "ExpressionAttributeNames": names,
         "ExpressionAttributeValues": values,
+        "ReturnValuesOnConditionCheckFailure": "ALL_OLD",
     }
-    return {"Update": __with_condition(request, condition)}
+    return {"Update": __with_condition(request, existence_condition(expected_version))}
 
 
 def __condition_check(key: DocumentKey, /, *, table_name: str, expected_version: ObservedVersion) -> dict[str, Any]:

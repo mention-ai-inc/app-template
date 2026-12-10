@@ -44,11 +44,19 @@ _version = <the token that was read>`, and a document that was only read gets a 
 DynamoDB cancels the transaction if any condition fails, and the adapter turns that into
 `ApplicationError(TRANSACTION_CONFLICT)`.
 
+An `Update` never creates an item: it carries `attribute_exists(pk)` beside any version condition and
+asks for `ReturnValuesOnConditionCheckFailure: ALL_OLD`. When the cancellation reasons show that every
+failed condition belongs to an `Update` whose item came back absent, the adapter raises
+`ApplicationError(RESOURCE_NOT_FOUND)`; a failed condition that returned the item (its version moved),
+a failed `ConditionCheck`, a `TransactionConflict`, or a failure on any `Put` or `Delete` keeps it
+`TRANSACTION_CONFLICT`. Either way the transaction wrote nothing.
+
 `TransactWriteItems` allows one operation per item, so the writes a block makes to one document
 compose into one as they are buffered, in call order: two `update_fields` keep every field either
 names, the later value of a field both name, and the sum of two `Increment`s; an `update_fields`
-after a `set` is applied to the item being put; a `delete` replaces whatever came before it; an
-`update_fields` after a `delete` puts a document holding only its fields. `ArrayUnion` and
+after a `set` is applied to the item being put; a `delete` replaces whatever came before it. An
+`update_fields` after a `delete`, or one whose `ArrayUnion` or `ArrayRemove` finds the document
+absent when it reads it, raises `RESOURCE_NOT_FOUND` when it is called. `ArrayUnion` and
 `ArrayRemove` are resolved against the document as the earlier writes leave it. The composed write
 carries the one version condition for that document.
 
