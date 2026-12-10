@@ -29,6 +29,8 @@ never edit the shared file here.
 - [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty AWS account to a first deploy.
+- [x] `docs/rename.provider.md` — the AWS ids a renamed product replaces.
+- [x] `docs/remove-sample.provider.md` — the AWS sections of `docs/remove-sample.md`.
 - [ ] A root ignore file. AWS needs none: images build locally with `docker buildx` against the
       `Dockerfile.dockerignore` beside each `Dockerfile`, and nothing uploads a source context to
       the cloud.
