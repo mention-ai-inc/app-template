@@ -54,9 +54,9 @@ services = {
       rest = {},
     },
     triggers = {
-      publish_event       = { document_type = "events" },
-      submit_command      = { document_type = "commands" },
-      publish_audit_event = { document_type = "audit" }
+      publish_event       = { collection = "events" },
+      submit_command      = { collection = "commands" },
+      publish_audit_event = { collection = "audit" }
     }
   }
 }

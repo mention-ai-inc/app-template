@@ -163,3 +163,11 @@ run "admin_assigns_only_roles_the_ci_identity_may_assign" {
     error_message = "every role admin assigns is one the CI identity's Role Based Access Control Administrator condition admits"
   }
 }
+
+run "the_audit_trigger_matches_the_document_type_admin_writes" {
+  command = plan
+  assert {
+    condition     = module.admin-audit-trigger.routing.document_type == "admin_audit"
+    error_message = "admin's audit trigger acts on admin_audit, the documentType its audit records carry"
+  }
+}

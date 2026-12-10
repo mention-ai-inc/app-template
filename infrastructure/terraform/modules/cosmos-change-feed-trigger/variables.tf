@@ -28,9 +28,14 @@ variable "trigger_name" {
   description = "Name of the trigger, which names its lease container and selects its handler within the trigger pool."
 }
 
-variable "document_type" {
+variable "feature_environment" {
   type        = string
-  description = "The value of the documentType field the trigger acts on. It replaces the Firestore collection name, because every document type of a service shares one Cosmos container."
+  description = "The feature environment prefix the document store puts before the service's name in every documentType; empty in production."
+}
+
+variable "collection" {
+  type        = string
+  description = "The service-owned collection whose documents the trigger acts on, such as events. Every collection of a service shares one Cosmos container, so the trigger matches the documentType the store writes for it: <feature_environment><service_name>_<collection>."
 }
 
 variable "max_throughput" {

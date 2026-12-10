@@ -9,6 +9,6 @@ output "routing" {
     trigger_name         = var.trigger_name
     container_name       = var.watched_container_name
     lease_container_name = azurerm_cosmosdb_sql_container.leases.name
-    document_type        = var.document_type
+    document_type        = local.document_type
   }
 }

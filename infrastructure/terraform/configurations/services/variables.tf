@@ -111,8 +111,8 @@ variable "services" {
   }
 
   validation {
-    condition     = alltrue(flatten([for components in values(var.services) : [for trigger in values(lookup(components, "triggers", {})) : can(trigger.document_type)]]))
-    error_message = "Every trigger names the document_type whose change feed it reads."
+    condition     = alltrue(flatten([for components in values(var.services) : [for trigger in values(lookup(components, "triggers", {})) : can(trigger.collection)]]))
+    error_message = "Every trigger names the collection whose documents it reads from the change feed."
   }
 }
 

@@ -40,7 +40,10 @@ never edit the shared file here.
   a Terraform workspace whose name prefixes the resources it creates.
 - **Pools pull.** Service Bus has no push delivery, so a pool receives from its queue or subscription
   and replays the request into its own FastAPI app in process. `SERVICE_BUS_QUEUES_JSON`,
-  `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources.
+  `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources. A trigger
+  names a collection in the services `terraform.tfvars` (`publish_event = { collection = "events" }`),
+  and `modules/cosmos-change-feed-trigger` turns it into the `documentType` the document store writes,
+  `<env><service>_<collection>`, which is what the pool filters the container's change feed on.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
   `azure/login@v2` against the federated credentials in `modules/github-federation`. Entra matches a
   credential's subject exactly, so every subject is built from the operations configuration's

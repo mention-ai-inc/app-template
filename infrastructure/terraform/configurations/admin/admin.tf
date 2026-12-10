@@ -173,9 +173,10 @@ module "admin-audit-trigger" {
   cosmos_account_name    = local.cosmos_account_name
   cosmos_database_name   = local.services.cosmos_database_name
   watched_container_name = azurerm_cosmosdb_sql_container.admin.name
+  feature_environment    = local.feature_environment
   service_name           = "admin"
   trigger_name           = "publish_audit_event"
-  document_type          = "audit"
+  collection             = "audit"
 
   provisioned_throughput = local.is_production
 }
