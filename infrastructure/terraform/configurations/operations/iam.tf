@@ -34,6 +34,11 @@ module "terraform-role" {
   additionally_assumable_by = ["arn:aws:iam::${var.account_id}:root"]
 }
 
+import {
+  to = module.terraform-role.aws_iam_role.role
+  id = "terraform"
+}
+
 resource "aws_iam_group" "engineers" {
   name = "engineers"
 }
