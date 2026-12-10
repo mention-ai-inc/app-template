@@ -46,8 +46,35 @@ production. Job launches override container *args* only; each job's command is p
 
 Every authenticated request publishes audit events (actor = the verified operator email) to the
 `{env}admin_audit` collection, fanned out to the `{env}audit_events` topic by the
-`{env}admin-t-publish-audit-event` trigger. Global operations (e.g. a backfill without
-`--organization-id`) publish one event per organization sharing the execution id.
+`{env}admin-t-publish-audit-event` trigger. A backfill or seed run is the exception: the job audits
+itself (see below), so its record is written in the cloud as the job's identity, whoever launched it.
+Global operations (e.g. a backfill without `--organization-id`) publish one event per organization
+sharing the execution id.
+
+### How a job run is audited
+
+Admin launches both jobs with `--requested-by <identity>`: the API passes the operator its gate
+verified, the CLI passes `IOperatorAuth.caller_identity()`. Inside the job, before touching any data,
+`open_job_audit` (`control_plane.infrastructure.audit.admin_operations`) asks
+`IJobRunner.current_execution()` which execution it is and who the cloud attests started it
+(`started_by`), then writes `admin_operation.requested`; if that write fails the job exits non-zero
+having changed nothing. When the work ends it writes `admin_operation.completed` with `outcome`
+`succeeded` or `failed`. Each record carries `execution_id`, `requested_by`, `started_by` and
+`requested_by_attested`, which is true only when the cloud attests the same identity the launcher
+claimed. The actor is `requested_by`, else `started_by`.
+
+- `backfill.run` (the `backfills` image) also records `backfill` and `apply`, one record per
+  organization the run covers. Dry runs are audited the same way.
+- `seed.run` (the admin image) records against the organization it seeds: the one given, else the one
+  this working tree's seed state recorded. When it has to create one, `requested` names no
+  organization and `completed` names the one it created, with `created_organization`; a seed that
+  fails before creating one completes with no organization. The feature-only guard refuses production
+  before anything is written.
+
+What the cloud attests is in `started_by`: Cloud Run's `creator` on GCP, the execution's
+`systemData.createdBy` on Azure when ARM returns it, and nothing on AWS, where ECS records no caller,
+so a run there is always recorded as claimed. A run launched through the API is started by admin's own
+identity, so its `started_by` is admin and its `requested_by` is the operator admin's gate verified.
 
 ## Running
 
@@ -56,8 +83,7 @@ Go through the `m` CLI. The `m` wrapper needs `--` before the Typer arguments.
 The CLI does not call the API. Every gate that fronts admin terminates a browser login and admits no
 machine, so the CLI resolves the same ports the server uses and launches the job itself, with your
 own cloud credentials — then polls the execution and prints its logs. The deployed API is for people
-in a browser; the audit record a CLI launch writes names whoever ran it, from
-`IOperatorAuth.caller_identity()`.
+in a browser.
 
 ```
 m admin -- backfill list
@@ -68,21 +94,17 @@ m admin -- seed run                                   # org from FEATURE_ENVIRON
 m admin -- seed run --organization-id org_XXXX
 ```
 
-What the CLI does on your machine, in order: it starts the job with your cloud credentials; it writes
-the launch's audit record into admin's own collection with the same credentials, one record per
-organization when there is no `--organization-id`, listing the organizations from Clerk; then it polls
-the execution and prints the job's logs from the cloud's log store. The backfill itself runs only in
-the job, as the job's identity. So an operator needs:
+What `backfill run` and `seed run` do on your machine, in order: start the job with your cloud
+credentials, passing `--requested-by` with your `IOperatorAuth.caller_identity()`; then poll the
+execution and print the job's logs from the cloud's log store. They write nothing: the job audits the
+run and does the work, as the job's identity. So an operator needs:
 
-- the cloud settings the provider's job runner, log reader and document store read: each cloud's
-  `PROVIDER.md` names them, and where only Terraform knows them its `m environment-settings` prints
-  them as `export` lines (`eval "$(m environment-settings)"`);
-- `CLERK_SECRET_KEY` for the environment, for a run without `--organization-id`. It is a secret, so
-  `m environment-settings` does not print it; export it from the environment's secret store. The
-  record is written after the job starts, so without the key the command fails with the job already
-  running and nothing audited;
-- the roles to start the job, read its logs and write to admin's collection, which each cloud's
-  `PROVIDER.md` lists.
+- the cloud settings the provider's job runner and log reader read: each cloud's `PROVIDER.md` names
+  them, and where only Terraform knows them its `m environment-settings` prints them as `export` lines
+  (`eval "$(m environment-settings)"`);
+- the roles to start the job and read its execution and logs, which each cloud's `PROVIDER.md` lists.
+
+No Clerk secret and no data role.
 
 The same commands work against production (`git checkout main`, or `FEATURE_ENVIRONMENT=`): the API
 at `admin.acme.example.com` serves only `backfill`, `/organizations`, `/runs`, and `/operations`;
@@ -90,8 +112,8 @@ the seed route does not exist there. `GET /organizations` lists every Clerk orga
 environment (id, name, slug).
 
 Inside the seed job container (`COMPONENT_TYPE=job`, which every cloud's job module sets) the same
-command executes its worker directly against the stores. The backfill job runs the `backfills` image,
-whose `backfill` command does the same for migrations.
+command audits the run and executes its worker directly against the stores. The backfill job runs the
+`backfills` image, whose `backfill` command does the same for migrations.
 
 Locally there is no container: `client/local_jobs.py` hands the local provider's job runner the same
 workers, and the backfill job becomes a subprocess of `BACKFILL_COMMAND` (`m admin` points it at

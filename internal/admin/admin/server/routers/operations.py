@@ -4,9 +4,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
-from admin.server.audit import AdminAuditor
 from admin.server.auth import require_operator
 from admin.server.dependencies import get_auditor
+from control_plane.infrastructure.audit.admin_operations import AdminAuditor
 
 router = APIRouter(tags=["Operations"], dependencies=[Depends(require_operator)])
 

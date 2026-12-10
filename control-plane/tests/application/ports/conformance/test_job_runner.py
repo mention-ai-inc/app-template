@@ -85,3 +85,7 @@ class TestReadingAJob:
             await job_runner.get_job(job_name="no-such-job")
 
         assert exc_info.value.error_type == InfrastructureErrorType.NOT_FOUND_ERROR
+
+
+async def test_outside_a_job_there_is_no_current_execution(job_runner: IJobRunner) -> None:
+    assert await job_runner.current_execution() is None

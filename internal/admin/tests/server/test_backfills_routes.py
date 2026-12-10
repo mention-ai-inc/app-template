@@ -4,10 +4,9 @@ from typing import Any
 import pytest
 
 from control_plane.application.ports.users import Organization
-from control_plane.domain.audit.action import AuditAction
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.providers.local.jobs import LocalJobRunner
-from tests.server.conftest import LIST_ARGS, FakeAuditPublisher, FakeUsersClient, launches, run_launches
+from tests.server.conftest import LIST_ARGS, STAFF_EMAIL, FakeAuditPublisher, FakeUsersClient, launches, run_launches
 
 
 async def test_list_backfills_reports_the_deployed_catalogue_and_image(
@@ -59,7 +58,15 @@ async def test_run_backfill_launches_job_with_cli_args(
     assert run_launches(job_runner) == [
         {
             "job_name": "testadmin-j-backfill",
-            "args": ["run", "known-backfill", "--apply", "--organization-id", "org_1"],
+            "args": [
+                "run",
+                "known-backfill",
+                "--apply",
+                "--organization-id",
+                "org_1",
+                "--requested-by",
+                STAFF_EMAIL,
+            ],
         }
     ]
 
@@ -69,7 +76,7 @@ async def test_run_backfill_defaults_to_dry_run(client_factory: Callable[..., An
         response = await client.post("/backfills/known-backfill/runs", json={})
 
     assert response.status_code == 200
-    assert run_launches(job_runner)[0]["args"] == ["run", "known-backfill"]
+    assert run_launches(job_runner)[0]["args"] == ["run", "known-backfill", "--requested-by", STAFF_EMAIL]
 
 
 async def test_production_run_with_apply_launches_job(
@@ -79,26 +86,22 @@ async def test_production_run_with_apply_launches_job(
         response = await client.post("/backfills/known-backfill/runs", json={"apply": True})
 
     assert response.status_code == 200
-    assert run_launches(job_runner) == [{"job_name": "admin-j-backfill", "args": ["run", "known-backfill", "--apply"]}]
+    assert run_launches(job_runner) == [
+        {"job_name": "admin-j-backfill", "args": ["run", "known-backfill", "--apply", "--requested-by", STAFF_EMAIL]}
+    ]
 
 
-async def test_scoped_run_audits_one_event_with_execution_id(
-    client_factory: Callable[..., Any], publisher: FakeAuditPublisher
+async def test_run_backfill_hands_the_verified_operator_to_the_job(
+    client_factory: Callable[..., Any], job_runner: LocalJobRunner
 ) -> None:
     async with client_factory() as client:
         response = await client.post("/backfills/known-backfill/runs", json={"organization_id": "org_1"})
 
     assert response.status_code == 200
-    launch_events = [event for event in publisher.saved if event.action == AuditAction.ADMIN_OPERATION_REQUESTED]
-    assert len(launch_events) == 1
-    assert launch_events[0].organization_id == "org_1"
-    assert launch_events[0].changes is not None
-    changes = {change.field: change.after for change in launch_events[0].changes}
-    assert str(changes["execution_id"]).startswith("testadmin-j-backfill-")
-    assert changes["backfill"] == "known-backfill"
+    assert run_launches(job_runner)[0]["args"][-2:] == ["--requested-by", STAFF_EMAIL]
 
 
-async def test_global_run_audits_one_event_per_organization(
+async def test_run_backfill_leaves_the_audit_record_to_the_job(
     client_factory: Callable[..., Any],
     publisher: FakeAuditPublisher,
     users_client: FakeUsersClient,
@@ -112,9 +115,4 @@ async def test_global_run_audits_one_event_per_organization(
         response = await client.post("/backfills/known-backfill/runs", json={})
 
     assert response.status_code == 200
-    launch_events = [event for event in publisher.saved if event.action == AuditAction.ADMIN_OPERATION_REQUESTED]
-    assert [event.organization_id for event in launch_events] == ["org_1", "org_2"]
-    for event in launch_events:
-        assert event.changes is not None
-        changes = {change.field: change.after for change in event.changes}
-        assert str(changes["execution_id"]).startswith("testadmin-j-backfill-")
+    assert [event for event in publisher.saved if event.resource_id == "backfill.run"] == []
