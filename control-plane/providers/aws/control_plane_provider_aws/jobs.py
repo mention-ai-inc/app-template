@@ -1,6 +1,8 @@
+import os
 from datetime import datetime
 from typing import Any, cast
 
+import httpx
 from botocore.exceptions import ClientError
 
 from control_plane.application.ports.jobs import JobDefinition, JobExecution, JobStatus
@@ -17,6 +19,8 @@ from control_plane_provider_aws.clients import (
 MISSING_DEFINITION_CODES = frozenset({"ClientException", "ResourceNotFoundException", "InvalidParameterException"})
 PENDING_TASK_STATUSES = frozenset({"PROVISIONING", "PENDING"})
 STOPPED_TASK_STATUS = "STOPPED"
+TASK_METADATA_VARIABLE = "ECS_CONTAINER_METADATA_URI_V4"
+TASK_METADATA_TIMEOUT_SECONDS = 10
 
 
 class EcsJobRunner:
@@ -65,6 +69,19 @@ class EcsJobRunner:
         if not tasks:
             raise JobExecutionNotFoundError(execution_id)
         return _as_job_execution(tasks[0], execution_id=execution_id, job_name=job_name)
+
+    async def current_execution(self) -> JobExecution | None:
+        metadata_uri = os.getenv(TASK_METADATA_VARIABLE)
+        if not metadata_uri:
+            return None
+        async with httpx.AsyncClient(timeout=TASK_METADATA_TIMEOUT_SECONDS) as metadata:
+            response = await metadata.get(f"{metadata_uri}/task")
+        response.raise_for_status()
+        task = cast(dict[str, Any], response.json())
+        job_name = str(task["Family"])
+        return await self.get_execution(
+            job_name=job_name, execution_id=f"{job_name}-{task_id_of(str(task['TaskARN']))}"
+        )
 
 
 def task_id_of(task_arn: str, /) -> str:

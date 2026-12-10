@@ -45,8 +45,6 @@ jobs:
 
       - name: Run backend tests
         run: ./infrastructure/cli/_bin/m run-tests-backend
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
   update-feature-environment:
     if: (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'needs-feature-environment'))
