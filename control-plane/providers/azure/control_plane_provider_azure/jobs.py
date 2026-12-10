@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 from typing import Any, cast
 
@@ -9,6 +10,8 @@ from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.settings import ARM_SCOPE, JOBS_API_VERSION, arm_endpoint, job_resource_path
 
 JOB_CONTAINER_NAME = "job"
+JOB_VARIABLE = "CONTAINER_APP_JOB_NAME"
+EXECUTION_VARIABLE = "CONTAINER_APP_JOB_EXECUTION_NAME"
 EXECUTION_CONTAINER_FIELDS = frozenset({"name", "image", "command", "env", "resources"})
 REQUEST_TIMEOUT_SECONDS = 60
 SUCCEEDED_STATUSES = frozenset({"Succeeded"})
@@ -39,6 +42,13 @@ class ContainerAppJobRunner:
             missing=JobExecutionNotFoundError(execution_id),
         )
         return _as_job_execution(payload, execution_id=execution_id, job_name=job_name)
+
+    async def current_execution(self) -> JobExecution | None:
+        job_name = os.getenv(JOB_VARIABLE)
+        execution_id = os.getenv(EXECUTION_VARIABLE)
+        if not job_name or not execution_id:
+            return None
+        return await self.get_execution(job_name=job_name, execution_id=execution_id)
 
     async def __request(
         self, method: str, path: str, /, *, missing: Exception, json: dict[str, Any] | None = None
@@ -86,7 +96,13 @@ def _as_job_execution(payload: dict[str, Any], /, *, execution_id: str, job_name
         completed_at=_time(properties, "endTime"),
         succeeded_count=1 if status == "succeeded" else 0,
         failed_count=1 if status == "failed" else 0,
+        started_by=_created_by(payload),
     )
+
+
+def _created_by(payload: dict[str, Any], /) -> str | None:
+    created_by = cast(dict[str, Any], payload.get("systemData") or {}).get("createdBy")
+    return str(created_by) if created_by else None
 
 
 def _status_of(status: str, /) -> JobStatus:

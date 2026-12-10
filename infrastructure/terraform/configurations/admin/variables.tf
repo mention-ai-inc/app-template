@@ -49,6 +49,6 @@ variable "impersonated_services" {
 
 variable "backfill_operators" {
   type        = map(list(string))
-  description = "Directory object ids of the people who run backfills with `m admin`, by environment: `production`, or a feature environment's name. Each may start that environment's backfill job and no other job, read its Log Analytics workspace, and write admin's Cosmos DB container, where `m admin` records the launch it audits. The backfill itself runs as `{env}admin-backfill`, never as the operator."
+  description = "Directory object ids of the people who run backfills with `m admin`, by environment: `production`, or a feature environment's name. Each may start that environment's backfill job and no other job and read its Log Analytics workspace; no operator holds a data role. The backfill runs, and audits its own run, as `{env}admin-backfill`, never as the operator."
   default     = {}
 }

@@ -134,14 +134,13 @@ resource "azurerm_role_assignment" "backfill-operator-logs" {
   principal_id         = each.value
 }
 
-resource "azurerm_cosmosdb_sql_role_assignment" "backfill-operator-audit" {
-  for_each = local.backfill_operators
+resource "azurerm_role_assignment" "backfill-own-executions" {
+  for_each = toset(module.permissions.backfill_roles.job)
 
-  resource_group_name = local.resource_group_name
-  account_name        = local.cosmos_account_name
-  role_definition_id  = "${local.cosmos_account_id}/sqlRoleDefinitions/${module.permissions.cosmos_data_roles.contributor}"
-  principal_id        = each.value
-  scope               = "${local.cosmos_database_scope}/colls/${azurerm_cosmosdb_sql_container.admin.name}"
+  scope                = module.admin-backfill-job.job_id
+  role_definition_name = each.value
+  principal_id         = module.admin-backfill-identity.principal_id
+  principal_type       = "ServicePrincipal"
 }
 
 moved {

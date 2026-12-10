@@ -41,7 +41,7 @@ output "admin_roles" {
 }
 
 output "backfill_roles" {
-  description = "Roles the backfill job's identity `{env}admin-backfill` holds besides its Cosmos DB data role: enough to pull its image and resolve the secrets the job references."
+  description = "Roles the backfill job's identity `{env}admin-backfill` holds besides its Cosmos DB data role: `host` and `operations` to pull its image and resolve the secrets the job references, `job` on its own job to read the execution it runs and who started it."
   value       = local.backfill.roles
 }
 

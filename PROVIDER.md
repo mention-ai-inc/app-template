@@ -128,12 +128,15 @@ never edit the shared file here.
   holds the Cosmos DB data role on the environment's database, Key Vault Secrets User and AcrPull,
   and nothing else; a backfill that needs Service Bus or blobs adds the role to `backfill_roles` in
   `modules/permissions`. `{env}admin-s` (the admin API, its trigger pool and the seed job) holds the
-  data role on admin's container and its trigger's lease container only. The person who runs
-  `m admin -- backfill run` needs only to start the job, read its logs and write the launch's audit
-  record, because `m admin` writes that record into admin's container with the person's own
-  credentials: list them by environment in `backfill_operators` of the admin `terraform.tfvars`,
-  which grants the job-operator role on the backfill job alone, Log Analytics Reader on the
-  workspace and the data role on admin's container. `m environment-settings`, which `m admin` reads
+  data role on admin's container and its trigger's lease container only. `{env}admin-backfill` also holds Reader on
+  its own job, to read the execution it runs: the backfill job audits its own run, and
+  `current_execution()` names that execution from `CONTAINER_APP_JOB_NAME` and
+  `CONTAINER_APP_JOB_EXECUTION_NAME`, with `started_by` from the execution's `systemData.createdBy`
+  when ARM returns it (otherwise the operator is recorded as claimed). The person who runs
+  `m admin -- backfill run` needs only to start the job and read its logs, and writes nothing: list
+  them by environment in `backfill_operators` of the admin `terraform.tfvars`, which grants the
+  job-operator role on the backfill job alone and Log Analytics Reader on the workspace, and no data
+  role. `m environment-settings`, which `m admin` reads
   its settings from, reads Terraform state, so an operator without state access gets those `export`
   lines from someone who has it. `ILogReader` queries
   `ContainerAppConsoleLogs_CL` — note that wants the workspace GUID, not the ARM resource id — and
@@ -141,10 +144,10 @@ never edit the shared file here.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
   `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
-  They are nonsecret by design, so a `backfill run` without `--organization-id`, which lists the
-  environment's Clerk organizations to write one audit record each, also needs `CLERK_SECRET_KEY`
-  exported from the environment's vault (`docs/bootstrap.md` section 9). `m admin` starts the job
-  before it writes the audit record, so a missing key fails the command after the job has started.
+  They are nonsecret by design, and `backfill run` needs no secret: the job lists the environment's
+  Clerk organizations itself. `seed run` still writes its launch's audit record from the laptop, so
+  it needs a data role on admin's container, which no Terraform here grants a person, and, without `--organization-id` or
+  `FEATURE_ENVIRONMENT_SEED_ORGANIZATION_ID`, `CLERK_SECRET_KEY` from the feature vault.
 - **A custom domain's certificate is bound outside the provider.** Azure issues a managed certificate
   only for a hostname an app already carries, and azurerm has no resource that binds one, so
   `modules/container-app-server` adds the hostname unbound, then creates the certificate, then binds

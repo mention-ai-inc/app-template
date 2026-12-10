@@ -86,6 +86,9 @@ locals {
       host = [
         "Key Vault Secrets User",
       ]
+      job = [
+        "Reader",
+      ]
       operations = [
         "AcrPull",
         "Key Vault Secrets User",
