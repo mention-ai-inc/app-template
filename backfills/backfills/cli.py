@@ -6,8 +6,10 @@ from typing import Annotated
 
 import typer
 
-from backfills._options import ApplyOption, OrganizationIdOption, feature_environment
+from backfills._audit import Outcome, open_run_audit
+from backfills._options import ApplyOption, OrganizationIdOption, RequestedByOption, feature_environment, run_async
 from backfills.registry import Backfill, discover, get
+from control_plane.application.audit.context import flush_audit_context, init_audit_context
 
 warnings.filterwarnings("ignore", category=ResourceWarning)
 
@@ -43,10 +45,30 @@ def run(
     name: Annotated[str, typer.Argument(help="Backfill name (see `backfill list`).")],
     apply: ApplyOption = False,
     organization_id: OrganizationIdOption = None,
+    requested_by: RequestedByOption = None,
 ) -> None:
-    """Run a schema-change backfill. Defaults to a dry run; pass --apply to write."""
+    """Run a schema-change backfill, audited. Defaults to a dry run; pass --apply to write."""
     backfill = get(name)
     environment = feature_environment()
     state = "apply" if apply else "dry-run"
     print(f"Backfill '{backfill.name}' — environment: {environment or 'production'} ({state})")
-    backfill.run(environment=environment, apply=apply, organization_id=organization_id)
+
+    token = init_audit_context()
+    try:
+        audit = run_async(
+            open_run_audit(
+                name=backfill.name,
+                environment=environment,
+                apply=apply,
+                organization_id=organization_id,
+                requested_by=requested_by,
+            )
+        )
+        outcome: Outcome = "failed"
+        try:
+            backfill.run(environment=environment, apply=apply, organization_id=organization_id)
+            outcome = "succeeded"
+        finally:
+            run_async(audit.close(outcome=outcome))
+    finally:
+        flush_audit_context(token=token)
