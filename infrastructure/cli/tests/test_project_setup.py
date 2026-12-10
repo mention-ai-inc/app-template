@@ -327,6 +327,60 @@ def test_regeneration_stops_on_first_failed_command(product: Path) -> None:
         assert command.call_count == 1
 
 
+def test_regeneration_formats_the_rewritten_python_files_once_tools_are_installed(product: Path) -> None:
+    with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as command:
+        setup.regenerate(product, ["library/settings.py"])
+
+    assert [call.args[0][-2:] if call.args[0][0] == "uv" else call.args[0][-1:] for call in command.call_args_list] == [
+        ["init"],
+        ["format", "library/settings.py"],
+        ["compile-api"],
+        ["sync-agent-parity"],
+    ]
+
+
+def test_a_failed_format_stops_regeneration(product: Path) -> None:
+    results = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1)]
+    with (
+        patch.object(setup.subprocess, "run", side_effect=results) as command,
+        pytest.raises(ValueError, match="Formatting"),
+    ):
+        setup.regenerate(product, ["library/settings.py"])
+    assert command.call_count == 2
+
+
+def _format(root: Path, python_files: list[str] | None = None) -> None:
+    for relative in python_files or []:
+        path = root / relative
+        path.write_text(path.read_text().replace('"', "'"))
+
+
+def test_configure_formats_the_python_files_it_rewrites_and_keeps_them_its_own(product: Path) -> None:
+    with patch.object(setup, "regenerate", side_effect=_format) as regeneration:
+        setup.configure(product, True)
+        assert "library/settings.py" in regeneration.call_args.args[1]
+        assert (product / "library/settings.py").read_text() == "DOMAIN = 'product.example.org'\n"
+
+        config = setup.load(product / setup.CONFIG)
+        config["domain"] = "changed.example.org"
+        setup.save(product / setup.CONFIG, config)
+        setup.configure(product, True)
+
+    assert (product / "library/settings.py").read_text() == "DOMAIN = 'changed.example.org'\n"
+
+
+def test_a_formatted_file_edited_by_hand_still_conflicts(product: Path) -> None:
+    with patch.object(setup, "regenerate", side_effect=_format):
+        setup.configure(product, True)
+    path = product / "library/settings.py"
+    path.write_text(path.read_text() + "CUSTOM = True\n")
+    config = setup.load(product / setup.CONFIG)
+    config["domain"] = "changed.example.org"
+    setup.save(product / setup.CONFIG, config)
+    with patch.object(setup, "regenerate"), pytest.raises(ValueError, match="Manual edits conflict"):
+        setup.configure(product, True)
+
+
 @pytest.mark.parametrize("value", [True, False, None])
 def test_auto_demo_compatibility(product: Path, capsys: pytest.CaptureFixture[str], value: bool | None) -> None:
     config = setup.load(product / setup.CONFIG)
