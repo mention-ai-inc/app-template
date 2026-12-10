@@ -42,9 +42,7 @@ def foundation(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     }
 
 
-def apply(
-    foundation: tuple[Path, dict[str, str]], mode: str = "", *arguments: str
-) -> subprocess.CompletedProcess[str]:
+def apply(foundation: tuple[Path, dict[str, str]], mode: str = "", *arguments: str) -> subprocess.CompletedProcess[str]:
     directory, environment = foundation
     return subprocess.run(
         ["bash", str(ROOT / "infrastructure/cli/provider/bootstrap-foundation"), *(arguments or ("--apply",))],

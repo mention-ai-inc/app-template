@@ -38,7 +38,11 @@ elif words[:2] == ["projects", "create"]:
         exit_code = 1
 elif words[:2] == ["projects", "describe"]:
     if state.get("project"):
-        result = {"parent": {"type": "folder", "id": "123456"}, "lifecycleState": "ACTIVE", "projectNumber": "123456789012"}
+        result = {
+            "parent": {"type": "folder", "id": "123456"},
+            "lifecycleState": "ACTIVE",
+            "projectNumber": "123456789012",
+        }
     else:
         result = "ERROR: (gcloud.projects.describe) project may not exist"
         exit_code = 1
