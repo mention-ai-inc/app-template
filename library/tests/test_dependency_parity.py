@@ -31,7 +31,16 @@ def test_the_library_is_tested_on_the_web_framework_every_package_on_the_kernel_
     assert locked == {package: version(package) for package in SERVING_PACKAGES}
 
 
-def test_every_package_on_the_kernel_is_checked() -> None:
-    checked = {str(lock.parent.relative_to(REPOSITORY)) for lock in kernel_locks()}
+def backend_package_locks() -> set[Path]:
+    return {
+        manifest.parent / "uv.lock"
+        for pattern in ("services/*/pyproject.toml", "apps/*/pyproject.toml")
+        for manifest in REPOSITORY.glob(pattern)
+    }
 
-    assert {"control-plane", "library", "services/notes"} <= checked
+
+def test_every_package_on_the_kernel_is_checked() -> None:
+    checked = set(kernel_locks())
+
+    assert {REPOSITORY / "control-plane/uv.lock", REPOSITORY / "library/uv.lock"} <= checked
+    assert backend_package_locks() <= checked
