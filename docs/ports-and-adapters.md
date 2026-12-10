@@ -651,7 +651,7 @@ body is already read through `IDocumentChangeFeed`.
    publishes a message through the provider's bus, reads it back on the error handler's path, and
    checks the actor, correlation id, causation id and organization id it was published with.
 2. `ITaskQueue.delivery_attempt`: Cloud Tasks' `X-CloudTasks-TaskRetryCount` plus one; on SQS the
-   message's `ApproximateReceiveCount`, and on Service Bus its `delivery_count`, which the pool
+   message's `ApproximateReceiveCount`, and on Service Bus its `delivery_count` plus one, which the pool
    driver passes to the route as a header of the provider's own.
 3. `IRuntimeContext.request_trace_id`: the trace part of `X-Cloud-Trace-Context` (GCP's front end),
    the `Root` of `X-Amzn-Trace-Id` (the ALB), `X-Azure-Ref` (Front Door); `local` answers `None`.
