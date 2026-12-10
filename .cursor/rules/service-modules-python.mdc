@@ -9,7 +9,7 @@ The import-contract checker is [import-linter](https://import-linter.readthedocs
 
 ### Declaring the contracts
 
-A module-first service adds `"import-linter>=2.17"` to its `[dependency-groups] dev`, then declares:
+A module-first service adds `"import-linter>=2.17"` to its `[dependency-groups] dev`, then declares the contracts below, written out for two modules, `<lower>` and `<higher>` (which builds on `<lower>`), plus `shared` and the root `presentation/`:
 
 ```toml
 [tool.importlinter]
@@ -19,37 +19,54 @@ root_package = "<svc>_service"
 name = "Each module is layered: presentation, infrastructure, application, domain"
 type = "layers"
 layers = ["(presentation)", "(infrastructure)", "(application)", "(domain)"]
-containers = [
-    "<svc>_service.shared",
-    "<svc>_service.<lowest module>",
-    "<svc>_service.<higher module>",
-]
+containers = ["<svc>_service.shared", "<svc>_service.<lower>", "<svc>_service.<higher>"]
 
 [[tool.importlinter.contracts]]
-name = "Modules import down the DAG"
-type = "layers"
-layers = [
-    "<svc>_service.presentation",
-    "<svc>_service.<higher module>",
-    "<svc>_service.<lowest module>",
-    "<svc>_service.shared",
-]
-
-[[tool.importlinter.contracts]]
-name = "A module reaches another only through its domain, application services and DTOs"
+name = "shared imports no module"
 type = "forbidden"
-source_modules = ["<svc>_service.<higher module>"]
+source_modules = ["<svc>_service.shared"]
+forbidden_modules = ["<svc>_service.<lower>", "<svc>_service.<higher>", "<svc>_service.presentation"]
+
+[[tool.importlinter.contracts]]
+name = "<lower> imports only the modules it builds on"
+type = "forbidden"
+source_modules = ["<svc>_service.<lower>.domain", "<svc>_service.<lower>.application", "<svc>_service.<lower>.infrastructure"]
+forbidden_modules = ["<svc>_service.<higher>", "<svc>_service.presentation"]
+
+[[tool.importlinter.contracts]]
+name = "<lower>'s presentation imports only the modules it builds on"
+type = "forbidden"
+source_modules = ["<svc>_service.<lower>.presentation"]
+forbidden_modules = ["<svc>_service.<higher>"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "<higher> imports only the modules it builds on"
+type = "forbidden"
+source_modules = ["<svc>_service.<higher>.domain", "<svc>_service.<higher>.application", "<svc>_service.<higher>.infrastructure"]
+forbidden_modules = ["<svc>_service.presentation"]
+
+[[tool.importlinter.contracts]]
+name = "<higher> reaches other modules only through their public surface"
+type = "forbidden"
+source_modules = ["<svc>_service.<higher>"]
 forbidden_modules = [
-    "<svc>_service.<lowest module>.application.<feature>.use_cases",
-    "<svc>_service.<lowest module>.infrastructure",
-    "<svc>_service.<lowest module>.presentation",
+    "<svc>_service.<lower>.infrastructure",
+    "<svc>_service.<lower>.presentation",
+    "<svc>_service.<lower>.application.*.use_cases",
+    "<svc>_service.<lower>.application.*.dtos",
 ]
+allow_indirect_imports = true
 ```
 
-- The first contract lists every module (and `shared`) as a container; parenthesised layers are optional, so a module may omit a layer it has no code in.
-- The second lists the root `presentation/` first, then the modules from the top of the DAG down, `shared` last. Modules that may not import each other sit on one line separated by ` | `; when modules are grouped (`<group>/<module>/`), add a layers contract for the groups and one per group for its modules.
-- A `forbidden` contract per pair that needs one keeps a module's use cases, infrastructure and presentation private. Every module a contract names must exist as a package, or `lint-imports` fails before checking anything.
-- Never add `ignore_imports` or `allow_indirect_imports` to get a contract to pass.
+- **Each module is layered**: one `layers` contract with every module and `shared` as containers. Parenthesised layers are optional, so a module may omit a layer it has no code in.
+- **`shared` imports no module**: `shared` is forbidden every module and the root `presentation`.
+- **A module imports only the modules it builds on**: for every module `M`, a contract whose sources are `M`'s `domain`, `application` and `infrastructure` and whose forbidden modules are every module above or beside `M` in the DAG, and `<svc>_service.presentation`. List only the layers `M` has.
+- **A module's presentation imports only the modules it builds on**: for every module `M` with a `presentation/` and a module above or beside it, a contract whose source is `M.presentation` and whose forbidden modules are every module above or beside `M`, with `allow_indirect_imports = true`. The direct import of the root `presentation/` (its dependency factories and request helpers) is allowed, and so is everything the root ring reaches in turn; a direct import of a higher or sibling module is not. The top module of the DAG needs no such contract.
+- **A module reaches another only through its public surface**: for every module `M` that builds on another, a contract whose source is all of `M` and whose forbidden modules are, for each module `L` it may import, `L.infrastructure`, `L.presentation`, `L.application.*.use_cases` and `L.application.*.dtos`, with `allow_indirect_imports = true`, since `L`'s application services reach its own use cases. When `L` keeps its use cases directly under `application/`, forbid `L.application.use_cases` as well. `L.domain`, `L.application.services` and `L.application.dtos` stay importable.
+- Modules beside each other (neither builds on the other) forbid each other in both directions. When modules are grouped (`<group>/<module>/`), the module paths carry the group segment and a group's modules forbid the groups above or beside it the same way.
+- Every source module a contract names must exist as a package, or `lint-imports` fails before checking anything; a forbidden wildcard that matches nothing is fine.
+- `allow_indirect_imports` appears on the presentation and public-surface contracts only. Never add `ignore_imports`, and never add `allow_indirect_imports` elsewhere, to get a contract to pass.
 
 ### What runs it
 
