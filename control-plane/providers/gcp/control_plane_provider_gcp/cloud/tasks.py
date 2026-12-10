@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import os
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlencode
@@ -21,6 +22,8 @@ from control_plane_provider_gcp.cloud.constants import (
 from control_plane_provider_gcp.cloud.project import deployable_service_account, get_project_id
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
+
+RETRY_COUNT_HEADER = "x-cloudtasks-taskretrycount"
 
 
 class Tasks:
@@ -163,3 +166,9 @@ class Tasks:
             logger.error(f"Target URL not found for task: {url}")
 
         raise_for_status(response)
+
+    def delivery_attempt(self, headers: Mapping[str, str], /) -> int:
+        try:
+            return int(headers.get(RETRY_COUNT_HEADER, "0")) + 1
+        except ValueError:
+            return 1

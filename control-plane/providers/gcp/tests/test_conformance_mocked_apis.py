@@ -23,7 +23,11 @@ from control_plane_provider_gcp.identity import SERVICE_ACCOUNT_KEYS_URL
 from control_plane_provider_gcp.operators import IAP_ASSERTION_HEADER, IAP_ISSUER
 from control_plane_provider_gcp.provider import GcpProvider
 from tests.application.ports.conformance.providers import ProviderUnderTest, RecordedMessage
-from tests.application.ports.conformance.test_event_bus import TestPublishing, TestWhatReachesTheTopic
+from tests.application.ports.conformance.test_event_bus import (
+    TestDeliveredAttributes,
+    TestPublishing,
+    TestWhatReachesTheTopic,
+)
 from tests.application.ports.conformance.test_identity import TestServiceIdentity, TestSignedTokens, TestVerifyingKeys
 from tests.application.ports.conformance.test_operator_auth import (
     test_a_signed_in_operator_comes_back_identified,
@@ -144,11 +148,32 @@ def _recorded_messages() -> list[RecordedMessage]:
     return list(GOOGLE_APIS.published)
 
 
+def _delivered_messages() -> list[bytes]:
+    published_at = datetime.now(UTC).isoformat()
+    return [
+        json.dumps(
+            {
+                "message": {
+                    "data": published.data,
+                    "attributes": published.attributes,
+                    "messageId": published.message_id,
+                    "message_id": published.message_id,
+                    "publishTime": published_at,
+                    "publish_time": published_at,
+                },
+                "subscription": f"projects/{FEATURE_PROJECT_ID}/subscriptions/{published.topic_name}-conformance",
+            }
+        ).encode()
+        for published in GOOGLE_APIS.published
+    ]
+
+
 MOCKED_GOOGLE_APIS = ProviderUnderTest(
     name="gcp-mocked-google-apis",
     factory=GcpProvider,
     reset=GOOGLE_APIS.clear,
     recorded_messages=_recorded_messages,
+    delivered_messages=_delivered_messages,
     operator_headers=GOOGLE_APIS.operator_headers,
 )
 
@@ -213,6 +238,7 @@ def _self_signed_certificate(key: rsa.RSAPrivateKey, account: str, /) -> str:
 
 
 __all__ = [
+    "TestDeliveredAttributes",
     "TestPublishing",
     "TestServiceIdentity",
     "TestSignedTokens",

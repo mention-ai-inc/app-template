@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from control_plane.application.events import MessageParser
 from control_plane.application.ports.eventbus import InboundEvent
@@ -27,3 +27,10 @@ class PubSubMessageParser[DataT: EventPayload](MessageParser[DataT]):
             message_id=message.message.message_id,
             publish_time=message.message.publish_time,
         )
+
+
+def delivered_attributes(body: bytes, /) -> dict[str, str]:
+    try:
+        return PubSubMessage.model_validate_json(body).message.attributes
+    except ValidationError:
+        return {}

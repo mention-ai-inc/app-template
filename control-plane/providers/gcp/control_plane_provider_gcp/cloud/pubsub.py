@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from control_plane.application.ports.eventbus import OutboundMessage
 from control_plane_provider_gcp.cloud.base import AuthenticatedClient, raise_for_status
 from control_plane_provider_gcp.cloud.project import get_project_id
+from control_plane_provider_gcp.events import delivered_attributes
 
 
 class Message(TypedDict, total=False):
@@ -103,6 +104,9 @@ class Pubsub:
         response_body = response.json()
 
         return response_body.get("messageIds", [])
+
+    def delivered_attributes(self, body: bytes, /) -> dict[str, str]:
+        return delivered_attributes(body)
 
     async def list_subscriptions(self) -> list[Subscription]:
         response = await self.client.get(f"/projects/{get_project_id()}/subscriptions")
