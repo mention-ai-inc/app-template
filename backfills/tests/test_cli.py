@@ -42,6 +42,7 @@ def test_run_unknown_backfill_exits_non_zero() -> None:
     assert "Unknown backfill" in result.output
 
 
+@pytest.mark.usefixtures("published", "organizations")
 def test_run_passes_environment_apply_and_organization(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
 
@@ -58,6 +59,7 @@ def test_run_passes_environment_apply_and_organization(monkeypatch: pytest.Monke
     assert "environment: dev (apply)" in result.stdout
 
 
+@pytest.mark.usefixtures("published", "organizations")
 def test_run_defaults_to_a_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
 
