@@ -76,7 +76,11 @@ never edit the shared file here.
   `DOCKER_PLATFORM` to `linux/arm64`. An amd64 image reaches ECR and then fails at pull time.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for the role in
   `modules/github-oidc-role`. That role is also assumable by the engineers group, so the same
-  Terraform runs from a laptop.
+  Terraform runs from a laptop. The role trusts the `sub` claim prefix in the operations
+  configuration's `github_subject_prefix`, which is exactly what GitHub issues for the repository:
+  `repo:<owner>/<repo>` by default, `repo:<owner>@<owner id>/<repo>@<repo id>` for a repository with
+  immutable subject claims (every new repository). `m github-subject-prefix` prints it. Only that
+  prefix is trusted, so a repository later created under the same name never matches.
 - **Engineer permissions are one policy.** IAM caps a group at ten managed policies, so
   `modules/permissions` builds a single customer-managed policy from a list of service actions
   rather than attaching AWS's.

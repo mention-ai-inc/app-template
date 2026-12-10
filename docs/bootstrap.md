@@ -26,7 +26,12 @@ assumes to do either. Those come first, manually, exactly once. They mirror
 4. Put a real engineer account in `infrastructure/terraform/modules/permissions/main.tf`. IAM rejects
    members that do not exist, which fails the first apply half way through.
 5. Fill `infrastructure/terraform/configurations/operations/terraform.tfvars` with the account id,
-   the bucket name prefix, the GitHub repository, the region, and the domain.
+   the bucket name prefix, the GitHub repository, the region, and the domain. Set
+   `github_subject_prefix` to what `m github-subject-prefix` prints: the `sub_claim_prefix` GitHub
+   reports for the repository (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`). A new
+   repository issues immutable subjects, `repo:<owner>@<owner id>/<repo>@<repo id>`, and CI's roles
+   trust only this prefix; with the default `repo:<owner>/<repo>` left in place, every workflow fails
+   with `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 
 ## 2. Service quotas
 

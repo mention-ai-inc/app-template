@@ -62,6 +62,8 @@ ensure-feature-environment:
 
 terraform-plan-%:
 	@infrastructure/cli/provider/deployment/run-terraform -f $* -o plan
+github-subject-prefix:
+	@infrastructure/cli/provider/deployment/github-subject-prefix
 
 format-terraform:
 	@infrastructure/cli/provider/check-onboarding format

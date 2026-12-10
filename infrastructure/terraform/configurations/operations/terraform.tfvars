@@ -1,8 +1,9 @@
-account_id         = "000000000000"
-bucket_name_prefix = "acme-operations-0000"
-github_repo        = "mention-ai-inc/app-template"
-preferred_region   = "us-east-1"
-domain_name        = "acme.example.com"
+account_id            = "000000000000"
+bucket_name_prefix    = "acme-operations-0000"
+github_repo           = "mention-ai-inc/app-template"
+github_subject_prefix = "repo:mention-ai-inc/app-template"
+preferred_region      = "us-east-1"
+domain_name           = "acme.example.com"
 
 vpc_cidr_block = "10.0.0.0/16"
 
