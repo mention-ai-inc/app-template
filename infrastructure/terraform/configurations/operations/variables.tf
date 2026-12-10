@@ -148,3 +148,15 @@ variable "front_door_response_timeout_seconds" {
   description = "How long Front Door waits for the first byte from an origin before it gives up."
   default     = 120
 }
+
+variable "admin_subdomain" {
+  type        = string
+  description = "The subdomain at which the admin API is served; the admin configuration's `admin_subdomain` must match it."
+  default     = "admin"
+}
+
+variable "admin_feature_environments" {
+  type        = list(string)
+  description = "Feature environments whose admin API staff sign in to. Their admin hosts are the redirect URIs of the feature admin application, so an admin deployed in a feature environment not listed here cannot complete a sign-in."
+  default     = ["demo"]
+}

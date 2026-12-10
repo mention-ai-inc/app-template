@@ -53,16 +53,16 @@ module "default-identity" {
   resource_group_name = local.resource_group_name
   location            = var.preferred_region
 
-  role_assignments = [
-    {
-      role  = "Reader"
+  role_assignments = concat(
+    [for role in module.permissions.default_identity_roles.host : {
+      role  = role
       scope = local.resource_group_id
-    },
-    {
-      role  = "AcrPull"
+    }],
+    [for role in module.permissions.default_identity_roles.operations : {
+      role  = role
       scope = local.operations.operations_resource_group_id
-    },
-  ]
+    }],
+  )
 }
 
 resource "azurerm_key_vault_key" "service-signing" {

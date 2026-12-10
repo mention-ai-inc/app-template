@@ -43,10 +43,23 @@ never edit the shared file here.
   `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
   `azure/login@v2` against the federated credentials in `modules/github-federation`.
+- **Nothing a merge or a pull request runs holds the subscription.** Every job signs in with
+  `AZURE_CLIENT_ID` as the `GitHub Actions CI` identity, federated for `main` and `pull_request`,
+  which holds Contributor, Storage Blob Data Contributor and a conditioned Role Based Access Control
+  Administrator on the production and feature resource groups, Key Vault Secrets and Crypto Officer on
+  their vaults, Reader on the operations resource group, DNS Zone Contributor on the zone, AcrPush on
+  the registry and data access to the `terraform-state` container. The
+  condition admits only the roles the deploy configurations assign (`deploy_assigned_roles` in
+  `modules/permissions`), so a role a configuration starts assigning goes there, and operations is
+  applied, first. The `Terraform` identity, Owner on the subscription, federates only the `operations`
+  GitHub environment, which carries required reviewers and `AZURE_OPERATIONS_CLIENT_ID`; the
+  Deployment workflow's `operations` job is the one job that declares it. Resource groups, role
+  definitions and Entra applications (admin's included) are therefore operations' alone: the
+  `operations/README.md` lists every role and how to move a deployment applied before this.
 - **`validate-schemas` runs pull-request code against production data.** The job authenticates as
   the GitHub Actions CI identity through its `pull_request` federated subject, and that identity holds
-  Cosmos DB Data Reader on the production account (and its other production roles, Contributor
-  among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
+  Cosmos DB Data Reader on the production account (and its other production roles, Contributor and
+  the vaults' Secrets and Crypto Officer among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
   with that reach, so the job runs only for branches of this repository, never forks, and anyone who
   can push a branch can read production data through it. It warns and passes only when production is
   not created yet; a credentials or read failure on an existing production fails it, and its comment
@@ -64,7 +77,21 @@ never edit the shared file here.
   cover.
 - **The control plane needs its own role.** `IJobRunner` starts a `manual_trigger_config` job through
   the ARM jobs API, which `Reader` does not permit, so `admin-identity` carries a custom role with
-  exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. `ILogReader` queries
+  exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. Operations defines it once
+  per environment resource group (`acme-production-job-operator`, `acme-feature-job-operator`),
+  because the CI identity cannot create role definitions.
+- **Backfills run as their own identity.** `admin-j-backfill` runs as `{env}admin-backfill`, which
+  holds the Cosmos DB data role on the environment's database, Key Vault Secrets User and AcrPull,
+  and nothing else; a backfill that needs Service Bus or blobs adds the role to `backfill_roles` in
+  `modules/permissions`. `{env}admin-s` (the admin API, its trigger pool and the seed job) holds the
+  data role on admin's container and its trigger's lease container only. The person who runs
+  `m admin -- backfill run` needs only to start the job, read its logs and write the launch's audit
+  record, because `m admin` writes that record into admin's container with the person's own
+  credentials: list them by environment in `backfill_operators` of the admin `terraform.tfvars`,
+  which grants the job-operator role on the backfill job alone, Log Analytics Reader on the
+  workspace and the data role on admin's container. `m environment-settings`, which `m admin` reads
+  its settings from, reads Terraform state, so an operator without state access gets those `export`
+  lines from someone who has it. `ILogReader` queries
   `ContainerAppConsoleLogs_CL` — note that wants the workspace GUID, not the ARM resource id — and
   ingestion lags, so an execution can finish before its logs arrive.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish

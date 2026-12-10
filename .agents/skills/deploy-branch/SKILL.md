@@ -19,7 +19,10 @@ work around a bad token.
 You also need an Azure sign-in that can apply Terraform. `az account show` proves it;
 `infrastructure/cli/provider/envrc` sets the subscription and tenant. Everything CI does is Entra
 federated credentials through `azure/login@v2` — there are no client secrets anywhere, and you should
-never create one.
+never create one. Deploys sign in as the `GitHub Actions CI` identity, scoped to the production and
+feature resource groups; operations Terraform signs in as the `Terraform` identity, Owner on the
+subscription, only in the Deployment workflow's `operations` job, which waits for a reviewer of the
+`operations` GitHub environment.
 
 Production needs no separate go-ahead: invoking this skill is the approval, and the run continues
 through section 7 without stopping to ask. Stop only when something earlier failed or when the plan
@@ -248,11 +251,13 @@ its output, then re-run with `--apply` — unless the user waives the dry run. A
 `CLERK_SECRET_KEY`: a secret, so `m environment-settings` does not print it; export the environment's
 `CLERK-SECRET-KEY` from its Key Vault first.
 
-Starting the job needs `Microsoft.App/jobs/start/action` on the resource group, and the audit record
-needs a Cosmos DB data role on the account. Engineers hold both on the feature resource group but only
-Reader on production, with no production Cosmos DB data role, so a production backfill is run by
-someone whose role can start jobs and write admin's container there, not by an engineer's default
-roles.
+The job runs as `<env>admin-backfill`, the identity that holds the data role on the environment's
+database. Starting it needs the job-operator role on the job, following it needs Log Analytics Reader
+on the workspace, and the audit record `m admin` writes needs a data role on admin's container.
+Engineers hold all three on the feature resource group but only Reader on production, so a production
+backfill is run by someone listed under `production` in `backfill_operators` of the admin
+`terraform.tfvars`, which grants exactly those three. If nobody is listed, add the operator's object
+id there, deploy admin, then run the backfill.
 
 The job runs the **deployed** `backfills` image, which the admin deploy ships, so admin must have
 deployed first — see the two-dispatch ordering below. Add `--organization-id` when the plan narrows
@@ -320,7 +325,13 @@ Notes that bite:
 - `terraform_operations=true` applies operations terraform — shared infrastructure, and the
   subscription's only Container App Environments, Cosmos DB accounts, Service Bus namespaces,
   registry and DNS zone live in it. Confirm with the user before including it even if the diff
-  implies it.
+  implies it. It runs in the `operations` job as the subscription-Owner `Terraform` identity, which
+  waits for a required reviewer of the `operations` GitHub environment to approve it; the deploy job
+  starts once it has applied.
+- A branch that makes a deploy configuration assign a role it did not assign before, or that changes
+  what operations outputs, needs operations applied first: the CI identity may assign only the roles
+  `deploy_assigned_roles` in `modules/permissions` lists, and that list reaches its role condition
+  only through an operations apply.
 - There is no library checkbox. Library changes mean naming every service in `services`.
 - A deploy leaves the previous revision in place, deactivated. Rolling back is
   `az containerapp revision activate --revision <previous> --resource-group <rg>` followed by

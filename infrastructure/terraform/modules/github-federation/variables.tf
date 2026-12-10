@@ -21,10 +21,11 @@ variable "subjects" {
 
 variable "role_assignments" {
   type = map(object({
-    role  = string
-    scope = string
+    role      = string
+    scope     = string
+    condition = optional(string)
   }))
-  description = "Built-in role definitions to grant to the application's service principal, each at the scope it applies to. Keys are static names, because a scope is not known until the resource it names exists."
+  description = "Built-in role definitions to grant to the application's service principal, each at the scope it applies to and, optionally, under an ABAC condition. Keys are static names, because a scope is not known until the resource it names exists."
   default     = {}
 }
 

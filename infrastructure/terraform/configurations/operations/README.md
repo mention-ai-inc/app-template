@@ -17,15 +17,132 @@ Terraform manages everything else, including the production and feature resource
 operations resource group is read as a data source rather than managed, because it holds the state
 account that Terraform itself reads from.
 
-## Terraform identity setup
+## Identities
 
-1. Grant whoever applies Terraform `Owner` and `Storage Blob Data Contributor` on the subscription.
+Operations Terraform creates two federated Entra ID applications. Neither has a client secret;
+`azure/login@v2` exchanges a GitHub OIDC token for each.
+
+| Identity | Federated subjects | Repository variable | Applies |
+| --- | --- | --- | --- |
+| `GitHub Actions CI` | `repo:<owner>/<repo>:ref:refs/heads/main`, `repo:<owner>/<repo>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
+| `Terraform` | `repo:<owner>/<repo>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
+
+The CI identity holds nothing on the subscription. Its roles (`github_actions_roles` in
+`modules/permissions`):
+
+| Scope | Roles |
+| --- | --- |
+| production and feature resource groups | Contributor, Storage Blob Data Contributor, Role Based Access Control Administrator (conditioned) |
+| production and feature key vaults | Key Vault Secrets Officer, Key Vault Crypto Officer |
+| operations resource group | Reader, Role Based Access Control Administrator (conditioned) |
+| operations key vault | Key Vault Secrets User |
+| DNS zone | DNS Zone Contributor, for the records each environment's hosts need |
+| container registry | AcrPush |
+| `static-assets` container | Role Based Access Control Administrator (conditioned) |
+| `terraform-state` container of the state account | Storage Blob Data Contributor |
+| feature Cosmos DB account | Cosmos DB Built-in Data Contributor |
+| production Cosmos DB account | Cosmos DB Built-in Data Reader, for `validate-schemas` |
+
+Each Role Based Access Control Administrator assignment carries an ABAC condition that lets it
+create and delete role assignments only of the roles the deploy configurations assign at that scope:
+`deploy_assigned_roles` in `modules/permissions`, plus that environment group's job-operator role.
+A role a deploy configuration starts assigning goes into `modules/permissions` first, and operations
+Terraform is applied before the configuration that assigns it; the services and admin tests fail
+when a configuration assigns a role outside the list.
+
+The Terraform identity holds Owner on the subscription, Key Vault Secrets Officer on the production
+and feature key vaults (operations writes admin's sign-in secret there), and Storage Blob Data
+Contributor on the `terraform-state` container. Owner implies none of these data-plane roles. It
+also needs a Microsoft Graph application permission to create and update the Entra applications,
+which Terraform cannot grant to itself: after the first apply, grant the `Terraform` application
+`Application.ReadWrite.OwnedBy` with admin consent, and add its service principal as an owner of
+the `GitHub Actions CI`, `Terraform` and both admin applications (or grant `Application.ReadWrite.All`
+instead of the owners).
+
+Its only federated subject is the `operations` GitHub environment. Create that environment in the
+repository settings with required reviewers, deployment branches limited to `main`, and an
+environment variable `AZURE_OPERATIONS_CLIENT_ID` set to `terraform_client_id`. The Deployment
+workflow's `operations` job is the only job that declares it, and runs only when a dispatch ticks
+`terraform_operations`. A person with Owner on the subscription, Key Vault Secrets Officer on the
+vaults and Storage Blob Data Contributor on the state container can still apply operations from a
+laptop, signed in as themselves.
+
+## Initial identity setup
+
+1. Grant whoever applies Terraform first `Owner` and `Storage Blob Data Contributor` on the
+   subscription, and the Key Vault roles `docs/bootstrap.md` section 1 lists.
    - `Owner` rather than `Contributor`, because the configuration creates role assignments.
-   - Keep it for as long as they create feature environments or apply Terraform locally;
-     `m create-feature-environment` and `m terraform-*` sign in as this principal. Production ships
-     through GitHub Actions against the federated `Terraform` application this configuration creates.
-1. After the first apply, take the `terraform_client_id` output and set it as the `client-id` the
-   production workflow passes to `azure/login`.
+   - Keep it for as long as they apply operations Terraform locally, or create feature environments
+     or apply the other configurations from a laptop; `m create-feature-environment` and
+     `m terraform-*` sign in as whoever is logged in to `az`.
+1. After the first apply, set the repository variable `AZURE_CLIENT_ID` to `github_actions_client_id`,
+   create the `operations` environment as above with `AZURE_OPERATIONS_CLIENT_ID` set to
+   `terraform_client_id`, and grant the Graph permission above.
+
+## Admin's Entra applications
+
+Operations owns the Entra applications the admin API's built-in auth signs staff in with, so the CI
+identity needs no Graph permission: `Acme Admin` for production and `Acme Admin (feature)`, which
+every feature environment shares. Each gets a client secret, written as `ADMIN-ENTRA-CLIENT-SECRET`
+into its environment group's key vault; the admin configuration reads both through
+`admin_client_ids` and `admin_auth_client_secret_ids`. The feature application's redirect URIs are
+the admin hosts of the feature environments in `admin_feature_environments`; an admin deployed in a
+feature environment that list does not name serves its login page, but Entra refuses the sign-in.
+Add the environment and apply operations before relying on its admin. Assign staff to each
+application under Enterprise applications, because both require assignment.
+
+The custom `acme-production-job-operator` and `acme-feature-job-operator` roles (start a Container
+Apps job and read its executions) are defined here too, assignable only inside their resource
+group, because the CI identity cannot create role definitions. Admin assigns them to its own
+identity and to `backfill_operators`.
+
+## Upgrading a deployment applied before these identities
+
+Before this change the CI identity held Contributor, Key Vault Secrets User and Storage Blob Data
+Contributor on both environment groups, User Access Administrator on the feature group and AcrPush
+and Key Vault Secrets User on the operations group; the Terraform identity federated `main` and
+`environment:production`; and each admin workspace created its own Entra application, client
+secret and job-operator role. In this order:
+
+1. **Operations, as a person, before the change merges.** The admin configuration reads outputs
+   only this apply creates, so a merge deploy that applies admin before it fails. From a checkout
+   of the change, signed in as someone with Owner, the Key Vault roles and state access, run
+   `m terraform-plan-operations`, then `m terraform-operations`. To keep production admin's
+   Entra application (its client id and its staff assignments) rather than create a new one, import
+   it first:
+   `terraform -chdir=infrastructure/terraform/configurations/operations import 'azuread_application.admin["production"]' /applications/<object id>`
+   and the same for `'azuread_service_principal.admin["production"]'` with
+   `/servicePrincipals/<object id>` (`az ad app list --display-name "Acme Admin"`). Without the
+   import, the apply creates a new application and staff must be assigned to it again. The apply
+   removes the CI identity's User Access Administrator, its group-scoped Key Vault Secrets User, its
+   AcrPush and Key Vault Secrets User on the operations group and its `environment:production`
+   subject, adds the roles above, removes the `main` and `environment:production` subjects from the
+   Terraform identity, and creates the job-operator roles and admin's applications.
+   From here on a workflow signs in only if `AZURE_CLIENT_ID` names the CI identity (step 2).
+2. **GitHub.** Create the `operations` environment and its variable, and grant the Graph permission,
+   as above. Check that `AZURE_CLIENT_ID` is `github_actions_client_id`; if it was set to
+   `terraform_client_id`, change it, or the next deploy runs as subscription Owner.
+3. **Admin, in every workspace.** Apply admin Terraform in production (dispatch the Deployment
+   workflow with `admin`) and in each feature environment that runs admin
+   (`FEATURE_ENVIRONMENT=<env> m terraform-admin`). The CI identity can run this apply. It:
+   - forgets the workspace's own Entra application, service principal and password (`removed`
+     blocks; nothing is deleted in Entra), deletes its `<env>ADMIN-AUTH-CLIENT-SECRET`, and points
+     built-in auth at the operations application and `ADMIN-ENTRA-CLIENT-SECRET`;
+   - forgets the workspace's `<env>acme-job-operator` role and its assignment to `<env>admin-s`
+     (also `removed` blocks) and assigns the operations job-operator role instead;
+   - creates `<env>admin-backfill`, moves the backfill job onto it, and narrows `<env>admin-s`'s
+     Cosmos DB data role from the database to admin's container and its trigger's lease container.
+     The data role is replaced, not edited, so the admin API and its trigger pool can fail to write
+     for the minutes Cosmos DB takes to propagate the new assignment; apply in a quiet window.
+4. **Clean up by hand, as a person with Owner and Graph rights**, what step 3 forgot:
+   - in every workspace, the old role assignment and definition:
+     `az role assignment delete --assignee <admin-s principal id> --role <env>acme-job-operator --resource-group <group>`,
+     then `az role definition delete --name <env>acme-job-operator --scope <group id>`;
+   - each feature environment's old `<env>Acme Admin` application:
+     `az ad app delete --id <application id>`; in production, if you imported the application in
+     step 1, delete its old `container-app-built-in-auth` password instead
+     (`az ad app credential delete --id <application id> --key-id <key id>`), keeping the one
+     operations created.
 
 ## Register resource providers
 
