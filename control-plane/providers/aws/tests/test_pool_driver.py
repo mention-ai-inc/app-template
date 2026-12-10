@@ -10,12 +10,14 @@ import pytest
 from conftest import REGION
 from fastapi import FastAPI, Request, Response
 
+from control_plane._testutils.deployables import a_service
 from control_plane.conventions import COMMAND_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane_provider_aws.pools import SqsPoolDriver
 
-COMMAND_QUEUE = "pool-notes-c-summarize-note"
-TRIGGER_QUEUE = "pool-notes-t-index-note"
+SERVICE = a_service().value
+COMMAND_QUEUE = f"pool-{SERVICE}-c-summarize-note"
+TRIGGER_QUEUE = f"pool-{SERVICE}-t-index-note"
 DRAIN_TIMEOUT_SECONDS = 20
 
 
@@ -61,8 +63,8 @@ def queues(sqs: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     command_url = sqs.create_queue(QueueName=f"{COMMAND_QUEUE}-{suffix}")["QueueUrl"]
     trigger_url = sqs.create_queue(QueueName=f"{TRIGGER_QUEUE}-{suffix}")["QueueUrl"]
 
-    monkeypatch.setenv("SQS_EXECUTOR_QUEUES_JSON", json.dumps({"notes:summarize_note": command_url}))
-    monkeypatch.setenv("SQS_TRIGGER_QUEUES_JSON", json.dumps({"notes:index_note": trigger_url}))
+    monkeypatch.setenv("SQS_EXECUTOR_QUEUES_JSON", json.dumps({f"{SERVICE}:summarize_note": command_url}))
+    monkeypatch.setenv("SQS_TRIGGER_QUEUES_JSON", json.dumps({f"{SERVICE}:index_note": trigger_url}))
     monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", "{}")
     monkeypatch.setenv("CONTAINER_CONCURRENCY", "4")
 
@@ -120,7 +122,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "handled_by": "notes",
+                    "handled_by": SERVICE,
                     "task": "summarize_note",
                     "body": {"note_id": "note_1"},
                     "params": {"page": "2"},
@@ -138,7 +140,7 @@ class TestReplayingThePush:
         pool = Pool()
         sqs.send_message(
             QueueUrl=queues["executor"],
-            MessageBody=json.dumps({"handled_by": "notes", "task": "summarize_note", "body": {}}),
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
         )
 
         await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
@@ -150,7 +152,7 @@ class TestReplayingThePush:
         pool.refuse = True
         sqs.send_message(
             QueueUrl=queues["executor"],
-            MessageBody=json.dumps({"handled_by": "notes", "task": "summarize_note", "body": {}}),
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
         )
 
         await _drain_pool(pool, until=lambda: len(pool.commands) >= 1)
@@ -165,7 +167,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "handled_by": "notes",
+                    "handled_by": SERVICE,
                     "task": "summarize_note",
                     "body": {},
                     "scheduled_time": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
@@ -188,7 +190,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "handled_by": "notes",
+                    "handled_by": SERVICE,
                     "task": "summarize_note",
                     "body": {"note_id": "note_1"},
                     "scheduled_time": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),

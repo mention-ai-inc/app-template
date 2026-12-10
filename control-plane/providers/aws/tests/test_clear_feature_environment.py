@@ -9,6 +9,7 @@ import boto3
 import pytest
 from conftest import REGION
 
+from control_plane._testutils.deployables import a_service
 from control_plane_provider_aws.transactions import (
     COLLECTION_ATTRIBUTE,
     PARTITION_KEY_ATTRIBUTE,
@@ -36,6 +37,7 @@ feature_resources = _load("feature_resources")
 OWN_TABLE = f"issue1{feature_resources.TABLE_BASE_NAME}"
 OTHER_TABLE = f"issue12{feature_resources.TABLE_BASE_NAME}"
 TABLES = (OWN_TABLE, OTHER_TABLE)
+A_SERVICE = a_service().value
 
 
 @pytest.fixture
@@ -56,9 +58,9 @@ def dynamodb(moto_endpoint: str) -> Generator[Any]:
         )
         resource.Table(table_name).put_item(
             Item={
-                PARTITION_KEY_ATTRIBUTE: f"{table_name.removesuffix(feature_resources.TABLE_BASE_NAME)}notes_things#1",
+                PARTITION_KEY_ATTRIBUTE: f"{table_name.removesuffix(feature_resources.TABLE_BASE_NAME)}{A_SERVICE}_things#1",
                 SORT_KEY_ATTRIBUTE: "root",
-                COLLECTION_ATTRIBUTE: f"{table_name.removesuffix(feature_resources.TABLE_BASE_NAME)}notes_things",
+                COLLECTION_ATTRIBUTE: f"{table_name.removesuffix(feature_resources.TABLE_BASE_NAME)}{A_SERVICE}_things",
             }
         )
     yield resource
@@ -71,7 +73,7 @@ def sqs(moto_endpoint: str) -> Generator[Any]:
     sqs_client: Any = boto3.client("sqs", endpoint_url=moto_endpoint, region_name=REGION)  # pyright: ignore[reportUnknownMemberType]
     queue_urls = {
         environment: sqs_client.create_queue(
-            QueueName=f"{environment}notes-c-reindex", tags={"Environment": environment}
+            QueueName=f"{environment}{A_SERVICE}-c-reindex", tags={"Environment": environment}
         )["QueueUrl"]
         for environment in ("issue1", "issue12")
     }
@@ -110,8 +112,8 @@ class TestDeletingTheDatabase:
 
     def test_it_lists_only_the_feature_environment_s_collections(self, dynamodb: Any) -> None:
         assert list_feature_database_collections.list_collections(
-            feature_environment="issue1", configured_table_name=None, service="notes", dynamodb=dynamodb
-        ) == ["issue1notes_things"]
+            feature_environment="issue1", configured_table_name=None, service=A_SERVICE, dynamodb=dynamodb
+        ) == [f"issue1{A_SERVICE}_things"]
 
 
 class TestPurgingTasks:

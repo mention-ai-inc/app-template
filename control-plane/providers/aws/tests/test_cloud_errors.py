@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError
 
-from control_plane.domain.value_objects.common import Service
+from control_plane._testutils.deployables import a_service
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
 from control_plane_provider_aws.unit_of_work import is_contention
@@ -52,7 +52,7 @@ def store_on_a_missing_table(
 ) -> DynamoDbDocumentStore[SimpleEntity, MockPartitionKey]:
     monkeypatch.setenv("DYNAMODB_TABLE_NAME", "missing")
     return DynamoDbDocumentStore(
-        collection="refused", model=SimpleEntity, partition_key_type=MockPartitionKey, service=Service.NOTES
+        collection="refused", model=SimpleEntity, partition_key_type=MockPartitionKey, service=a_service()
     )
 
 

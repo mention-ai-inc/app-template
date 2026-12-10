@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI, Request
 from pydantic import BaseModel
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.cache import IAsyncCache
 from control_plane.domain.events.base import EventPayload
 from control_plane_provider_aws.changefeed import DynamoDbStreamRecord
@@ -130,12 +131,12 @@ class TestSnsMessageParser:
             {
                 "Type": "Notification",
                 "MessageId": "message-1",
-                "TopicArn": "arn:aws:sns:us-east-1:123456789012:notes",
+                "TopicArn": "arn:aws:sns:us-east-1:123456789012:domain_events",
                 "Message": "eyJub3RlX2lkIjogIm5vdGVfMSJ9",
                 "Timestamp": datetime(2026, 1, 1, tzinfo=UTC).isoformat(),
                 "MessageAttributes": {
                     "event": {"Type": "String", "Value": "NoteCreated"},
-                    "service": {"Type": "String", "Value": "notes"},
+                    "service": {"Type": "String", "Value": a_service().value},
                 },
             }
         )

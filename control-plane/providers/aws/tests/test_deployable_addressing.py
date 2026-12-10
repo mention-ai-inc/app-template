@@ -7,6 +7,7 @@ import boto3
 import pytest
 from conftest import REGION
 
+from control_plane._testutils.deployables import a_service
 from control_plane.presentation.auth.tokens import verified_identity_claims
 from control_plane_provider_aws.identity import KmsIdentity
 from control_plane_provider_aws.messaging import SqsTaskQueue
@@ -14,7 +15,7 @@ from tests.application.ports.conformance.providers import ProviderUnderTest
 
 APP = "channels"
 TASK = "deliver_push"
-AUDIENCE = "https://notes.acme.example.com"
+AUDIENCE = "https://api.acme.example.com"
 
 
 def _client(service_name: str, /, *, endpoint_url: str) -> Any:
@@ -63,7 +64,7 @@ class TestAnAppIsAddressedLikeAService:
         task_queue = SqsTaskQueue()
 
         assert task_queue.name_partition_key(handled_by=APP, task=TASK, name="cmd_1") != (
-            task_queue.name_partition_key(handled_by="notes", task=TASK, name="cmd_1")
+            task_queue.name_partition_key(handled_by=a_service().value, task=TASK, name="cmd_1")
         )
 
     async def test_a_task_it_handles_lands_on_its_queue(self, app_queue_url: str, moto_endpoint: str) -> None:

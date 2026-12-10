@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
+from control_plane._testutils.deployables import a_service
 from control_plane.domain.entities import Entity
-from control_plane.domain.value_objects.common import Service
 from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
 from tests.application.ports.conformance.providers import ProviderUnderTest
 from tests.infrastructure.persistence.mocks import MainId, MockPartitionKey
@@ -23,7 +23,7 @@ class Dated(Entity[MainId]):
 
 def _store() -> DynamoDbDocumentStore[Dated, MockPartitionKey]:
     return DynamoDbDocumentStore(
-        collection="dated", model=Dated, partition_key_type=MockPartitionKey, service=Service.NOTES
+        collection="dated", model=Dated, partition_key_type=MockPartitionKey, service=a_service()
     )
 
 

@@ -8,8 +8,8 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
-from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.persistence.storage import BucketName
 from control_plane_provider_aws import operators
 from control_plane_provider_aws.clients import get_collection_index_name
@@ -29,12 +29,13 @@ from tests.application.ports.conformance.providers import ExpiryProbe, ProviderU
 ACCOUNT_ID = "123456789012"
 CONFORMANCE_TOPIC = "conformance-topic"
 RECORDER_QUEUE = "conformance-recorder"
-TASK_QUEUES = ("notes-c-reindex", "notes-c-summarize", "other-c-reindex")
+A_SERVICE = a_service()
+TASK_QUEUES = (f"{A_SERVICE.value}-c-reindex", f"{A_SERVICE.value}-c-summarize", "other-c-reindex")
 SECRET_NAME = "conformance-secret"
 SECRET_VALUE = "conformance-secret-value"
-SIGNING_KEY_ALIAS = "alias/notes-s"
+SIGNING_KEY_ALIAS = f"alias/{A_SERVICE.value}-s"
 TABLE_NAME = "acme"
-CONFORMANCE_BUCKET_NAME = f"{ACCOUNT_ID}--{Service.NOTES.value}-{BucketName.CACHE.value}"
+CONFORMANCE_BUCKET_NAME = f"{ACCOUNT_ID}--{A_SERVICE.value}-{BucketName.CACHE.value}"
 DRAIN_ATTEMPTS = 50
 
 

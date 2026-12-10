@@ -6,9 +6,9 @@ import pytest
 from aws_under_test import TABLE_NAME
 from conftest import REGION
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayUnion, DocumentID
-from control_plane.domain.value_objects.common import Service
 from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
 from control_plane_provider_aws.transactions import (
     COLLECTION_ATTRIBUTE,
@@ -33,7 +33,7 @@ def dynamodb(provider_under_test: Any, moto_endpoint: str) -> Generator[Any]:  #
 @pytest.fixture
 def store() -> SimpleDynamoDbStore:
     return DynamoDbDocumentStore(
-        collection="versioned", model=SimpleEntity, partition_key_type=MockPartitionKey, service=Service.NOTES
+        collection="versioned", model=SimpleEntity, partition_key_type=MockPartitionKey, service=a_service()
     )
 
 

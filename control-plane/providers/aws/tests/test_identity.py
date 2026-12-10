@@ -1,9 +1,10 @@
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane_provider_aws.identity import AwsRuntimeContext, KmsIdentity, reset_verifying_keys
 from control_plane_provider_aws.secrets import SecretsManager
 
-SERVICE = "notes"
+SERVICE = a_service().value
 VERSION_UUID = "6a0f2b3c-4d5e-4f60-8a1b-2c3d4e5f6071"
 
 
@@ -16,7 +17,7 @@ class TestSigningKeys:
     def test_the_signing_key_is_named_after_the_service_role(self, identity: KmsIdentity) -> None:
         service_identity = identity.service_identity(service=SERVICE)
 
-        assert identity.signing_key_alias(identity=service_identity) == "alias/notes-s"
+        assert identity.signing_key_alias(identity=service_identity) == f"alias/{SERVICE}-s"
 
     async def test_a_verifying_key_comes_back_as_a_pem(self, identity: KmsIdentity) -> None:
         keys = await identity.verifying_keys(identity=identity.service_identity(service=SERVICE))
@@ -51,7 +52,7 @@ class TestRuntimeContext:
         runtime_context = AwsRuntimeContext()
         monkeypatch.setenv("FEATURE_ENVIRONMENT", "pr7")
 
-        assert runtime_context.scope_resource_name("notes-commands") == "pr7notes-commands"
+        assert runtime_context.scope_resource_name(f"{SERVICE}-commands") == f"pr7{SERVICE}-commands"
 
 
 class TestSecretVersions:

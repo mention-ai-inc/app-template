@@ -1,3 +1,4 @@
+import json
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,7 +9,7 @@ from aws_under_test import ACCOUNT_ID, TABLE_NAME
 from botocore.exceptions import ClientError
 from conftest import REGION
 
-from control_plane.domain.value_objects.common import Service
+from control_plane._testutils.deployables import a_service
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
 from control_plane_provider_aws.messaging import TASK_NAME_SENT_ATTRIBUTE, TASK_NAME_WINDOW, SqsTaskQueue
@@ -24,7 +25,7 @@ from control_plane_provider_aws.transactions import (
 )
 from tests.infrastructure.persistence.mocks import ExpiringEntity, MainId, MockPartitionKey
 
-SERVICE = "notes"
+SERVICE = a_service().value
 TASK = "reindex"
 
 
@@ -73,7 +74,7 @@ class TestStoredExpiry:
 
     async def test_a_document_written_before_the_fix_reads_back_through_the_store(self, dynamodb: Any) -> None:
         store = DynamoDbDocumentStore(
-            collection="expiring", model=ExpiringEntity, partition_key_type=MockPartitionKey, service=Service.NOTES
+            collection="expiring", model=ExpiringEntity, partition_key_type=MockPartitionKey, service=a_service()
         )
         expires_at = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
         entity_id = MainId()
@@ -131,7 +132,9 @@ class TestTaskNameClaims:
         self, moto_endpoint: str, monkeypatch: pytest.MonkeyPatch, read_recorded_tasks: Any
     ) -> None:
         with monkeypatch.context() as failing:
-            failing.setenv("SQS_EXECUTOR_QUEUES_JSON", f'{{"notes:reindex": "{moto_endpoint}/{ACCOUNT_ID}/missing"}}')
+            failing.setenv(
+                "SQS_EXECUTOR_QUEUES_JSON", json.dumps({f"{SERVICE}:{TASK}": f"{moto_endpoint}/{ACCOUNT_ID}/missing"})
+            )
             with pytest.raises(ClientError):
                 await SqsTaskQueue().add_task(handled_by=SERVICE, task=TASK, body={}, name="cmd_1")
 
