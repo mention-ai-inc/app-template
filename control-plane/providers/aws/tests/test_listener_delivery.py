@@ -105,3 +105,17 @@ def test_a_binary_attribute_reads_back_as_the_text_that_was_published() -> None:
     )
 
     assert attribute.text() == ACTOR
+
+
+@pytest.mark.parametrize("value", ["bm90ZQ", base64.b64encode(b"\xff\xfe").decode()])
+def test_a_binary_attribute_that_cannot_be_decoded_yields_no_delivered_attributes(value: str) -> None:
+    body = json.dumps(
+        {
+            "MessageId": "message_1",
+            "Message": "",
+            "Timestamp": "2026-12-10T00:00:00Z",
+            "MessageAttributes": {"actor": {"Type": "Binary", "Value": value}},
+        }
+    ).encode()
+
+    assert SnsEventBus().delivered_attributes(body) == {}

@@ -145,7 +145,8 @@ over `httpx.ASGITransport`, at the path the cloud would have called.
 - A listener message is the SNS notification, posted through unchanged for `SnsMessageParser`.
   `SnsEventBus.delivered_attributes` reads the same notification with `SnsNotification` for the
   shared error handler, `Binary` attributes decoded by `SnsMessageAttribute.text()` as the parser
-  decodes them (`docs/ports-and-adapters.md`, section 12).
+  decodes them (`docs/ports-and-adapters.md`, section 12). A body it cannot read, including a
+  `Binary` attribute that is not base64 of UTF-8 text, answers no attributes rather than raising.
 - A trigger message is an EventBridge Pipes batch of DynamoDB stream records, so the driver posts
   each record separately and keeps the message until every one of them is accepted.
 
