@@ -19,6 +19,7 @@ SERVICE = a_service().value
 COMMAND_QUEUE = f"pool-{SERVICE}-c-summarize-note"
 TRIGGER_QUEUE = f"pool-{SERVICE}-t-index-note"
 DRAIN_TIMEOUT_SECONDS = 20
+LISTENER_QUEUES = json.dumps({f"{SERVICE}:summarize_note": ["listener-queue"]})
 
 
 class Pool:
@@ -108,7 +109,7 @@ class TestSubscriptions:
     def test_an_executor_pool_never_polls_a_listener_queue_of_the_same_name(
         self, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", json.dumps({f"{SERVICE}:summarize_note": ["listener-queue"]}))
+        monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", LISTENER_QUEUES)
 
         subscriptions = SqsPoolDriver().subscriptions({"summarize_note": f"{COMMAND_PATH_PREFIX}/summarize_note"})
 
@@ -117,9 +118,11 @@ class TestSubscriptions:
         ]
 
     def test_a_listener_pool_never_polls_an_executor_queue_of_the_same_name(
-        self, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+        self,
+        queues: dict[str, str],  # noqa: ARG002
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", json.dumps({f"{SERVICE}:summarize_note": ["listener-queue"]}))
+        monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", LISTENER_QUEUES)
 
         subscriptions = SqsPoolDriver().subscriptions({"summarize_note": f"{EVENT_PATH_PREFIX}/summarize_note"})
 

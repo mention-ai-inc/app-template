@@ -150,9 +150,7 @@ class TestOperationsTeardown:
         )
         assert allow < calls.index("terraform state rm module.terraform-role")
 
-    def test_a_rerun_after_a_partial_destroy_recreates_nothing_and_keeps_the_role(
-        self, operations: Repository
-    ) -> None:
+    def test_a_rerun_after_a_partial_destroy_recreates_nothing_and_keeps_the_role(self, operations: Repository) -> None:
         (operations.root.parent / "state").write_text("aws_iam_openid_connect_provider.github\n")
 
         result = _destroy_operations(operations, confirmation="123456789012")

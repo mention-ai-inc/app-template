@@ -43,7 +43,9 @@ def test_the_environment_s_topic_name_finds_the_arn_terraform_declared_for_it(
 
 @pytest.mark.usefixtures("feature_environment")
 def test_without_declared_arns_the_topic_is_the_one_terraform_names_for_the_environment() -> None:
-    assert SnsEventBus().topic_arn(topic_name=ENVIRONMENT_TOPIC) == f"arn:aws:sns:{REGION}:{ACCOUNT_ID}:demodomain-events"
+    assert (
+        SnsEventBus().topic_arn(topic_name=ENVIRONMENT_TOPIC) == f"arn:aws:sns:{REGION}:{ACCOUNT_ID}:demodomain-events"
+    )
 
 
 def test_production_names_its_topics_without_a_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,6 +64,4 @@ async def test_a_feature_environment_publishes_to_its_own_topic(subscribed_queue
     )
 
     received = sqs.receive_message(QueueUrl=queue_url, WaitTimeSeconds=1).get("Messages", [])
-    assert [json.loads(message["Body"])["TopicArn"].rsplit(":", 1)[-1] for message in received] == [
-        "demodomain-events"
-    ]
+    assert [json.loads(message["Body"])["TopicArn"].rsplit(":", 1)[-1] for message in received] == ["demodomain-events"]
