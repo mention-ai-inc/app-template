@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayUnion, DocumentID, Increment, QueryFilter, SortBy
 from control_plane.domain.entities import Entity
@@ -10,6 +11,8 @@ from control_plane.infrastructure.errors import InfrastructureError
 from control_plane.providers.local.database import LocalDatabase
 from control_plane.providers.local.documents import LocalDocumentStore
 from control_plane.providers.local.unit_of_work import get_current_local_transaction, local_unit_of_work
+
+A_SERVICE = a_service()
 
 
 class WidgetID(IDValueObject):
@@ -45,11 +48,11 @@ def _empty_database() -> None:
 
 
 def _store() -> LocalDocumentStore[Widget, PartitionKey]:
-    return LocalDocumentStore(collection="widgets", model=Widget, partition_key_type=PartitionKey, service="notes")
+    return LocalDocumentStore(collection="widgets", model=Widget, partition_key_type=PartitionKey, service=A_SERVICE)
 
 
 def _lease_store() -> LocalDocumentStore[Lease, PartitionKey]:
-    return LocalDocumentStore(collection="leases", model=Lease, partition_key_type=PartitionKey, service="notes")
+    return LocalDocumentStore(collection="leases", model=Lease, partition_key_type=PartitionKey, service=A_SERVICE)
 
 
 def _widget(*, name: str = "a", size: int = 1, parts: list[Part] | None = None) -> Widget:
@@ -62,10 +65,10 @@ class TestPartitioning:
         partition_key = PartitionKey()
 
         with store.connect_to_partition(partition_key) as scoped:
-            assert scoped.collection_id == f"notes_{partition_key}_widgets"
+            assert scoped.collection_id == f"{A_SERVICE}_{partition_key}_widgets"
             assert scoped.active_partition_key == partition_key
 
-        assert store.collection_id == "notes_widgets"
+        assert store.collection_id == f"{A_SERVICE}_widgets"
 
     def test_active_partition_key_outside_a_partition_raises(self) -> None:
         with pytest.raises(InfrastructureError):
@@ -171,7 +174,7 @@ class TestSubcollections:
 
         await store.delete(document_id=document_id)
 
-        assert LocalDatabase.read_all(collection_id=f"notes_widgets/{document_id}/parts") == {}
+        assert LocalDatabase.read_all(collection_id=f"{A_SERVICE}_widgets/{document_id}/parts") == {}
 
 
 class TestQuerying:
