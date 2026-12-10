@@ -48,11 +48,13 @@ locals {
 
   deploy_assigned_role_names = toset(flatten(values(module.permissions.deploy_assigned_roles)))
 
+  deploy_assigned_role_guids = { for role, definition in data.azurerm_role_definition.deploy-assigned : role => basename(definition.role_definition_id) }
+
   deploy_assignable_role_ids = {
-    production    = concat([for role in module.permissions.deploy_assigned_roles.environment : data.azurerm_role_definition.deploy-assigned[role].role_definition_id], [azurerm_role_definition.job-operator["production"].role_definition_id])
-    feature       = concat([for role in module.permissions.deploy_assigned_roles.environment : data.azurerm_role_definition.deploy-assigned[role].role_definition_id], [azurerm_role_definition.job-operator["feature"].role_definition_id])
-    operations    = [for role in module.permissions.deploy_assigned_roles.operations : data.azurerm_role_definition.deploy-assigned[role].role_definition_id]
-    static_assets = [for role in module.permissions.deploy_assigned_roles.static_assets : data.azurerm_role_definition.deploy-assigned[role].role_definition_id]
+    production    = concat([for role in module.permissions.deploy_assigned_roles.environment : local.deploy_assigned_role_guids[role]], [azurerm_role_definition.job-operator["production"].role_definition_id])
+    feature       = concat([for role in module.permissions.deploy_assigned_roles.environment : local.deploy_assigned_role_guids[role]], [azurerm_role_definition.job-operator["feature"].role_definition_id])
+    operations    = [for role in module.permissions.deploy_assigned_roles.operations : local.deploy_assigned_role_guids[role]]
+    static_assets = [for role in module.permissions.deploy_assigned_roles.static_assets : local.deploy_assigned_role_guids[role]]
   }
 
   deploy_assignment_conditions = {

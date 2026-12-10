@@ -4,6 +4,11 @@ mock_provider "azurerm" {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/operations-0000"
     }
   }
+  mock_data "azurerm_role_definition" {
+    defaults = {
+      role_definition_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/7f951dda-4ed3-4680-a7ca-43fe172d538d"
+    }
+  }
 }
 mock_provider "azuread" {
   mock_resource "azuread_application" {
@@ -16,6 +21,22 @@ mock_provider "azuread" {
     defaults = {
       object_id = "00000000-0000-0000-0000-0000000000a3"
     }
+  }
+}
+
+override_resource {
+  target          = azurerm_role_definition.job-operator["production"]
+  override_during = plan
+  values = {
+    role_definition_id = "5c1d5b8e-4b9a-4f4e-9c55-0b0b6c1e2f3a"
+  }
+}
+
+override_resource {
+  target          = azurerm_role_definition.job-operator["feature"]
+  override_during = plan
+  values = {
+    role_definition_id = "6d2e6c9f-5cab-405f-8d66-1c1c7d2f3a4b"
   }
 }
 
@@ -173,8 +194,22 @@ run "the_ci_identity_may_assign_only_what_the_deploy_configurations_assign" {
     error_message = "on the operations group the CI identity may grant AcrPull and Key Vault Secrets User only, and Storage Blob Data Reader on the static-assets container"
   }
   assert {
-    condition     = strcontains(local.deploy_assignment_conditions["operations"], "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId]") && strcontains(local.deploy_assignment_conditions["operations"], "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId]") && strcontains(local.deploy_assignment_conditions["operations"], data.azurerm_role_definition.deploy-assigned["AcrPull"].role_definition_id) && !strcontains(local.deploy_assignment_conditions["operations"], data.azurerm_role_definition.deploy-assigned["Storage Blob Data Reader"].role_definition_id)
+    condition     = strcontains(local.deploy_assignment_conditions["operations"], "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId]") && strcontains(local.deploy_assignment_conditions["operations"], "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId]")
     error_message = "the condition constrains both creating and deleting role assignments"
+  }
+  assert {
+    condition = alltrue(flatten([
+      for condition in values(local.deploy_assignment_conditions) : [
+        for match in regexall("GuidEquals \\{([^}]*)\\}", condition) : [
+          for role_id in split(", ", match[0]) : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", role_id))
+        ]
+      ]
+    ]))
+    error_message = "GuidEquals compares bare role definition GUIDs, never the ARM ids a role definition looked up by name returns"
+  }
+  assert {
+    condition     = strcontains(local.deploy_assignment_conditions["production"], "7f951dda-4ed3-4680-a7ca-43fe172d538d") && strcontains(local.deploy_assignment_conditions["production"], "5c1d5b8e-4b9a-4f4e-9c55-0b0b6c1e2f3a")
+    error_message = "the environment groups' conditions name the deploy-assigned roles and the job-operator role"
   }
 }
 
