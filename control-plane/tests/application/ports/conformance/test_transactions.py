@@ -233,6 +233,56 @@ class TestUpdateFields:
 
         assert (await simple_store.get(document_id=document_id)).name == "before"
 
+    async def test_update_fields_of_an_absent_document_is_not_found_and_the_block_writes_nothing(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        bystander = SimpleEntity(id=MainId(), name="bystander")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with provider.unit_of_work():
+                uow = provider.current_transaction()
+                await simple_store.set(
+                    document_id=simple_store.to_document_id(bystander.id), document_data=bystander, uow=uow
+                )
+                await simple_store.update_fields(
+                    document_id=DocumentID("absent"), field_updates={"name": "after"}, uow=uow
+                )
+
+        assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
+        assert await simple_store.count() == 0
+
+    async def test_update_fields_after_a_delete_in_the_same_block_is_not_found_and_the_block_writes_nothing(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _store_document(simple_store, name="before")
+        bystander = SimpleEntity(id=MainId(), name="bystander")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with provider.unit_of_work():
+                uow = provider.current_transaction()
+                await simple_store.set(
+                    document_id=simple_store.to_document_id(bystander.id), document_data=bystander, uow=uow
+                )
+                await simple_store.delete(document_id=document_id, uow=uow)
+                await simple_store.update_fields(document_id=document_id, field_updates={"name": "after"}, uow=uow)
+
+        assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
+        assert (await simple_store.get(document_id=document_id)).name == "before"
+        assert await simple_store.count() == 1
+
+    async def test_update_fields_after_a_set_in_the_same_block_lands(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        entity = SimpleEntity(id=MainId(), name="created")
+        document_id = simple_store.to_document_id(entity.id)
+
+        async with provider.unit_of_work():
+            uow = provider.current_transaction()
+            await simple_store.set(document_id=document_id, document_data=entity, uow=uow)
+            await simple_store.update_fields(document_id=document_id, field_updates={"name": "updated"}, uow=uow)
+
+        assert (await simple_store.get(document_id=document_id)).name == "updated"
+
     async def test_blocks_adding_array_members_to_one_document_keep_every_member_once_conflicts_rerun(
         self, provider: ICloudProvider, simple_store: SimpleStore
     ) -> None:

@@ -90,6 +90,8 @@ class LocalDatabase:
                     public_message="Error connecting to the database. Probably temporary! Please try again.",
                 )
 
+        cls.refuse_updates_of_absent_documents(transaction)
+
         for buffered in transaction.writes:
             if buffered.operation == "delete":
                 cls.remove(collection_id=buffered.collection_id, document_id=buffered.document_id)
@@ -105,6 +107,24 @@ class LocalDatabase:
                     collection_id=buffered.collection_id,
                     document_id=buffered.document_id,
                     data=apply_field_updates({} if stored is None else stored.data, buffered.payload or {}),
+                )
+
+    @classmethod
+    def refuse_updates_of_absent_documents(cls, transaction: LocalTransaction, /) -> None:
+        present: dict[tuple[str, str], bool] = {}
+        for buffered in transaction.writes:
+            key = (buffered.collection_id, buffered.document_id)
+            if buffered.operation == "delete":
+                present[key] = False
+            elif buffered.operation == "set":
+                present[key] = True
+            elif not present.setdefault(
+                key, cls.read(collection_id=buffered.collection_id, document_id=buffered.document_id) is not None
+            ):
+                raise ApplicationError(
+                    error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+                    message=f"{buffered.collection_id} entity with ID {buffered.document_id} not found",
+                    public_message="The requested resource was not found",
                 )
 
     @classmethod
