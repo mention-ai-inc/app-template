@@ -4,6 +4,7 @@ import logging
 import os
 import signal
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -26,6 +27,8 @@ DOCUMENT_TYPE = f"{SERVICE}_commands"
 POLL_SECONDS = 0.01
 MAX_BACKOFF_SECONDS = 0.04
 RUN_TIMEOUT_SECONDS = 5
+RENEWAL_SECONDS = 0.02
+LONGER_THAN_A_RENEWAL_SECONDS = 0.1
 
 type Respond = Callable[[str, list[str]], Awaitable[int]]
 
@@ -71,6 +74,7 @@ class Pool:
         )
         monkeypatch.setattr("control_plane_provider_azure.pools.CHANGE_FEED_POLL_SECONDS", POLL_SECONDS)
         monkeypatch.setattr("control_plane_provider_azure.pools.CHANGE_FEED_MAX_BACKOFF_SECONDS", MAX_BACKOFF_SECONDS)
+        monkeypatch.setattr("control_plane_provider_azure.pools.LEASE_RENEWAL_SECONDS", RENEWAL_SECONDS)
         containers: dict[str, Any] = {SERVICE: feed, LEASES: self.leases}
 
         def container(name: str) -> Any:
@@ -182,3 +186,62 @@ class TestProgress:
         await pool.run(a_trigger([], respond))
 
         assert len(set(polls)) == 3
+
+
+class TestTheLeaseDuringABatch:
+    async def test_is_renewed_while_a_handler_outlasts_the_renewal_interval(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[change("a")]]))
+        etags: list[str] = []
+
+        async def respond(_: str, __: list[str]) -> int:
+            etags.append(pool.leases.items[TRIGGER]["_etag"])
+            await asyncio.sleep(LONGER_THAN_A_RENEWAL_SECONDS)
+            etags.append(pool.leases.items[TRIGGER]["_etag"])
+            terminate_this_process()
+            return 200
+
+        await pool.run(a_trigger([], respond))
+
+        assert etags[0] != etags[1]
+
+    async def test_taken_over_mid_batch_stops_delivery_before_the_next_item(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[change("a"), change("b")]]))
+
+        async def respond(_: str, __: list[str]) -> int:
+            pool.leases.items[TRIGGER] = {
+                "id": TRIGGER,
+                "continuation": "theirs",
+                "owner": "another replica",
+                "renewedAt": datetime.now(UTC).isoformat(),
+                "_etag": "taken",
+            }
+            await asyncio.sleep(LONGER_THAN_A_RENEWAL_SECONDS)
+            asyncio.get_running_loop().call_later(LONGER_THAN_A_RENEWAL_SECONDS, terminate_this_process)
+            return 200
+
+        received: list[str] = []
+        await pool.run(a_trigger(received, respond))
+
+        assert received == ["a"]
+        assert pool.continuation == "theirs"
+
+    async def test_a_stopping_pool_delivers_nothing_after_the_item_in_flight(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[change("a"), change("b")]]))
+
+        async def respond(_: str, __: list[str]) -> int:
+            terminate_this_process()
+            await asyncio.sleep(LONGER_THAN_A_RENEWAL_SECONDS)
+            return 200
+
+        received: list[str] = []
+        await pool.run(a_trigger(received, respond))
+
+        assert received == ["a"]
+        assert pool.continuation is None
+        assert pool.leases.items[TRIGGER]["owner"] is None

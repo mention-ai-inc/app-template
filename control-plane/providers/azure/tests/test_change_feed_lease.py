@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -99,6 +100,17 @@ class TestOneReaderPerTrigger:
 
         assert await successor.acquire()
         assert successor.continuation == "after-batch"
+
+    async def test_a_renewal_racing_a_recorded_continuation_keeps_the_lease_and_the_continuation(
+        self, container: LeaseContainer, clock: Clock
+    ) -> None:
+        holder = a_lease(container, clock, "old")
+        await holder.acquire()
+
+        await asyncio.gather(holder.renew(), holder.record("after-page"))
+
+        assert holder.held
+        assert container.items[LEASE_ID]["continuation"] == "after-page"
 
     async def test_a_lease_written_before_ownership_is_taken_with_its_continuation(
         self, container: LeaseContainer, clock: Clock

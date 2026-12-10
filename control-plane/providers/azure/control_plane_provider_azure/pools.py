@@ -36,6 +36,7 @@ RECEIVE_WAIT_SECONDS = 5
 CHANGE_FEED_POLL_SECONDS = 2
 CHANGE_FEED_MAX_BACKOFF_SECONDS = 60
 CHANGE_FEED_PAGE_SIZE = 100
+LEASE_RENEWAL_SECONDS = 10
 DRAIN_TIMEOUT_SECONDS = 30
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
@@ -369,7 +370,7 @@ class AzurePoolDriver:
                     continue
                 try:
                     delivered = await self.__deliver_changes(
-                        client=client, container=container, source=source, lease=lease
+                        client=client, container=container, source=source, lease=lease, stopping=stopping
                     )
                 except LeaseLostError:
                     logger.info(f"{source.route_name} lost its change feed lease to another replica")
@@ -391,9 +392,43 @@ class AzurePoolDriver:
             await lease.release()
 
     async def __deliver_changes(
-        self, *, client: httpx.AsyncClient, container: ContainerProxy, source: ChangeFeedSource, lease: ChangeFeedLease
+        self,
+        *,
+        client: httpx.AsyncClient,
+        container: ContainerProxy,
+        source: ChangeFeedSource,
+        lease: ChangeFeedLease,
+        stopping: asyncio.Event,
     ) -> int:
         await lease.renew()
+        heartbeat = asyncio.create_task(self.__renew_while_delivering(lease=lease, source=source))
+        try:
+            return await self.__deliver_pages(
+                client=client, container=container, source=source, lease=lease, stopping=stopping
+            )
+        finally:
+            heartbeat.cancel()
+            await asyncio.wait([heartbeat])
+
+    async def __renew_while_delivering(self, *, lease: ChangeFeedLease, source: ChangeFeedSource) -> None:
+        while lease.held:
+            await asyncio.sleep(LEASE_RENEWAL_SECONDS)
+            try:
+                await lease.renew()
+            except LeaseLostError:
+                return
+            except Exception as error:
+                logger.warning(f"{source.route_name} could not renew its change feed lease; retrying: {error}")
+
+    async def __deliver_pages(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        container: ContainerProxy,
+        source: ChangeFeedSource,
+        lease: ChangeFeedLease,
+        stopping: asyncio.Event,
+    ) -> int:
         continuation = lease.continuation
         feed = (
             container.query_items_change_feed(continuation=continuation, max_item_count=CHANGE_FEED_PAGE_SIZE)
@@ -405,6 +440,10 @@ class AzurePoolDriver:
         pages = cast(AsyncPageIterator[dict[str, Any]], feed.by_page())
         async for page in pages:
             async for item in page:
+                if stopping.is_set():
+                    return delivered
+                if not lease.held:
+                    raise LeaseLostError(source.route_name)
                 if item.get(DOCUMENT_TYPE_FIELD) != source.document_type:
                     continue
                 response = await client.post(source.path, json=item)

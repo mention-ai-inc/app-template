@@ -138,6 +138,13 @@ page, so the items of the failed page that were delivered before it are sent aga
 or dead-letters a change: an item that never succeeds blocks its trigger, and everything after it,
 until the handler accepts it or someone intervenes, and the error log is how that shows.
 
+While a batch is being delivered the pool renews the lease every 10 seconds, under its etag, so a
+handler that runs longer than the lease's 30-second expiry does not let another replica take over.
+Renewals and recorded continuations share one lock, so neither sends a stale etag. Before each item
+the pool checks that it still holds the lease and that it is not stopping; a replica that lost the
+lease, or is stopping, delivers nothing after the item in flight and records nothing for the
+unfinished page.
+
 **A delivery's context is read back by the provider** (`docs/ports-and-adapters.md`, section 12).
 A listener's post is the flat `data`/`attributes`/`message_id`/`publish_time` body the driver builds;
 `ServiceBusEventBus.delivered_attributes` reads it with `ServiceBusMessageBody`, the model

@@ -147,6 +147,7 @@ class LeaseContainer:
         self, *, item: str, body: dict[str, Any], etag: str, match_condition: MatchConditions
     ) -> dict[str, Any]:
         assert match_condition == MatchConditions.IfNotModified
+        await asyncio.sleep(0)
         if item not in self.items:
             raise CosmosResourceNotFoundError()
         if self.items[item]["_etag"] != etag:
