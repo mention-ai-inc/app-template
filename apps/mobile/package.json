@@ -10,7 +10,8 @@
     "type-check": "tsc --noEmit",
     "format": "prettier --write .",
     "format-check": "prettier --check .",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "check-bundle": "expo export --platform ios --output-dir node_modules/.check-bundle"
   },
   "dependencies": {
     "@babel/runtime": "^7.29.2",
