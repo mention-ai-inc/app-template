@@ -42,7 +42,9 @@ never edit the shared file here.
   resources it creates, and `""` is production.
 - **Pools pull.** SQS has no push delivery, so a pool long-polls its queue and replays the message
   into its own FastAPI app in process. `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON` and
-  `SQS_TRIGGER_QUEUES_JSON` are how it finds its sources.
+  `SQS_TRIGGER_QUEUES_JSON` are how it finds its sources. Every pool task gets all three, and a queue
+  binds to a route of its own kind only (`/commands`, `/events`, `/triggers`), so an executor and a
+  listener that share a name never poll each other's queues.
 - **The change feed takes a hop.** DynamoDB Streams cannot deliver to a queue on their own, so
   `modules/dynamodb-stream-trigger` runs the stream through an EventBridge Pipe into SQS, and the
   pool reads it like any other source.

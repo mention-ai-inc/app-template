@@ -11,6 +11,7 @@ from typing import Any, Literal, cast
 import httpx
 from fastapi import FastAPI
 
+from control_plane.conventions import COMMAND_PATH_PREFIX, EVENT_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane_provider_aws.clients import client
@@ -22,6 +23,11 @@ QUEUE_ENVIRONMENT_VARIABLES: dict[ComponentKind, str] = {
     "executor": "SQS_EXECUTOR_QUEUES_JSON",
     "listener": "SQS_LISTENER_QUEUES_JSON",
     "trigger": "SQS_TRIGGER_QUEUES_JSON",
+}
+ROUTE_PATH_PREFIXES: dict[ComponentKind, str] = {
+    "executor": COMMAND_PATH_PREFIX,
+    "listener": EVENT_PATH_PREFIX,
+    "trigger": TRIGGER_PATH_PREFIX,
 }
 POOL_BASE_URL = "http://pool.invalid"
 DEFAULT_CONCURRENCY = 80
@@ -73,7 +79,7 @@ class SqsPoolDriver:
             declared: dict[str, Any] = json.loads(os.getenv(variable, "{}"))
             for key, value in declared.items():
                 path = routes.get(key.split(":", 1)[-1])
-                if path is None:
+                if path is None or not path.startswith(f"{ROUTE_PATH_PREFIXES[kind]}/"):
                     continue
                 queue_urls: list[Any] = value if isinstance(value, list) else [value]
                 found.extend(
