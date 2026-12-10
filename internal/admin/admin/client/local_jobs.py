@@ -20,7 +20,7 @@ import os
 import shlex
 
 from admin.common.environment import feature_environment
-from admin.seed.runner import run_seed
+from admin.seed.audited import run_audited_seed
 from admin.server.jobs import job_name
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.providers.local.jobs import LocalJobRunner
@@ -80,7 +80,9 @@ async def _run_backfill(args: list[str]) -> None:
 
 
 async def _run_seed(args: list[str]) -> None:
-    await run_seed(organization_id=_option(args, "--organization-id"))
+    await run_audited_seed(
+        organization_id=_option(args, "--organization-id"), requested_by=_option(args, "--requested-by")
+    )
 
 
 def _option(args: list[str], name: str, /) -> str | None:

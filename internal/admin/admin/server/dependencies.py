@@ -2,10 +2,10 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from admin.server.audit import AdminAuditor
 from admin.server.catalogue import BackfillCatalogue
 from admin.server.jobs import JobLauncher
 from control_plane.application.ports.logs import ILogReader
+from control_plane.infrastructure.audit.admin_operations import AdminAuditor
 from control_plane.infrastructure.audit.publisher import AuditEventPublisher
 from control_plane.providers.registry import get_cloud_provider
 
