@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from control_plane.domain.entities import Entity
 from control_plane.domain.value_objects.core import (
     IDValueObject,
@@ -43,6 +45,10 @@ class MainEntity(Entity[MainId]):
 
 class SimpleEntity(Entity[MainId]):
     name: str = ""
+
+
+class ExpiringEntity(Entity[MainId]):
+    ttl: datetime
 
 
 class MockPartitionKey(IDValueObject):

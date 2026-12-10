@@ -15,6 +15,7 @@ GUIDANCE = (
     "docs/add-service.language.md",
     "backfills/pyproject.toml",
     "infrastructure/docker/services/Dockerfile",
+    "infrastructure/docker/apps/Dockerfile",
     ".agents/rules.provider.json",
     ".agents/skills/deploy-branch/SKILL.md",
     ".cursor/skills/deploy-branch/SKILL.md",
@@ -176,6 +177,7 @@ def test_language_may_add_guidance_and_cloud_may_add_docs(repository: Path) -> N
             "docs/add-service.language.md": "",
             "backfills/pyproject.toml": "",
             "infrastructure/docker/services/Dockerfile": "",
+            "infrastructure/docker/apps/Dockerfile": "",
         },
     )
     on_branch(
@@ -220,6 +222,19 @@ def test_leaf_manifests_are_verified(repository: Path) -> None:
         "must hold exactly one Python provider named gcp, found ['aws', 'gcp']",
         "infrastructure/cli/provider/project.json names cloud 'aws', expected 'gcp'",
     ]
+
+
+def test_backend_apps_are_product_code_not_language_files(repository: Path) -> None:
+    on_branch(repository, "lang/python", "Stray app", {"apps/channels/pyproject.toml": "[project]\n"})
+    assert findings(repository)["lang/python"] == [
+        "adds apps/channels/pyproject.toml, which a language branch does not own"
+    ]
+
+
+def test_apps_image_slot_readme_is_required_on_main(repository: Path) -> None:
+    git(repository, "rm", "--quiet", "infrastructure/docker/apps/README.md")
+    git(repository, "commit", "--quiet", "--message", "Drop the apps image slot README")
+    assert findings(repository)["main"] == ["slot README infrastructure/docker/apps/README.md is missing"]
 
 
 def test_missing_slot_readme_on_main_is_reported(repository: Path) -> None:

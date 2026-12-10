@@ -36,7 +36,7 @@ Roughly 3,450 lines. What matters is not the volume but which of three groups a 
 | --- | --- | --- | --- |
 | Adapters already | `infrastructure/cloud/*.py`, `persistence/firestore.py`, `persistence/firestorage.py` | ~1,630 | Move to a provider package, satisfy a port. No redesign. |
 | Generic code importing concretes | `repository.py`, `outbox.py`, `unit_of_work.py`, `audit/publisher.py`, `persistence/storage.py`, `application/events.py`, `application/triggers.py`, `presentation/service/triggers/*`, `presentation/api/commands.py`, `presentation/auth/{direct,impersonation}.py` | ~1,400 | Invert. This is the work. |
-| Admin control plane | `admin/client/api.py`, `admin/common/environment.py`, `admin/server/{auth,dependencies,jobs}.py`, `admin/server/routers/runs.py` | ~420 | Done after stage 6, behind its own three ports. See section 2. |
+| Admin control plane | `internal/admin/admin/client/api.py`, `internal/admin/admin/common/environment.py`, `internal/admin/admin/server/{auth,dependencies,jobs}.py`, `internal/admin/admin/server/routers/runs.py` | ~420 | Done after stage 6, behind its own three ports. See section 2. |
 
 Three subsystems that look cloud-coupled and are not, and so are out of scope entirely:
 
@@ -81,6 +81,19 @@ Optimistic concurrency is the contract all four stores can honour:
 
 It also preserves the read-before-write discipline the codebase already enforces, so
 `read-after-write.md` stays true as written and `FakeTransactionState` keeps catching the same bug.
+
+A stale transaction never commits over a document created again since it read it. When a block has
+read a document and someone else deletes (or expiry purges) and re-creates it before the commit, one
+of two things happens: the re-creation lands and the block's commit fails with `TRANSACTION_CONFLICT`
+exactly as an overwrite would, or the outside write is refused (`TRANSACTION_CONFLICT` or an
+`InfrastructureError`) and the block commits. Both landing is never allowed. On an optimistic store
+(local, DynamoDB, Cosmos DB) the re-creation lands and the block conflicts, so the version token must
+never repeat for a document id: a counter that restarts at re-creation would let the stale commit
+through. Cosmos DB's ETag never repeats; the local provider keeps a version per collection and
+document id that survives removal and expiry; a DynamoDB adapter whose version attribute starts again
+at 1 on create must not. Firestore is lock-based: the block's read locks the document, so the outside
+delete waits for the lock, times out, and the block commits. `TestOptimisticConcurrency` holds every
+provider to it.
 
 The cost is one schema change on GCP: repartition the `commands` collection by `OrganizationID` so a
 unit of work stays within one partition. That is free in a template and a data migration in a live
@@ -127,7 +140,7 @@ process on AWS and Azure where a serverless push would have been cheaper.
 
 ### Admin is a control plane, not a request path
 
-`CloudRun`, `CloudLogging` and the project-number IAP verification in `admin/admin/server/auth.py`
+`CloudRun`, `CloudLogging` and the project-number IAP verification in `internal/admin/admin/server/auth.py`
 were deferred through stages 1 to 6, because they are the control plane rather than the request path
 and nothing in a service depended on them. They were done afterwards, as their own pass, behind
 `IJobRunner`, `ILogReader` and `IOperatorAuth`.
@@ -154,7 +167,7 @@ already provider-neutral and do not change.
 | `IDocumentChangeFeed` | `FirestoreDocument` in `application/triggers.py` | Parses the after-image out of whatever the provider delivers, and hosts the pump. |
 | `IBlobStore` | `Storage` | `ServiceBucket` in `persistence/storage.py` is already close to the port. Presigned URLs go through `IIdentity`. |
 | `ISecretStore` | `SecretManager` | Small and uncontroversial. |
-| `IIdentity` | `AuthenticatedClient`, `IAM` | Access token for an audience, sign a JWT, resolve a service's identity. Feeds `presentation/auth/impersonation.py` and blob presigning. |
+| `IIdentity` | `AuthenticatedClient`, `IAM` | Access token for an audience, sign a JWT, resolve a service's identity. Feeds `presentation/auth/impersonation.py`, `presentation/auth/client.py` and blob presigning. |
 | `IRuntimeContext` | `get_project_id()`, `REGION`, `PROJECT_NUMBERS_BY_ID`, `scope_resource_name` | Unblocks `presentation/auth/direct.py`, whose `JWK_DOMAINS_BY_PROJECT` is keyed by GCP project id. |
 
 Two renames fall out of this and touch files outside `library/`:
@@ -197,8 +210,8 @@ requires, and it keeps the SDKs out of `control-plane/pyproject.toml`.
 
 **Installation hooks on `main`.** `infrastructure/cli/env-setup/install-cloud-providers` and the
 `Dockerfile`s loop over `control-plane/providers/*/pyproject.toml`. The hooks stay on `main`; all
-are no-ops when only `local` is present. `m update-local-dependencies` copies provider packages into
-dependent virtual environments the same way it copies `control-plane` and `library`.
+are no-ops when only `local` is present. Provider packages are installed editable into dependent
+virtual environments, the same way `control-plane` and `library` are.
 
 ## 5. The `local` provider
 
@@ -217,6 +230,12 @@ This is what keeps the ports honest. Without it, `main` has ports that nothing i
 to tell whether they are implementable; with it, `main` is runnable rather than merely testable, the
 conformance suite in section 6 has a reference implementation, and every future port change is
 proved against two adapters before it is merged.
+
+Its state lives in the process. `LocalIdentity` generates an RSA key per identity the first time it
+signs for or is asked about that identity and signs `RS256` with it, so impersonation and calls
+between deployables authenticate locally as they do in the cloud; but a token it signs is verifiable
+only in the process that signed it, and none survives a restart. The same holds for its documents,
+messages and blobs.
 
 `control-plane/tests/providers/local/` covers it directly, and
 `control-plane/tests/application/ports/test_conformance.py` holds both adapter sets to the same
@@ -291,9 +310,12 @@ had never run.
 declared partition key moves no data. Doing it properly changes collection layout, which the GCP
 branch's Eventarc triggers are keyed on, so it belongs with the Cosmos adapter.
 
-**There is no emulator.** Nothing in the repository runs one, and CI runs only `m init` and
-`m run-checks`. Stage 5 cannot check GCP against an emulator without first introducing one, which is
-CI work on a cloud branch.
+**Provider suites run against emulators where one exists.** `main`'s pull-request checks run
+`m init`, the setup, launcher and export tests, `m check-agent-parity`, `m check-api-contract` and
+`m run-checks`. Each cloud branch's pull-request checks also run `m run-tests-backend`, which runs
+its provider suite: AWS's against a moto server, GCP's Firestore conformance against the Firestore
+emulator when one is available; and with a feature environment they create it and run
+`m validate-data` against it.
 
 ## 8. Risks and follow-ups
 
@@ -301,11 +323,9 @@ CI work on a cloud branch.
 `_write_pbs`, `_database_string`, and `_rpc_metadata` directly. It works, but nothing about it
 generalises, and it limits what the commit port can promise. Read it before designing `ITransaction`.
 
-**Stale virtual environments.** `.agents/rules/library-dependency-sync.md` exists because this trap
-recurs, and stage 4 made it worse by adding a second local distribution. Every symptom looks like a
-real result. `m update-local-dependencies` now refreshes each `control-plane/providers/*` package
-into every dependent environment, and refreshes `control-plane` inside each provider's own
-environment as well.
+**Stale virtual environments.** Built copies of `control-plane`, `library` and the providers in
+dependent environments went stale after every edit, and every symptom looked like a real result.
+They are now editable installs, so an edit is live everywhere with no sync step.
 
 **The commands repartition.** Section 2 changes the partition key of the `commands` collection.
 Harmless in a fresh template, a migration anywhere it has already been deployed. Not yet done, and
@@ -316,3 +336,269 @@ that pass turned up. `library/library/infrastructure/cloud/` had survived only b
 it, so it left `main` with admin; and the CLI's route to a feature environment had to change, because
 GCP's answer — impersonate the terraform service account for an IAP token — has no AWS or Azure
 equivalent. The CLI now launches jobs through the ports rather than through the API.
+
+## 9. Persistence contracts added after the cut
+
+The product the template was cut from later gained persistence mechanics the first set of ports could
+not express: outbox writes that must not duplicate on a re-delivered trigger, "create only if absent"
+under concurrency, field-limited reads, de-duplicated task submission, document expiry, and work that
+runs only once a unit of work has committed. The ports now carry them. The conformance suite holds
+every provider to each one.
+
+### Create if absent
+
+`IDocumentStore.create(*, document_id, document_data) -> bool` writes the document only if no
+document with that id exists, and answers whether it wrote it. It is one atomic conditional write and
+never joins a unit of work. Of any number of concurrent creators of the same id exactly one gets
+`True`; the rest get `False`, and the stored document is the winner's, never overwritten. A model
+with subentities is refused with `InfrastructureError(ENVIRONMENT_ERROR)`: a document and its
+subcollections are never created in one conditional write on every backend.
+
+Inside a unit of work, create-if-absent is `exists(uow=...)` followed by `set(uow=...)`, which the
+absent read below makes safe. There is deliberately no transactional `create`: it would be a second
+path to the same guarantee that every adapter would have to implement.
+
+### Absent reads
+
+`IDocumentStore.exists(*, document_id, uow=None)` takes a unit of work like every other read. Inside
+one it records what it saw, present or absent, so a write the block makes after seeing a document
+absent never overwrites a document someone else created in between. That extends the guarantee
+existing reads gave present documents to absent ones, and it is what makes "create it unless it
+exists" (`exists` then `set` in one block) safe when it races another block or an outside `create`:
+at most one contender writes the document, and what is stored is that contender's document in full.
+
+Which contender loses is the backend's choice. On an optimistic store (local, DynamoDB, Cosmos DB)
+the block that commits second fails with `TRANSACTION_CONFLICT`. On a lock-based store (Firestore)
+the block holds a lock on the absent document, so the outside writer may be the loser — its `create`
+waits and then answers `False`, or fails — and two blocks holding read locks can deadlock so that
+both fail with `TRANSACTION_CONFLICT` and nobody has written yet. A block that loses always fails with
+`TRANSACTION_CONFLICT`; an outside `create` that loses answers `False` or fails. Retrying the
+conflicted contenders, as the request-level retry does, settles on exactly one writer.
+
+### Field updates
+
+`update_fields` calls on one document inside one unit of work compose in call order: a field a later
+call names takes its value, and the fields only an earlier call names are kept. An adapter whose
+transactional batch allows one operation per item merges them. `mutate_fields` applies each
+`Increment` atomically at the store, so concurrent increments lose no update. `TestUpdateFields` and
+`TestFieldWrites`.
+
+### Field queries
+
+`IDocumentStore.query_fields(*, fields, filters=None) -> list[dict[str, Any]]` returns one record per
+matching document holding only the requested fields. A field a document lacks is left out of its
+record. Order is unspecified. It reads outside any unit of work. Values come back in the port's
+`Primitive` form, so an adapter converts back whatever it stored natively, `ttl` included. Subentity
+fields are not selectable.
+
+### Expiry: the `ttl` field
+
+`EXPIRY_FIELD = "ttl"` in `ports/documents.py` is the expiry contract. A document whose `ttl` field
+holds a timezone-aware `datetime` expires at that instant; a document without one, or with `None`,
+never does. The adapter owns the stored representation and must store it in exactly the form its
+backend's native expiry acts on, and convert it back to the same aware `datetime` on every read path
+(`get`, `get_many`, `query`, `query_one`, `query_fields`):
+
+| Store | Stored as | Backend setting |
+| --- | --- | --- |
+| local | the `datetime` itself | purged on the next access to it or its collection |
+| Firestore | `Timestamp` | a TTL policy on field `ttl` for the collection group |
+| DynamoDB | `Number`, whole epoch seconds | table TTL enabled on attribute `ttl` |
+| Cosmos DB | integer `ttl`, seconds after the item's `_ts` | container default TTL on (`-1`) |
+
+A store that keeps whole seconds rounds the instant up, so a record never expires early and reads back
+at most one second later than it was written.
+
+Serialising the `datetime` as an ISO string, the default for a JSON-shaped store, stores something no
+backend ever expires. Backends purge on their own schedule — Firestore within about a day, DynamoDB
+within a few days — so an expired document may still be read, and still makes `create` answer
+`False`, until it is gone. A caller that cares compares `ttl` itself. Cosmos measures `ttl` from the
+last write, so its adapter must also keep the absolute instant to give back the same `datetime`.
+
+### Named tasks
+
+`ITaskQueue.add_task(..., name=None)` takes an optional name. Two tasks with the same name for the
+same `handled_by` and `task` are delivered once: the second call is accepted and dropped, returns `None`
+and raises nothing, because a re-submission is the case it exists for and the caller treats it as
+success. A named task with a `scheduled_time` must be both de-duplicated and delivered no earlier
+than that time: the outbox submits every delayed command that way (name = command id, schedule =
+now plus its delay). An adapter whose queue cannot do both natively keeps the delay and
+de-duplicates the name itself; it never drops either. Unnamed tasks are never de-duplicated. A name must match `TASK_NAME_PATTERN`
+(`[A-Za-z0-9_-]{1,128}`, the characters and length Cloud Tasks, SQS and Service Bus all accept); any
+other is refused with `InfrastructureError(VALIDATION_ERROR)` before anything is sent. The guarantee
+holds for at least five minutes after the first submission, the shortest window any backend offers
+(SQS FIFO); Cloud Tasks keeps a name for about an hour after the task finishes.
+
+### After-commit callbacks and the active transaction
+
+`control_plane/infrastructure/unit_of_work.py` is provider-neutral and built on
+`ICloudProvider.unit_of_work()` and `current_transaction()`; no provider implements anything for it.
+
+- `after_commit(callback)` registers an async callback on the innermost open `unit_of_work()`.
+  Callbacks run once that block's transaction has committed, in registration order, outside the
+  transaction. A block that raises — the use case's own error or a commit conflict — drops them. A
+  retry is a new block, so it runs only the callbacks it registers itself. An inner `unit_of_work()`
+  is a transaction of its own and runs its callbacks when it commits, before the outer block's. A
+  callback that raises stops the ones after it; the transaction has already committed. Registering
+  with no block open raises `InfrastructureError(ENVIRONMENT_ERROR)`.
+- `collect_after_commit()` is the collecting half on its own, for a test double that opens no
+  transaction.
+- `active_uow()` answers the transaction of the innermost open `unit_of_work()`, or `None` outside
+  one, for a read that joins a transaction when there is one (`Repository.exists`). It needed no new
+  provider method: `unit_of_work()` records what `current_transaction()` returned when it opened.
+  Code that opens `provider.unit_of_work()` directly, as the conformance suite does, is not seen by
+  it. `get_current_uow()` still raises outside a block.
+
+### Adapter checklist
+
+What each cloud provider must now implement, and the conformance classes that check it:
+
+1. `create` on every `IDocumentStore` (including the blob-backed one), with no `uow` parameter: one
+   atomic conditional create (Firestore `create`, DynamoDB `PutItem` with `attribute_not_exists`,
+   Cosmos `create_item` catching 409). `TestCreateIfAbsent`.
+2. `exists(..., uow=None)`: inside a unit of work it obeys the read-before-write guard and records the
+   read; an absent read becomes a commit-time condition that the document is still absent
+   (DynamoDB `ConditionCheck` with `attribute_not_exists`, Cosmos a batch operation that fails if the
+   item appeared, Firestore a transactional read), and a failed condition raises
+   `ApplicationError(TRANSACTION_CONFLICT)`. This is the transactional create-if-absent path. The
+   suite asserts safety, not which contender loses: after blocks that all saw the document absent
+   race each other, or one races an outside `create`, at most one has written, the stored document is
+   that one's in full, every losing block raised `TRANSACTION_CONFLICT`, and an outside loser answered
+   `False` or failed; once the conflicted contenders are retried there is exactly one writer. A
+   lock-based backend may make the outside writer the loser, or abort every block in a deadlock.
+   `TestAbsentReads`.
+3. `query_fields`: a projection query (Firestore `select`, DynamoDB `ProjectionExpression`, Cosmos
+   `SELECT c.a, c.b`) whose values are converted back to the port's form. `TestFieldQuery`.
+4. `ttl`: stored natively as in the table above on every write path (`set`, `create`, `set_merge`,
+   `field_set`, `mutate_fields`, `update_fields`), converted back on every read path, and the
+   backend's expiry enabled in the provider's Terraform. The provider supplies an `ExpiryProbe` in its
+   `ProviderUnderTest`: `read_stored_expiry(collection_id, document_id)` returns the raw stored value
+   and `is_native_expiry(raw, expires_at)` says whether it is the backend's native form of that
+   instant. A provider without a probe fails, it does not skip. `TestExpiry`.
+5. `add_task(..., name=None)`: validate the name, then de-duplicate by `(handled_by, task, name)` — Cloud
+   Tasks task name (409 is success), Service Bus `MessageId` with duplicate detection on (window of at
+   least five minutes), SQS `MessageDeduplicationId` on a FIFO queue. A named task with a
+   `scheduled_time` must honour both. SQS FIFO queues accept no per-message delay, so an AWS adapter
+   sends scheduled tasks to a standard queue and de-duplicates the name itself (a conditional write
+   on the name before sending). The provider's `RecordedTask` carries the name. `TestNamedTasks`, which
+   also sends one name to two handlers (`notes` and `other`), so the harness provisions a queue for
+   `other` too.
+6. Nothing for `after_commit` or `active_uow`, but `TestAfterCommit` runs against every provider
+   through the registry, so a provider whose `unit_of_work()` does not commit before it returns, or
+   does not raise on a conflict, fails it.
+
+## 10. Commands handled by apps, and calls between deployables
+
+A deployable that owns no aggregates is an app (`apps/<name>`, the `App` enum beside `Service`), and
+it can handle commands. One port change follows.
+
+### The task queue addresses a handler
+
+`ITaskQueue.get_url` and `add_task` take `handled_by` where they took `service`: the `Service` or
+`App` value that handles the task. A named task is de-duplicated by `(handled_by, task, name)`. An
+adapter resolves the handler's queue, URL and invoking identity from that one value; where a cloud
+names an app's resources differently from a service's, it tells them apart with `App.includes(name)`,
+never by a list of its own. The `submit_command` trigger passes the command's `handled_by`, the
+command id as the task name, and an `x-organization-id` header the executor's error handling reads.
+
+### Calls between deployables
+
+`presentation/auth/client.py` authenticates a request from another of our deployables with the
+mechanism impersonation already uses, and adds nothing to the port. `client_token(caller=, called=)`
+signs a short-lived JWT with the caller's own identity (`IIdentity.sign_jwt`, `iss` its
+`service_identity`, `aud` `audience_of(called)`). `client_of(called, callers=[...])` refuses any
+issuer that is not the `service_identity` of one of `callers` before fetching keys, then verifies
+the signature against that issuer's `verifying_keys`, the audience and the expiry, and remembers the
+caller on the request (`remember_deployable_caller`) so caller-scoped mechanisms such as idempotency
+keys tell deployables apart.
+
+`presentation/auth/tokens.verified_identity_claims(token, issuers=, audience=)` is the one
+verification both it and `get_impersonated_user` go through, and both arguments are required:
+
+- the issuer must be one of `issuers`, checked before any key is fetched. `client_of` passes its
+  `callers`; `get_impersonated_user` passes every deployable of this deployment (`Service` and `App`,
+  through `client.deployables_by_identity`), so no other identity that can sign on the cloud — any
+  other service account, role or key in the project — can mint a token for a person;
+- the `alg` header must be in `SIGNING_ALGORITHMS` (`RS256` only, what all three clouds' identity
+  adapters sign with: GCP IAM `signJwt`, AWS KMS `RSASSA_PKCS1_V1_5_SHA_256`, Key Vault `RS256`), so
+  `none` and HMAC algorithms are refused before any key is fetched;
+- the token must carry `iss`, `aud`, `iat` and `exp`, name `audience`, and not have expired.
+
+An impersonation token (`generate_impersonation_token`) is signed for `IMPERSONATION_AUDIENCE`
+(`{DOMAIN}/impersonation`) and lives `IMPERSONATION_TOKEN_LIFETIME` (15 minutes); a client token is
+signed for `audience_of(called)` and lives an hour. Neither is accepted as the other.
+`get_impersonated_user(request=, token=)` remembers the impersonated person as the request's caller.
+
+### Adapter checklist
+
+1. `ITaskQueue`: rename the `service` parameter of `get_url` and `add_task` to `handled_by`, and the
+   `RecordedTask` field the provider fills to `handled_by`. A handler that `App.includes` is routed
+   to the app's queue, URL and invoker identity. `TestTaskUrls`, `TestEnqueueing`, `TestNamedTasks`.
+2. `IIdentity`: no new method. `service_identity(service=...)` takes any deployable name, an `App`
+   value included, and `sign_jwt` and `verifying_keys` must work for that identity as they do for a
+   service's; an adapter that derives identities differently for apps does so here.
+3. `IIdentity.sign_jwt` signs with `RS256`, puts a `kid` header that is a key of
+   `verifying_keys(identity=...)` for the same identity, and keeps the payload's `aud`, `iat` and
+   `exp` as given. `TestVerifyingKeys` signs a token and verifies it with `verified_identity_claims`
+   against the provider's own `verifying_keys`, so a provider whose keys cannot verify its own
+   signatures fails rather than being mocked around.
+
+## 11. Idempotency keys
+
+A route can honour an `Idempotency-Key` header so a client that retries a request it never heard
+back from gets the first answer instead of a second effect. It is built on the document store port
+and adds nothing to it.
+
+### What a route declares
+
+`presentation/idempotency.idempotent(at_most_once=...)` puts `x-idempotency: {"at_most_once": bool}`
+on the route's operation; merge it with `tool(...)` or `withheld_words()` into one `openapi_extra`.
+Every non-read tool route (`x-tool` on anything but GET, HEAD, OPTIONS) honours the header without
+declaring it, as `at_most_once: false`. A client sends the header on every non-read tool call; the
+manifest needs nothing from `x-idempotency`. `ExceptionHandlingRoute` wraps a declaring route's
+endpoint, so services do nothing else.
+
+A key identifies a request by `sha256` of the path, the caller and the key. The caller is the
+person `caller_of(request)` remembers (organization and user; `get_impersonated_user` and the
+library's `get_user` remember one), else the deployable `client_of` remembered, else the unverified
+token's organization (`organization_id` or `org_id`) and subject (`sub`, `uid` or `iss`, so every
+authenticated caller has one): the same key from another
+member, organization or route is a different request. The body is not part of it. A first request
+claims the key, and a 2xx answer of at most `IdempotencyKeyPolicy.MAX_KEPT_BYTES` (280 000, so its
+base64 fits a DynamoDB item) is kept; a repeat is answered with it and `Idempotent-Replayed: true`
+without running the handler. A larger 2xx answer, or one that is streamed rather than held in memory,
+is not kept: the key is released, except on an `at_most_once` route, where the answer was given and
+so the outcome is left unknown and every repeat answers 410 as below; such a route should answer
+small. A repeat while the first runs polls for ten seconds, then answers 409
+with `Retry-After` and `Idempotency-Key-Status: in_progress`. A failure we raise (`ApplicationError`,
+`DomainError`, `InfrastructureError`, `PresentationError`, `HTTPException`, a validation error)
+releases the key. Any other failure releases it too, except on an `at_most_once` route, where it
+leaves the outcome unknown and every repeat answers 410 with `Idempotency-Key-Status:
+outcome_unknown`; raising `OutcomeUnknownError` does the same on purpose. A claim older than ten
+minutes is taken over, except on an `at_most_once` route, where it too answers 410. A withheld route's
+response is kept like any other: the record is storage, not a log, and nothing logs it.
+
+`get_request_identity` (in `presentation/dependencies.py`, beside `get_idempotency_keys`) gives a
+handler the key, or a per-request id that survives the route's retries on a transaction conflict.
+
+### The stored record
+
+`DocumentIdempotencyKeys` keeps one document per key in collection `idempotency_keys`, unpartitioned,
+so a service's adapter sees collection id `{FEATURE_ENVIRONMENT}{SERVICE}_idempotency_keys` and
+document id the 64-character hex key id. Its shape is `tests/fixtures/documents/idempotency_key.json`:
+`status` (`claimed`, `done`, `outcome_unknown`), `claimed_at`, `response` (`status_code`,
+`body_base64`, `media_type`, or `null`) and `ttl`, a week after the record's last write. A first
+claim is one `create`; taking over an expired or abandoned claim is a unit of work that reads it with
+`exists` and `get` and replaces it with `set`, so of two takers at most one commits and every other
+fails with `TRANSACTION_CONFLICT`, which the route's retry absorbs. A record whose `ttl` has passed counts as
+absent even before the backend purges it.
+
+### Adapter checklist
+
+1. Nothing new in the port: `create`, `exists`, `get`, `set` and `delete` as section 9 requires.
+2. Expiry on `ttl` for the collection `{env}{service}_idempotency_keys` of every service that has
+   an idempotent route (on Firestore a TTL policy on the collection group `idempotency_keys`; on
+   DynamoDB and Cosmos the table or container setting of section 9). Without it records are never
+   purged, though they stop counting after a week. `TestIdempotencyKeys` runs the implementation
+   against every provider, its expiry probe included.
+3. Room for a record of about 380 KB (a 280 000-byte answer in base64 plus the rest).

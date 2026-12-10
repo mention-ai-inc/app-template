@@ -12,6 +12,11 @@ sync_target() {
     cd "$ROOT_DIR"
 }
 
+sync_deployable() {
+    sync_target "$1"
+    "$ROOT_DIR/infrastructure/cli/env-setup/install-cloud-providers" "$1"
+}
+
 main() {
     case "$1" in
         main)
@@ -22,11 +27,18 @@ main() {
             sync_target control-plane
             "$ROOT_DIR/infrastructure/cli/env-setup/install-cloud-providers"
             ;;
-        admin)
-            sync_target admin
-            "$ROOT_DIR/infrastructure/cli/env-setup/install-cloud-providers" admin
+        internal/*|apps/*)
+            sync_deployable "$1"
             ;;
         *)
+            if [ -f "$ROOT_DIR/internal/$1/pyproject.toml" ]; then
+                sync_deployable "internal/$1"
+                return
+            fi
+            if [ -f "$ROOT_DIR/apps/$1/pyproject.toml" ]; then
+                sync_deployable "apps/$1"
+                return
+            fi
             if [ -x "$LANGUAGE_HOOK" ]; then
                 "$LANGUAGE_HOOK" "$@"
             else

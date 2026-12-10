@@ -8,8 +8,7 @@ The contract the cloud branches build and deploy against, without knowing the la
 
 - build-arg `SERVICE` names the directory under `services/` to build;
 - build-arg `FEATURE_ENVIRONMENT` is baked in as the environment variable of the same name;
-- the image puts `run-server-rest`, `run-pool-<name>`, `run-job-<name>` and `run-worker-<name>` on
-  `PATH` for every component the service declares, and the deploy target supplies the command;
+- the image puts `run-server-rest`, `run-pool-<type>s` (`executors`, `listeners`, `triggers`) and `run-job-<name>` on `PATH` for every component the service declares, and the deploy target supplies the command;
 - the image installs every provider under `control-plane/providers/*`, so the cloud is selected by
   what is installed.
 

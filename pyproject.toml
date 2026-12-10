@@ -12,7 +12,7 @@ exclude = [
 ]
 force-exclude = true
 line-length = 120
-src = [".", "admin", "control-plane", "control-plane/providers/*", "library", "services/*", "backfills"]
+src = [".", "internal/*", "apps/*", "control-plane", "control-plane/providers/*", "library", "services/*", "backfills"]
 
 [tool.ruff.lint]
 select = [ "E", "F", "I", "UP", "ANN", "FAST", "ARG" ]
@@ -39,8 +39,8 @@ executionEnvironments = [
     { root = "tools/mention-template", extraPaths = ["tools/mention-template/src"] },
     { root = "infrastructure/cli/tests", extraPaths = ["tools/mention-template/src"] },
     { root = "control-plane", extraPaths = [ "control-plane/.venv/lib/python3.13/site-packages" ] },
-    { root = "admin", extraPaths = [ "admin/.venv/lib/python3.13/site-packages" ], reportUnknownArgumentType = "none", reportUnknownLambdaType = "none" },
-    { root = "infrastructure/cli/_helpers", extraPaths = [ "tools/mention-template/src", "control-plane/.venv/lib/python3.13/site-packages", "control-plane" ] },
+    { root = "internal/admin", extraPaths = [ "control-plane", "control-plane/.venv/lib/python3.13/site-packages", "internal/admin/.venv/lib/python3.13/site-packages" ], reportUnknownArgumentType = "none", reportUnknownLambdaType = "none" },
+    { root = "infrastructure/cli/_helpers", extraPaths = [ "tools/mention-template/src", "control-plane", "control-plane/.venv/lib/python3.13/site-packages" ] },
 ]
 stubPath = ".stubs"
 
@@ -59,7 +59,7 @@ asyncio_default_fixture_loop_scope = "function"
 [project]
 name = "acme"
 version = "0.1.0"
-description = "Scaffold for a new product on the Mention platform architecture."
+description = "Acme: its backend, web, mobile and MCP apps, and the tooling that builds and deploys them."
 readme = "README.md"
 requires-python = "==3.13.*"
 dependencies = [

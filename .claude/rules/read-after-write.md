@@ -1,8 +1,8 @@
 ---
 paths:
   - "control-plane/control_plane/providers/**/*.py"
-  - "services/*/*/application/**/*.py"
-  - "services/*/tests/application/**/*.py"
+  - "services/*/*/**/application/**/*.py"
+  - "services/*/tests/**/application/**/*.py"
 ---
 
 ## No read-after-write inside a unit of work (the most common bug we ship)

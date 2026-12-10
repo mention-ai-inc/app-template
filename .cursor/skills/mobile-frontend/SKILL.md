@@ -66,6 +66,7 @@ Read only the references relevant to the task:
 | List, mutation | `apps/mobile/app/(member)/notes.tsx` |
 | Forms | `apps/mobile/app/sign-in.tsx` |
 | Query behavior | `apps/mobile/lib/api.ts` |
+| Error reporting | `apps/mobile/lib/sentry.ts`, `docs/mobile.md` |
 | UI primitives | `apps/mobile/components/ui/index.ts` |
 | Theme tokens | `apps/mobile/tailwind.config.js`, `apps/mobile/lib/theme.ts` |
 

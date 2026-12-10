@@ -7,6 +7,8 @@ paths:
 
 ## Each layer owns one kind of knowledge
 
+In a module-first service these layers sit inside each module, and which module code belongs in is decided by `service-modules`.
+
 Imports flowing inward is necessary but not sufficient. Code can import only what it may and still sit in the wrong layer, because it decides something that belongs elsewhere. Place every piece of code by what it knows:
 
 | Layer | Knows | Never contains |

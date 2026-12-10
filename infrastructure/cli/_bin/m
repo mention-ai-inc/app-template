@@ -26,6 +26,8 @@ fi
 # Change to repository root
 cd "$REPO_ROOT" || exit 1
 
+infrastructure/cli/_helpers/link-main-env
+
 ARGS=""
 MAKE_ARGS=()
 FOUND_DOUBLE_DASH=false

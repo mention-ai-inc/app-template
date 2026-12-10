@@ -1,11 +1,12 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from control_plane._testutils.deployables import a_service
+from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
 from control_plane.application.ports.provider import ICloudProvider
-from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.persistence.storage import BucketName
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.providers.local.database import LocalDatabase
@@ -13,9 +14,11 @@ from control_plane.providers.local.messaging import LocalEventBus
 from control_plane.providers.local.operators import LOCAL_OPERATOR_HEADER
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
 
+A_SERVICE = a_service()
+
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
-CONFORMANCE_SERVICE = Service.NOTES
+CONFORMANCE_SERVICE = A_SERVICE
 CONFORMANCE_BUCKET = BucketName.CACHE.value
 CONFORMANCE_JOB = "conformance-job"
 CONFORMANCE_LOG_LINE = "the conformance job ran"
@@ -31,12 +34,19 @@ class RecordedMessage:
 
 @dataclass(frozen=True)
 class RecordedTask:
-    service: str
+    handled_by: str
     task: str
     body: dict[str, Any]
     params: dict[str, str] | None
     headers: dict[str, str] | None
     scheduled_time: datetime | None
+    name: str | None = None
+
+
+@dataclass(frozen=True)
+class ExpiryProbe:
+    read_stored_expiry: Callable[[str, DocumentID], Awaitable[object]]
+    is_native_expiry: Callable[[object, datetime], bool]
 
 
 @dataclass(frozen=True)
@@ -51,13 +61,14 @@ class ProviderUnderTest:
     recorded_tasks: Callable[[], list[RecordedTask]] | None = None
     install_conformance_job: Callable[[], str] | None = None
     operator_headers: Callable[[], dict[str, str]] | None = None
+    expiry_probe: ExpiryProbe | None = None
 
 
 def reset_local() -> None:
     LocalDatabase.clear()
     LocalEventBus.clear()
     LOCAL_PROVIDER.job_runner().clear()
-    LOCAL_PROVIDER.task_queue().enqueued.clear()
+    LOCAL_PROVIDER.task_queue().clear()
     LOCAL_PROVIDER.blob_store(service=CONFORMANCE_SERVICE, bucket=CONFORMANCE_BUCKET).blobs.clear()
 
 
@@ -76,12 +87,13 @@ def local_recorded_messages() -> list[RecordedMessage]:
 def local_recorded_tasks() -> list[RecordedTask]:
     return [
         RecordedTask(
-            service=enqueued.service,
+            handled_by=enqueued.handled_by,
             task=enqueued.task,
             body=enqueued.body,
             params=enqueued.params,
             headers=enqueued.headers,
             scheduled_time=enqueued.scheduled_time,
+            name=enqueued.name,
         )
         for enqueued in LOCAL_PROVIDER.task_queue().enqueued
     ]
@@ -100,6 +112,15 @@ def local_operator_headers() -> dict[str, str]:
     return {LOCAL_OPERATOR_HEADER: "conformance@local.invalid"}
 
 
+async def local_stored_expiry(collection_id: str, document_id: DocumentID, /) -> object:
+    stored = LocalDatabase.read(collection_id=collection_id, document_id=document_id)
+    return None if stored is None else stored.data.get(EXPIRY_FIELD)
+
+
+def local_expiry_is_native(stored: object, expires_at: datetime, /) -> bool:
+    return isinstance(stored, datetime) and stored.tzinfo is not None and stored == expires_at
+
+
 LOCAL = ProviderUnderTest(
     name="local",
     factory=lambda: LOCAL_PROVIDER,
@@ -108,6 +129,7 @@ LOCAL = ProviderUnderTest(
     recorded_tasks=local_recorded_tasks,
     install_conformance_job=install_local_conformance_job,
     operator_headers=local_operator_headers,
+    expiry_probe=ExpiryProbe(read_stored_expiry=local_stored_expiry, is_native_expiry=local_expiry_is_native),
 )
 
 PROVIDERS_UNDER_TEST: list[ProviderUnderTest] = [LOCAL]

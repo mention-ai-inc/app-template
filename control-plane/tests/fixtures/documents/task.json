@@ -3,15 +3,17 @@
     "note_id": "note-golden",
     "organization_id": "org_golden"
   },
+  "handled_by": "notes",
   "headers": {
     "x-audit-actor": "{\"actor_type\":\"user\",\"actor_id\":\"user_golden\",\"actor_email\":\"golden@example.com\",\"actor_role\":\"admin\",\"impersonated_by\":null}",
     "x-audit-causation-id": "command-golden",
     "x-audit-correlation-id": "correlation-golden",
-    "x-invoking-service": "notes"
+    "x-invoking-service": "notes",
+    "x-organization-id": "org_golden"
   },
+  "name": "command-golden",
   "params": {
     "command_id": "command-golden"
   },
-  "service": "notes",
   "task": "summarize_note"
 }

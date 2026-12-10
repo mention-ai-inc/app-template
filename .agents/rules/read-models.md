@@ -10,7 +10,7 @@ A `NoteRead` carries the title, whether a summary is still being written, and th
 - **No domain value object passes through unprojected.** A `State` value object, a query object, or a relationship record gets a projected shape or stays inside the service.
 - **No raw pipeline state enums or error strings.** A write pipeline's several statuses collapse to what a person can act on (not started, working, ready, failed); an exception's text never travels. The user's move is to run it again or change the input, never to read the message.
 - **An enum that only picks copy becomes a boolean**; an enum that classifies for the pipeline goes; an enum that picks a different user action stays.
-- **Ids are handles.** An id stays when a client passes it back to a route or keys on it, and goes when it would only be printed. MCP formatters never print an id as prose unless a tool takes it back.
+- **Ids are handles.** An id stays when a client passes it back to a route or keys on it, and goes when it would only be printed. A tool returns its route's DTO to the agent unchanged, so the same holds for tools: an id a tool returns is one another tool takes back.
 - **Say what you withheld.** A DTO that deliberately leaves out something the aggregate has says so in its docstring, so the next reader does not "fix" it.
 
 ### Clients

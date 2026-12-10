@@ -7,13 +7,13 @@ the launcher does not collect credentials or run its own agent service.
 The initial beta command, once published, is:
 
 ```sh
-uvx --from mention-template==0.1.0b1 mention-template
+uvx --from mention-template==0.1.0b2 mention-template
 ```
 
 Equivalent:
 
 ```sh
-uv run --no-project --with mention-template==0.1.0b1 mention-template
+uv run --no-project --with mention-template==0.1.0b2 mention-template
 ```
 
 Install uv, Git, and either Claude Code or Codex first. Run in a macOS, Linux,
@@ -30,6 +30,10 @@ sign-in are guided through the agent's official setup process. Node, pnpm,
 Terraform, Docker, and cloud tools are installed as needed during project setup;
 they are not launcher dependencies.
 
+The directory name becomes the product's slug, so it must use lowercase letters,
+digits and single hyphens, starting with a letter: `north-star-2` is accepted;
+`north-star 2`, `North-Star-2` and `north_star2` are refused.
+
 Each launcher release pins one template snapshot per language-and-cloud combination
 (Python on AWS, GCP, or Azure today) and verifies their checksums.
 New projects have a fresh main branch, no remote, and no upstream history.
@@ -41,3 +45,9 @@ valid even when sign-in fails.
 This is beta software. Automated export and setup checks do not establish successful
 cloud deployment, authentication, or summarization. See the generated project's
 `docs/setup-verification.md` for the actual verification status.
+
+This package ships inside every generated project by design: the project's
+`m configure-project`, `m doctor`, `m project-settings` and `m deployment-settings`
+run from `tools/mention-template`, so its name and its tests keep the template's
+`acme` placeholder and `mention-template` name. Template-maintainer material, the
+release workflow and `docs/template-releases.md`, is left out of generated projects.

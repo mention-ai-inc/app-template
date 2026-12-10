@@ -35,6 +35,9 @@ def template(tmp_path: Path, request: pytest.FixtureRequest) -> tuple[Path, str]
             "infrastructure/cli/Makefile": "init:\n\t@true\n",
             "packages/acme-api/package.json": '{"name":"@packages/acme-api"}',
             "packages/acme-api-client/package.json": '{"name":"@packages/acme-api-client"}',
+            "packages/acme-tools/pyproject.toml": '[project]\nname = "acme-tools"\n',
+            "packages/acme-tools/acme_tools/__init__.py": "",
+            "internal/admin/pyproject.toml": '[project]\ndependencies = ["acme-tools"]\n',
             "apps/web/index.html": "<title>acme</title>",
             "apps/mobile/app.json": '{"expo":{"name":"Acme","slug":"acme"}}',
             "README.md": "Acme uses acme at mention-ai-inc/app-template",
@@ -158,6 +161,15 @@ def test_apply_renames_and_preserves_protocol_constants(product: Path) -> None:
         == "@packages/new-product-api"
     )
     assert not (product / "packages/acme-api/package.json").exists()
+    assert not (product / "packages/acme-tools/pyproject.toml").exists()
+    assert (product / "packages/new-product-tools/pyproject.toml").read_text() == (
+        '[project]\nname = "new-product-tools"\n'
+    )
+    assert (product / "packages/new-product-tools/acme_tools/__init__.py").is_file()
+    assert (product / "packages/new-product-api-client/package.json").is_file()
+    assert not (product / "packages/acme-api").exists()
+    assert not (product / "packages/acme-tools").exists()
+    assert '"new-product-tools"' in (product / "internal/admin/pyproject.toml").read_text()
     assert 'account = "123456789012"' in (product / "infrastructure/terraform/settings.tf").read_text()
     assert (
         "00000000-0000-0000-0000-000000000000"
@@ -258,6 +270,28 @@ def test_local_doctor_reports_missing_tools_without_cloud_calls(
     assert any(check["status"] == "blocked" for check in result["checks"])
 
 
+@pytest.mark.parametrize("names", [[], ["notes"], ["billing", "notes"]])
+def test_demo_doctor_checks_the_health_of_every_service(
+    product: Path, capsys: pytest.CaptureFixture[str], names: list[str]
+) -> None:
+    for name in names:
+        (product / "services" / name).mkdir(parents=True)
+        (product / "services" / name / "README.md").write_text(f"{name}\n")
+    with (product / ".gitignore").open("a") as ignored:
+        ignored.write(".venv/\n")
+    (product / "services/removed/.venv").mkdir(parents=True)
+    (product / "services/removed/.venv/pyvenv.cfg").write_text("home = /usr\n")
+    capsys.readouterr()
+    with (
+        patch.object(setup, "provider_diagnostics", return_value=[]),
+        patch.object(setup.urllib.request, "urlopen", side_effect=OSError("offline")),
+    ):
+        setup.doctor(product, "demo", True)
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    health = {check["check"]: check["detail"] for check in checks if check["check"].endswith("-health")}
+    assert health == {f"{name}-health": f"https://demoapi.product.example.org/rest/{name}/health" for name in names}
+
+
 def test_regeneration_stops_on_first_failed_command(product: Path) -> None:
     with patch.object(setup.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as command:
         with pytest.raises(ValueError, match="m init failed"):
@@ -307,3 +341,74 @@ def test_provider_diagnostics_rejects_unstructured_output(tmp_path: Path) -> Non
         result = setup.provider_diagnostics(tmp_path, "cloud")
     assert result[0]["status"] == "blocked"
     assert "never-print" not in str(result)
+
+
+@pytest.mark.parametrize("name", ["north-star 2", "North-Star-2", "north_star2", "2north", "north--star"])
+def test_a_directory_name_that_cannot_be_a_slug_is_refused_by_name(
+    template: tuple[Path, str], tmp_path: Path, name: str
+) -> None:
+    root, cloud = template
+    with pytest.raises(ValueError, match=f"The directory name '{name}' becomes the product's slug"):
+        setup.new_project(root, "python", cloud, tmp_path / name)
+    assert not (tmp_path / name).exists()
+
+
+def test_a_hyphenated_name_with_digits_is_a_valid_directory(template: tuple[Path, str], tmp_path: Path) -> None:
+    root, cloud = template
+    setup.new_project(root, "python", cloud, tmp_path / "north-star-2")
+    assert setup.load(tmp_path / "north-star-2" / setup.CONFIG)["slug"] == "north-star-2"
+
+
+@pytest.mark.parametrize(
+    ("source", "recorded"),
+    [
+        ("https://github.com/example/template.git", "https://github.com/example/template.git"),
+        ("git@github.com:example/template.git", "git@github.com:example/template.git"),
+        ("/Users/someone/code/template", "a local template checkout"),
+        ("../template", "a local template checkout"),
+    ],
+)
+def test_the_verification_checkpoint_never_records_a_local_path(source: str, recorded: str) -> None:
+    assert setup.published_source(source) == recorded
+
+
+def _declare(product: Path, *names: str) -> None:
+    hook = product / setup.DECLARED_DEPLOYABLES
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/bash\n" + "".join(f"echo {name}\n" for name in names))
+    hook.chmod(0o755)
+
+
+def _service(product: Path, name: str) -> None:
+    (product / "services" / name).mkdir(parents=True, exist_ok=True)
+    (product / "services" / name / "README.md").write_text(f"{name}\n")
+
+
+def _declaration_check(product: Path) -> dict[str, str]:
+    [check] = setup.deployment_declarations(product)
+    return check
+
+
+def test_every_service_and_backend_app_declared_for_deployment_passes(product: Path) -> None:
+    _service(product, "billing")
+    (product / "apps/channels").mkdir(parents=True)
+    (product / "apps/channels/pyproject.toml").write_text("[project]\n")
+    _declare(product, "billing", "channels")
+
+    assert _declaration_check(product)["status"] == "pass"
+
+
+def test_a_service_missing_from_the_deployment_declarations_blocks(product: Path) -> None:
+    _service(product, "billing")
+    _service(product, "ledger")
+    _declare(product, "billing", "notes")
+
+    check = _declaration_check(product)
+
+    assert check["status"] == "blocked"
+    assert "not declared for deployment: ledger" in check["detail"]
+    assert "declared but no such service or backend app: notes" in check["detail"]
+
+
+def test_without_the_cloud_hook_there_is_no_declaration_check(product: Path) -> None:
+    assert setup.deployment_declarations(product) == []

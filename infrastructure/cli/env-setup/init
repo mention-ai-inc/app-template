@@ -6,10 +6,14 @@ unset VIRTUAL_ENV
 uv sync --all-extras
 pnpm install
 
-uv --project control-plane sync --all-extras
-uv --project admin sync --all-extras
+source infrastructure/cli/_helpers/python-deployables.sh
 
-infrastructure/cli/env-setup/install-cloud-providers admin
+uv --project control-plane sync --all-extras
+for package in $(python_deployables); do
+    uv --project "$package" sync --all-extras
+done
+
+infrastructure/cli/env-setup/install-cloud-providers $(python_deployables)
 uv run python infrastructure/cli/_helpers/pyright_config.py
 
 if [ -x infrastructure/cli/language/init ]; then

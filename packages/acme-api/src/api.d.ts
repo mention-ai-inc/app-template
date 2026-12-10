@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/rest/notes/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/rest/notes/notes": {
         parameters: {
             query?: never;
@@ -39,34 +22,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rest/notes/notes/{note_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a note */
+        post: operations["remove_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ConfirmationRequired_NoteRead_: {
+            confirmation: string;
+            preview: components["schemas"]["NoteRead"];
+        };
         CreateNoteRequest: {
             body: string;
             title: string;
         };
-        HealthResponse: {
-            /**
-             * @default ok
-             * @constant
-             */
-            status: "ok";
-        };
         ListNotesResponse: {
             notes: components["schemas"]["NoteRead"][];
         };
+        /** @description Omits the body and the summarizer's status; a person only needs to know whether the summary is coming. */
         NoteRead: {
             /** Format: date-time */
             created_at: string;
             id: string;
-            status: components["schemas"]["NoteStatus"];
+            is_summarizing: boolean;
             summary: string | null;
             title: string;
         };
-        /** @enum {string} */
-        NoteStatus: "pending" | "summarizing" | "summarized";
+        NoteRemoved: {
+            note_id: string;
+        };
+        RemoveNoteRequest: {
+            confirmation: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -76,26 +78,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HealthResponse"];
-                };
-            };
-        };
-    };
     list_notes: {
         parameters: {
             query?: never;
@@ -136,6 +118,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+        };
+    };
+    remove_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationRequired_NoteRead_"] | components["schemas"]["NoteRemoved"];
                 };
             };
         };

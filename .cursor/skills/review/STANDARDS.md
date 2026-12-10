@@ -14,12 +14,15 @@ Use this checklist selectively. Applicable project rules are authoritative.
 - A unit of work loads, changes, and saves one aggregate; other aggregates change through events or commands. Model calls and external calls happen outside the block, and the block re-reads the aggregate before applying their result (`unit-of-work-scope`).
 - Every listener and executor is safe to run twice with the same message; a listener that loops over a growing set of aggregates should be a command.
 - A use case never raises a rule the aggregate could state, and never computes a decision from one aggregate's fields (`layer-responsibilities`).
+- In a module-first service, each file sits in the module that owns the aggregate it changes, and no import reaches a higher module or another module's private use cases, infrastructure or presentation; the import contracts gain no ignore entries (`service-modules`).
 
 ## Domain
 
 - Use a bare `status` enum for a simple lifecycle. Use a `state` value object only when status, timestamp, and error form one async-workflow snapshot.
 - Aggregate, entity, event, and command fields have no schema defaults for backward compatibility; migrate stored data instead.
 - Domain side effects use aggregate events and commands.
+- An aggregate saved on a request path or a schedule carries no vector, payload, progress, or settled list it does not need on every write (`hot-aggregates-stay-light`).
+- State many aggregates depend on is published whole by its owner; no command or loop copies a result derived from it onto each dependent (`publish-the-rule-not-its-result`).
 - A field holding an ID ends in `_id`; the aggregate's own identity is `id` (`id-field-names`).
 - Aggregates, value objects, events, commands, and fields use the terms in `docs/product/glossary.md`, never synonyms (`glossary`).
 
@@ -31,7 +34,7 @@ Use this checklist selectively. Applicable project rules are authoritative.
 - Routes, executors, listeners, and jobs stay thin and delegate to one use case.
 - New executors, listeners, and triggers are registered in their pool module under `presentation/pools/`, under the name Terraform routes to.
 - User-scoped cross-service calls use the established impersonation-token flow.
-- No infrastructure code opens another service's collection, bucket, cache key, or index (`service-communication`).
+- No infrastructure code opens another service's collection, bucket, cache key, or index (`service-boundaries`).
 - A new or changed query that needs a declared index ships with the declaration (`query-indexes`).
 - Every dependency an entry point receives is built by a factory returning an interface; `LANGUAGE.md` names the framework trap.
 - Read DTOs carry only what a screen or tool acts on: no pipeline state enums, error strings, or unprojected domain value objects (`read-models`).
@@ -56,6 +59,11 @@ Use this checklist selectively. Applicable project rules are authoritative.
 - Mobile changes also follow the `mobile-frontend` skill.
 - Web changes also follow the `web-frontend` skill.
 
+## Reporting
+
+- A change that works around a shared helper, kernel function, or false premise instead of fixing it there is named as such, with what it leaves broken (`no-silent-workarounds`).
+- A pull request that changes what the mobile app ships carries the `mobile` label and raises `expo.version`; work that needs its own backend before merge has an issue labelled `needs-feature-environment` (`pull-request-labels`).
+
 ## Comments
 
 - Do not add explanatory or narrating code comments. Allow only required tool directives, shebangs, and equivalent machine-readable pragmas.
@@ -68,5 +76,7 @@ Use this checklist selectively. Applicable project rules are authoritative.
 | Synchronous service-to-service call (REST, gRPC, imported client) instead of a command or event | Must fix |
 | Missing executor/listener pool registration or broken API contract | Must fix |
 | Transaction spanning aggregate types, slow call inside a unit of work, read of another service's storage, class passed as a dependency | Must fix |
+| Upward import between modules, or a new ignore entry in a service's import contracts | Must fix |
+| A workaround built beside a shared mechanism without the user choosing it | Must fix |
 | Missing migration, missing index declaration, risky test gap, tautological stub, DTO leaking pipeline state | Should fix |
 | Redundant value-object conversion or minor naming drift | Nit |
