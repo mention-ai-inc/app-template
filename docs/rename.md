@@ -13,7 +13,7 @@ Start with `docs/getting-started.md`. Generate a new repository from the chosen 
 | Cloud identifiers (`cloud_values`) | The placeholders each field of `infrastructure/cli/provider/project.json` maps, in the paths it names. |
 | Clerk (`clerk`) | The feature and production publishable keys and JWKS URLs in `infrastructure/terraform/modules/environment/`. |
 
-The template's own launcher, `tools/mention-template`, its tests and `.project-template.json` keep the template's placeholder: they are the machinery that does the renaming. Apply then regenerates dependencies, API clients, and agent mirrors using repository commands.
+The template's own launcher, `tools/mention-template`, its tests and `.project-template.json` keep the template's placeholder: they are the machinery that does the renaming. Apply then regenerates dependencies, API clients, and agent mirrors using repository commands, and formats the Python files it rewrote, since a renamed value can push a line past the formatter's length.
 
 Provider fields and their validation patterns live in `infrastructure/cli/provider/project.json`; `docs/bootstrap.md` explains when each value becomes available. There is no global replacement of all-zero identifiers: some are protocol constants, such as Azure's registry token-login username.
 

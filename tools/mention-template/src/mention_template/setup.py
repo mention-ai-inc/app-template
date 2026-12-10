@@ -449,11 +449,15 @@ def recover(root: Path) -> None:
     print("Recovered the interrupted configuration transaction.")
 
 
-def regenerate(root: Path) -> None:
+def regenerate(root: Path, python_files: list[str] | None = None) -> None:
     for target in ("init", "compile-api", "sync-agent-parity"):
         result = subprocess.run([str(root / "infrastructure/cli/_bin/m"), target], cwd=root)
         if result.returncode:
             raise ValueError(f"m {target} failed. Fix the reported issue and rerun configure-project -- --apply.")
+        if target == "init" and python_files:
+            formatted = subprocess.run(["uv", "run", "ruff", "format", *python_files], cwd=root)
+            if formatted.returncode:
+                raise ValueError("Formatting the rewritten Python files failed. Rerun configure-project -- --apply.")
 
 
 def configure(root: Path, apply: bool) -> None:
@@ -465,12 +469,13 @@ def configure(root: Path, apply: bool) -> None:
     files: dict[str, str] = state["files"]
     outputs = render(root, config, files)
     previous: dict[str, str] = state["rendered"]
+    written: dict[str, str] = state.setdefault("written", {})
     changes: dict[str, bytes | None] = {}
     for relative in sorted(set(outputs) | set(previous)):
         path = root / relative
         expected = outputs.get(relative)
         current = path.read_bytes() if path.exists() else None
-        baseline = previous.get(relative)
+        baseline = written.get(relative) or previous.get(relative)
         if baseline is None and relative in files:
             baseline = digest(files[relative].encode())
         if expected is not None and previous.get(relative) == digest(expected):
@@ -510,8 +515,17 @@ def configure(root: Path, apply: bool) -> None:
                 else:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(content)
+            for relative in changes:
+                written.pop(relative, None)
             state.update(
-                rendered={relative: digest(content) for relative, content in outputs.items()}, regenerate_pending=True
+                rendered={relative: digest(content) for relative, content in outputs.items()},
+                regenerate_pending=True,
+                format_pending=sorted(
+                    {
+                        *state.get("format_pending", []),
+                        *(r for r, c in changes.items() if c is not None and r.endswith(".py")),
+                    }
+                ),
             )
             save(root / STATE, state)
             (root / JOURNAL).unlink()
@@ -519,8 +533,10 @@ def configure(root: Path, apply: bool) -> None:
             recover(root)
             raise
     if state["regenerate_pending"]:
-        regenerate(root)
-        state["regenerate_pending"] = False
+        formatted = [relative for relative in state.get("format_pending", []) if (root / relative).is_file()]
+        regenerate(root, formatted)
+        written.update({relative: digest((root / relative).read_bytes()) for relative in formatted})
+        state.update(regenerate_pending=False, format_pending=[])
         save(root / STATE, state)
     print("Project configuration is current. Run m doctor -- --stage local.")
 
