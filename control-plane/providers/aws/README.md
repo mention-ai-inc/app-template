@@ -157,6 +157,11 @@ A message is deleted only after the route answers 2xx; anything else leaves it f
 dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS can drain a task, and
 `CONTAINER_CONCURRENCY` bounds how many messages are in flight.
 
+An SQS call that fails never stops the pool. A failed receive is logged and that queue's poller
+pauses, from one second doubling up to twenty, before it receives again; the other queues carry on.
+A failed delete is logged and the message is delivered again once its visibility runs out, which
+executors and listeners already tolerate.
+
 ## Where AWS cannot keep the port's promise
 
 - **Collection queries read the whole collection.** DynamoDB has no ad-hoc query planner, so

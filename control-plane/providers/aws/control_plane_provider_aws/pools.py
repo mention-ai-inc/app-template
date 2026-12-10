@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -34,6 +35,8 @@ DEFAULT_CONCURRENCY = 80
 DEFAULT_HANDLER_TIMEOUT = 60.0
 RECEIVE_WAIT_SECONDS = 20
 RECEIVE_BATCH_SIZE = 10
+RECEIVE_RETRY_SECONDS = 1.0
+RECEIVE_RETRY_MAXIMUM_SECONDS = 20.0
 
 
 @dataclass(frozen=True)
@@ -103,8 +106,19 @@ class SqsPoolDriver:
         stopping: asyncio.Event,
         permits: asyncio.Semaphore,
     ) -> None:
+        failures = 0
         while not stopping.is_set():
-            messages = await self.__receive(subscription, stopping=stopping)
+            try:
+                messages = await self.__receive(subscription, stopping=stopping)
+            except Exception as error:
+                failures += 1
+                self._logger.error(
+                    f"Receiving from {subscription.queue_url} failed {failures} time(s) in a row: {error}"
+                )
+                await self.__pause_after(failures, stopping=stopping)
+                continue
+
+            failures = 0
             if len(messages) == 0:
                 continue
 
@@ -229,9 +243,19 @@ class SqsPoolDriver:
             return [body]
         return [json.dumps(record) for record in cast(list[Any], batch)]
 
+    async def __pause_after(self, failures: int, /, *, stopping: asyncio.Event) -> None:
+        delay = min(RECEIVE_RETRY_SECONDS * 2 ** (failures - 1), RECEIVE_RETRY_MAXIMUM_SECONDS)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopping.wait(), timeout=delay)
+
     async def __acknowledge(self, message: dict[str, Any], /, *, subscription: QueueSubscription) -> None:
-        async with client("sqs") as sqs:
-            await sqs.delete_message(QueueUrl=subscription.queue_url, ReceiptHandle=message["ReceiptHandle"])
+        try:
+            async with client("sqs") as sqs:
+                await sqs.delete_message(QueueUrl=subscription.queue_url, ReceiptHandle=message["ReceiptHandle"])
+        except Exception as error:
+            self._logger.error(
+                f"Deleting a handled message from {subscription.queue_url} failed; it will be delivered again: {error}"
+            )
 
     def __listen_for_shutdown(self, stopping: asyncio.Event, /) -> None:
         loop = asyncio.get_running_loop()

@@ -2,17 +2,21 @@ import asyncio
 import json
 import signal
 import uuid
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from conftest import REGION
 from fastapi import FastAPI, Request, Response
 
 from control_plane._testutils.deployables import a_service
 from control_plane.conventions import COMMAND_PATH_PREFIX, EVENT_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError
+from control_plane_provider_aws import pools
 from control_plane_provider_aws.messaging import SqsTaskQueue
 from control_plane_provider_aws.pools import SqsPoolDriver
 
@@ -82,7 +86,7 @@ async def _drain_pool(pool: Pool, *, until: Any) -> None:
     driver = asyncio.ensure_future(SqsPoolDriver()(app=pool.app, routes=pool.routes))
 
     async def _wait() -> None:
-        while not until():
+        while not until() and not driver.done():
             await asyncio.sleep(0.05)
 
     try:
@@ -90,6 +94,41 @@ async def _drain_pool(pool: Pool, *, until: Any) -> None:
     finally:
         signal.raise_signal(signal.SIGTERM)
         await asyncio.wait_for(driver, timeout=DRAIN_TIMEOUT_SECONDS)
+
+
+class FailingSqs:
+    def __init__(self, opened: Any, *, operation: str, fails: Callable[[], bool]) -> None:
+        self._opened = opened
+        self._operation = operation
+        self._fails = fails
+
+    def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self._opened, name)
+        if name != self._operation:
+            return attribute
+
+        async def call(**keywords: Any) -> Any:
+            if self._fails():
+                raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "Rate exceeded"}}, name)
+            return await attribute(**keywords)
+
+        return call
+
+
+def _fail_sqs(monkeypatch: pytest.MonkeyPatch, *, operation: str, times: int) -> None:
+    opening = pools.client
+    remaining = [times]
+
+    def fails() -> bool:
+        remaining[0] -= 1
+        return remaining[0] >= 0
+
+    @asynccontextmanager
+    async def failing(service_name: str, /, **keywords: Any) -> AsyncGenerator[Any]:
+        async with opening(service_name, **keywords) as opened:
+            yield FailingSqs(opened, operation=operation, fails=fails)
+
+    monkeypatch.setattr(pools, "client", failing)
 
 
 def _remaining(sqs: Any, queue_url: str) -> int:
@@ -261,3 +300,36 @@ class TestReplayingThePush:
         await _drain_pool(pool, until=lambda: len(pool.triggers) == 2)
 
         assert pool.triggers == records
+
+
+class TestSurvivingSqsFailures:
+    async def test_a_message_whose_delete_fails_leaves_the_pool_handling_the_others(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = Pool()
+        _fail_sqs(monkeypatch, operation="delete_message", times=1)
+        for note_id in ("note_1", "note_2", "note_3"):
+            sqs.send_message(
+                QueueUrl=queues["executor"],
+                MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {"note_id": note_id}}),
+            )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 3 and _remaining(sqs, queues["executor"]) == 1)
+
+        assert sorted(command["body"]["note_id"] for command in pool.commands) == ["note_1", "note_2", "note_3"]
+        assert _remaining(sqs, queues["executor"]) == 1
+
+    async def test_a_receive_that_fails_is_retried_after_a_pause(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(pools, "RECEIVE_RETRY_SECONDS", 0.05)
+        pool = Pool()
+        _fail_sqs(monkeypatch, operation="receive_message", times=3)
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {"note_id": "note_1"}}),
+        )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
+
+        assert pool.commands[0]["body"] == {"note_id": "note_1"}
