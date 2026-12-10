@@ -230,20 +230,17 @@ must exist before its first automated update. Operations changes are a separate 
 ## 9. Running admin from a laptop
 
 `m admin` starts admin's jobs with your own Azure sign-in and needs settings only Terraform knows: the
-resource group, the Log Analytics workspace id and the Cosmos DB endpoint and database. A backfill run
-without `--organization-id` also writes one audit record per Clerk organization, so it needs the
-environment's Clerk secret key, which `m environment-settings` never prints:
+resource group and the Log Analytics workspace id. The backfill and seed jobs audit their own runs, so
+neither needs a Clerk secret or a data role from you:
 
 ```sh
 eval "$(m environment-settings)"
-export CLERK_SECRET_KEY="$(az keyvault secret show --vault-name feature-0000-kv --name CLERK-SECRET-KEY --query value --output tsv)"
 m admin -- backfill list
 m admin -- backfill run <backfill-name>
 ```
 
-Use the production vault `production-0000-kv` from a `main` checkout. Without the settings `m admin`
-stops with `AZURE_LOG_ANALYTICS_WORKSPACE_ID is not set`; without the Clerk key a run fails after it has
-started the job, with nothing audited. `PROVIDER.md` lists the roles an operator holds.
+Without the settings `m admin` stops with `AZURE_LOG_ANALYTICS_WORKSPACE_ID is not set`. `PROVIDER.md`
+lists the roles an operator holds.
 
 ## 10. Optional surfaces and cleanup
 

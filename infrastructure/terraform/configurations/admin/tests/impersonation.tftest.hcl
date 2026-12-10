@@ -147,9 +147,13 @@ run "a_backfill_operator_may_start_only_the_backfill_job" {
     condition     = azurerm_role_assignment.backfill-operator-jobs["00000000-0000-0000-0000-0000000000d1"].role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c1"
     error_message = "a backfill operator holds the job-operator role"
   }
+}
+
+run "the_backfill_job_reads_its_own_execution_to_audit_it" {
+  command = plan
   assert {
-    condition     = azurerm_cosmosdb_sql_role_assignment.backfill-operator-audit["00000000-0000-0000-0000-0000000000d1"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.DocumentDB/databaseAccounts/p/dbs/acme/colls/admin"
-    error_message = "a backfill operator's data role covers admin's container only"
+    condition     = azurerm_role_assignment.backfill-own-executions["Reader"].role_definition_name == "Reader" && azurerm_role_assignment.backfill-own-executions["Reader"].principal_type == "ServicePrincipal"
+    error_message = "the backfill identity reads executions of its own job, to learn who started the one it runs"
   }
 }
 

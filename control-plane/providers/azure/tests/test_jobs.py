@@ -173,3 +173,43 @@ class TestStart:
 
         assert declared is not None
         assert declared.group(1) == JOB_CONTAINER_NAME
+
+
+class TestWhoStartedAnExecution:
+    def test_the_creator_arm_records_is_the_starter(self) -> None:
+        payload = {**_execution(status="Running"), "systemData": {"createdBy": "engineer@acme.example.com"}}
+
+        execution = _as_job_execution(payload, execution_id=EXECUTION_ID, job_name=JOB_NAME)
+
+        assert execution.started_by == "engineer@acme.example.com"
+
+    def test_without_system_data_no_one_is_attested(self) -> None:
+        execution = _as_job_execution(_execution(status="Running"), execution_id=EXECUTION_ID, job_name=JOB_NAME)
+
+        assert execution.started_by is None
+
+
+class TestTheCurrentExecution:
+    async def test_inside_a_job_the_current_execution_is_read_from_arm(
+        self, arm: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CONTAINER_APP_JOB_NAME", JOB_NAME)
+        monkeypatch.setenv("CONTAINER_APP_JOB_EXECUTION_NAME", EXECUTION_ID)
+
+        execution = await ContainerAppJobRunner().current_execution()
+
+        assert execution is not None
+        assert execution.execution_id == EXECUTION_ID
+        assert execution.job_name == JOB_NAME
+        assert arm[-1].url.path == f"/jobs/{JOB_NAME}/executions/{EXECUTION_ID}"
+
+    @pytest.mark.parametrize("variable", ["CONTAINER_APP_JOB_NAME", "CONTAINER_APP_JOB_EXECUTION_NAME"])
+    async def test_without_the_job_variables_there_is_no_current_execution(
+        self, arm: list[httpx.Request], monkeypatch: pytest.MonkeyPatch, variable: str
+    ) -> None:
+        monkeypatch.setenv("CONTAINER_APP_JOB_NAME", JOB_NAME)
+        monkeypatch.setenv("CONTAINER_APP_JOB_EXECUTION_NAME", EXECUTION_ID)
+        monkeypatch.delenv(variable)
+
+        assert await ContainerAppJobRunner().current_execution() is None
+        assert arm == []
