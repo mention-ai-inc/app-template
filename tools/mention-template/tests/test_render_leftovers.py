@@ -79,13 +79,21 @@ def product(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return destination
 
 
+def is_allowed(relative: str, allowed: str) -> bool:
+    if allowed.endswith("/**"):
+        return relative.startswith(allowed[:-2])
+    if allowed.startswith("**/"):
+        return relative == allowed[3:] or relative.endswith(allowed[2:])
+    return relative == allowed
+
+
 def leftovers(product: Path, pattern: re.Pattern[str], *, ignoring: re.Pattern[str] | None = None) -> list[str]:
     found: list[str] = []
     for path in sorted(product.rglob("*")):
         relative = path.relative_to(product).as_posix()
         if not path.is_file() or relative.startswith(".git/"):
             continue
-        if any(Path(relative).full_match(allowed) for allowed in ALLOWED):
+        if any(is_allowed(relative, allowed) for allowed in ALLOWED):
             continue
         try:
             text = path.read_text()
