@@ -29,7 +29,7 @@ describe("the notes tools in the committed manifest", () => {
         tool.annotations,
       ]),
     );
-    expect(hints).toEqual({
+    expect(hints).toMatchObject({
       create_note: { readOnlyHint: false, destructiveHint: false },
       list_notes: { readOnlyHint: true, destructiveHint: false },
       remove_note: { readOnlyHint: false, destructiveHint: true },

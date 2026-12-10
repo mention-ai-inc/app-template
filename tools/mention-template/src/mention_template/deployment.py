@@ -2,28 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-from mention_template.setup import configuration, services
-
-BACKEND_APP_MANIFEST = "pyproject.toml"
-
-
-def backend_apps(root: Path) -> list[str]:
-    directory = root / "apps"
-    if not directory.is_dir():
-        return []
-    return sorted(manifest.parent.name for manifest in directory.glob(f"*/{BACKEND_APP_MANIFEST}"))
-
-
-def deployables(root: Path) -> list[str]:
-    service_names = services(root)
-    app_names = backend_apps(root)
-    both = sorted(set(service_names) & set(app_names))
-    if both:
-        raise ValueError(f"Both a service and an app: {', '.join(both)}")
-    return sorted(service_names + app_names)
+from mention_template.setup import configuration, deployables
 
 
 def plan(config: dict[str, Any], event_name: str, event: dict[str, Any], available: list[str]) -> dict[str, str]:
@@ -82,6 +65,16 @@ def main(root: Path) -> None:
         if (root / "project.json").exists()
         else {"surfaces": dict.fromkeys(("web", "mcp", "admin"), True), "deployment": {"auto_demo": True}}
     )
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        print(
+            "No GitHub event (GITHUB_EVENT_PATH is unset), so this is not a deployment plan. "
+            "The services and backend apps a deployment can name:",
+            file=sys.stderr,
+        )
+        for name in deployables(root):
+            print(name)
+        return
+    event = json.loads(Path(event_path).read_text())
     for key, value in plan(config, os.environ["GITHUB_EVENT_NAME"], event, deployables(root)).items():
         print(f"{key}={value}")

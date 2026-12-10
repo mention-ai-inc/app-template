@@ -273,9 +273,7 @@ def __add_health_route(*, api: FastAPI, prefix: str) -> None:
         health_handler,
         methods=["GET"],
         response_model=HealthResponse,
-        operation_id="health",
-        summary="Health",
-        tags=["Health"],
+        include_in_schema=False,
     )
 
 

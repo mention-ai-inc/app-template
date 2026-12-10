@@ -130,6 +130,7 @@ the API contract described below.
 | `infrastructure/cli/provider/helpers/` | Provider-specific helpers used only by those scripts. |
 | `infrastructure/cli/provider/envrc` | Credentials, SDK on `PATH`, and any `PROVIDER_REQUIRED_PACKAGES`. Sourced by `.envrc`. |
 | `infrastructure/cli/provider/feature-environment` | Maps `$FEATURE_ENVIRONMENT` onto a provider account or project. Sourced by `infrastructure/cli/_helpers/set-feature-environment`. |
+| `infrastructure/cli/provider/declared-deployables` | Prints the name of every service and backend app the cloud's Terraform declares for deployment (the `services` and `apps` maps of the services configuration), one per line, read from the committed configuration without calling the cloud. `m doctor` blocks on a service or backend app it does not name, and on a name with no such directory. |
 | `infrastructure/cli/provider/project.json` | `{"cloud": "<c>", ...}`: nonsecret field mappings and read-only onboarding checks. |
 | `infrastructure/cli/provider/pyright.json` | A partial pyright configuration for the provider package, merged like the language one. |
 | `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `apps`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |
@@ -138,6 +139,7 @@ the API contract described below.
 | `.agents/skills/` | `deploy-branch/` and `investigate-systems/`. Skills are discovered by directory, so no manifest edit is needed. |
 | `docs/bootstrap.md` | Taking an empty account to a first deploy. |
 | `docs/rename.provider.md` | The account, project or subscription ids this cloud names, and where they live. |
+| `docs/remove-sample.provider.md` | The cloud's sections of `docs/remove-sample.md`, under its section numbers: 3, every place the cloud's Terraform, onboarding targets and helpers name `notes`; 4, the provider tests that use `notes` as their service; 7, the stored collections or tables the sample leaves behind. |
 | `PROVIDER.md` | The branch's own checklist of what it adds and what is shaped differently. |
 | Root ignore file | `.gcloudignore` or the provider's equivalent, when a build uploads a source context. |
 
@@ -170,7 +172,7 @@ Some base files cannot take additions by directory, so they compose from the slo
 | `.gitignore`, `.dockerignore`, `osv-scanner.toml` | Nested beside the files they govern instead of edited at the root: per-Dockerfile `Dockerfile.dockerignore`, per-lockfile `osv-scanner.toml`. |
 | `.agents/rules.json` | `rules.language.json` and `rules.provider.json` are merged in; overlap is an error. |
 | `.agents/skills/*/SKILL.md` | Reads `LANGUAGE.md` beside it first, when it exists. |
-| `docs/add-service.md`, `docs/remove-sample.md` | Their language-specific sections point at `docs/<doc>.language.md`. |
+| `docs/add-service.md`, `docs/remove-sample.md` | Their language-specific sections point at `docs/<doc>.language.md`, and `docs/remove-sample.md`'s cloud-specific ones at `docs/remove-sample.provider.md`. |
 
 Adding a service still needs one `main` edit: the `Service` enum in
 `control-plane/control_plane/domain/value_objects/common.py` (`docs/add-service.md` section 2).
@@ -235,8 +237,10 @@ Standalone launcher releases are built on `main` after `m sync-branches`, and
 `m check-branches -- --strict` is the gate: every branch must contain the release commit and differ
 from it by additions only. `m test-template-launcher` tests the package and
 `m build-template-release` produces the wheel, source distribution, and one pinned archive per leaf.
-See `docs/template-releases.md`. The shared `.github/workflows/template-release.yaml` is excluded
-from generated products.
+See `docs/template-releases.md`. That page and the shared `.github/workflows/template-release.yaml`
+are maintainer material and are left out of generated products; `tools/mention-template` ships into
+them because `m configure-project`, `m doctor`, `m project-settings` and `m deployment-settings` run
+from it.
 
 ## The ports
 
@@ -296,6 +300,14 @@ The web app deploys to Vercel from every branch.
 `acme.cloud_provider` entry point group. No distribution installed means `local`. Exactly one means
 that one, with no configuration. More than one is an error rather than a guess, and `CLOUD_PROVIDER`
 says which to use — set it in CI, where a branch may install a second provider to test against.
+
+`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in the process, over
+an installed one. It is how to run without a cloud: `m validate-data`, a backend app's image, or a
+server on your machine. Name a feature environment at the same time, because an `m` target that is
+not given one takes it from the branch, and on `main` that is production:
+`CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Against the local provider
+`m validate-data` reads an empty store, so it proves the hook and the schemas load, not that stored
+data parses.
 
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops

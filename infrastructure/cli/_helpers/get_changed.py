@@ -1,4 +1,5 @@
 import json
+import sys
 import tomllib
 from argparse import ArgumentParser
 from pathlib import Path
@@ -24,16 +25,36 @@ class Diff(TypedDict):
     backfills: bool
 
 
-def resolve_baseline(*, repo: git.Repo, compare_to: str) -> str:
+def resolve_baseline(*, repo: git.Repo, compare_to: str) -> str | None:
+    candidates = _baseline_candidates(repo=repo, compare_to=compare_to)
+    return next((candidate for candidate in candidates if _resolves(repo=repo, revision=candidate)), None)
+
+
+def _baseline_candidates(*, repo: git.Repo, compare_to: str) -> list[str]:
     if compare_to == "previous":
-        return "HEAD~1"
+        return ["HEAD~1"]
     if compare_to == "main":
-        return "origin/main"
+        return ["origin/main", "main"]
     if compare_to == "last-deployed":
         if any(tag.name == LAST_DEPLOYED_TAG for tag in repo.tags):
-            return LAST_DEPLOYED_TAG
-        return "HEAD~1"
+            return [LAST_DEPLOYED_TAG]
+        return ["HEAD~1"]
     raise ValueError("Invalid comparison")
+
+
+def _resolves(*, repo: git.Repo, revision: str) -> bool:
+    try:
+        repo.commit(revision)
+    except (git.BadName, ValueError):
+        return False
+    return True
+
+
+def every_path(*, repo: git.Repo, include_uncommitted: bool) -> set[str]:
+    tracked = set(repo.git.ls_files().splitlines())
+    if not include_uncommitted:
+        return tracked
+    return tracked | set(repo.untracked_files)
 
 
 def changed_paths(*, repo: git.Repo, baseline: str, include_uncommitted: bool) -> set[str]:
@@ -116,11 +137,15 @@ def main() -> None:
 
     repo = git.Repo(search_parent_directories=True)
     root = Path(repo.working_tree_dir or ".")
-    paths = changed_paths(
-        repo=repo,
-        baseline=resolve_baseline(repo=repo, compare_to=args.compare_to),
-        include_uncommitted=args.include_uncommitted,
-    )
+    baseline = resolve_baseline(repo=repo, compare_to=args.compare_to)
+    if baseline is None:
+        print(
+            f"No baseline commit for --compare-to={args.compare_to}; treating every file as changed.",
+            file=sys.stderr,
+        )
+        paths = every_path(repo=repo, include_uncommitted=args.include_uncommitted)
+    else:
+        paths = changed_paths(repo=repo, baseline=baseline, include_uncommitted=args.include_uncommitted)
 
     diff: Diff = {
         "services": changed_services(root=root, paths=paths),
