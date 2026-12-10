@@ -18,6 +18,8 @@ never edit the shared file here.
 - [x] `infrastructure/cli/provider/envrc` — subscription, tenant, region, the `containerapp`
       extension, and `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a resource group.
+- [x] `infrastructure/cli/provider/declared-deployables` — the `services` and `apps` keys of the services
+      `terraform.tfvars`, read from the file without Terraform or Azure, for `m doctor`.
 - [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — build and push recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
