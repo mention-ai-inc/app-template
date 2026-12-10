@@ -66,6 +66,8 @@ terraform-plan-destroy-operations:
 	@infrastructure/cli/provider/deployment/run-terraform -f operations -o plan-destroy
 destroy-operations:
 	@infrastructure/cli/provider/deployment/destroy-operations
+operations-outputs:
+	@infrastructure/cli/provider/deployment/operations-outputs
 github-subject-prefix:
 	@infrastructure/cli/provider/deployment/github-subject-prefix
 

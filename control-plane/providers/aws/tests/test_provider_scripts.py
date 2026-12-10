@@ -161,3 +161,183 @@ class TestOperationsTeardown:
         calls = operations.recorded()
         assert not any(call.startswith(("terraform apply", "terraform state rm")) for call in calls)
         assert calls[-1] == "terraform destroy -auto-approve -var=destroy_bucket_contents=true"
+
+
+CLEAR_CLERK = f"{DEPLOYMENT}/clear-feature-environment/clerk"
+PROVIDER_ENVIRONMENT = "control-plane/providers/aws/.venv"
+FAKE_PYTHON = 'echo "$1 ${CLERK_SECRET_KEY:-unset}" >> "$PYTHON_CALLS"\n'
+
+
+@pytest.fixture
+def clerk(repository: Repository) -> Repository:
+    repository.copy(
+        CLEAR_CLERK,
+        "infrastructure/cli/_helpers/set-feature-environment",
+        "infrastructure/cli/provider/feature-environment",
+        "infrastructure/cli/provider/helpers/load-secret",
+    )
+    binary = repository.root / PROVIDER_ENVIRONMENT / "bin"
+    binary.mkdir(parents=True)
+    (binary / "activate").write_text(f'export PATH="{binary}:$PATH"\n')
+    python = binary / "python"
+    python.write_text(f"#!/bin/bash\n{FAKE_PYTHON}")
+    python.chmod(0o755)
+    repository.fake("aws", "echo sk_test_from_secrets_manager\n")
+    return repository
+
+
+def _clear_clerk(repository: Repository, **environment: str) -> subprocess.CompletedProcess[str]:
+    inherited = {key: value for key, value in os.environ.items() if key != "CLERK_SECRET_KEY"}
+    return subprocess.run(
+        [str(repository.root / CLEAR_CLERK)],
+        cwd=repository.root,
+        env={
+            **inherited,
+            "PATH": f"{repository.bin}:{os.environ['PATH']}",
+            "FEATURE_ENVIRONMENT": "demo",
+            "AWS_REGION": "us-east-1",
+            "PYTHON_CALLS": str(repository.root.parent / "python-calls"),
+            **environment,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def _python_calls(repository: Repository) -> list[str]:
+    path = repository.root.parent / "python-calls"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+class TestClearingClerk:
+    def test_the_feature_secret_key_comes_from_secrets_manager(self, clerk: Repository) -> None:
+        result = _clear_clerk(clerk)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert clerk.recorded() == [
+            "aws secretsmanager get-secret-value --secret-id feature/CLERK_SECRET_KEY --region us-east-1 "
+            "--query SecretString --output text"
+        ]
+        assert _python_calls(clerk) == [
+            "infrastructure/cli/_helpers/clear_feature_clerk.py sk_test_from_secrets_manager"
+        ]
+        assert "sk_test_from_secrets_manager" not in result.stdout + result.stderr
+
+    def test_a_secret_key_already_in_the_environment_is_used_as_it_is(self, clerk: Repository) -> None:
+        result = _clear_clerk(clerk, CLERK_SECRET_KEY="sk_test_from_env")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert clerk.recorded() == []
+        assert _python_calls(clerk) == ["infrastructure/cli/_helpers/clear_feature_clerk.py sk_test_from_env"]
+
+    def test_clearing_stops_when_the_secret_cannot_be_read(self, clerk: Repository) -> None:
+        clerk.fake("aws", "exit 254\n")
+
+        result = _clear_clerk(clerk)
+
+        assert result.returncode != 0
+        assert _python_calls(clerk) == []
+
+    def test_production_s_clerk_is_never_cleared(self, clerk: Repository) -> None:
+        result = _clear_clerk(clerk, FEATURE_ENVIRONMENT="main")
+
+        assert result.returncode == 1
+        assert clerk.recorded() == []
+        assert _python_calls(clerk) == []
+
+
+def test_no_workflow_hands_the_clerk_secret_key_to_a_deployment_target() -> None:
+    for workflow in (ROOT / ".github/workflows").glob("*.yaml"):
+        assert "secrets.CLERK_SECRET_KEY" not in workflow.read_text(), workflow.name
+
+
+OPERATIONS_OUTPUTS = {
+    "account_id": {"value": "123456789012"},
+    "terraform_role_arn": {"value": "arn:aws:iam::123456789012:role/terraform"},
+    "github_actions_role_arn": {"value": "arn:aws:iam::123456789012:role/github-actions"},
+    "hosted_zone_name_servers": {"value": ["ns-1.awsdns-01.org"]},
+    "vpc_id": {"value": "vpc-1"},
+}
+
+
+def test_operations_outputs_print_what_bootstrap_copies_and_nothing_else(repository: Repository) -> None:
+    repository.copy(f"{DEPLOYMENT}/operations-outputs", "infrastructure/cli/provider/helpers/terraform-output")
+    (repository.root / "infrastructure/terraform/configurations/operations/.terraform").mkdir(parents=True)
+    repository.fake("terraform", f"echo '{json.dumps(OPERATIONS_OUTPUTS)}'\n")
+
+    result = repository.run(f"{DEPLOYMENT}/operations-outputs", FEATURE_ENVIRONMENT="demo")
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "account_id": "123456789012",
+        "terraform_role_arn": "arn:aws:iam::123456789012:role/terraform",
+        "github_actions_role_arn": "arn:aws:iam::123456789012:role/github-actions",
+        "hosted_zone_name_servers": ["ns-1.awsdns-01.org"],
+    }
+
+
+def test_every_output_operations_outputs_prints_is_declared_by_operations() -> None:
+    declared = "".join(
+        path.read_text() for path in (ROOT / "infrastructure/terraform/configurations/operations").glob("*.tf")
+    )
+    printed = (ROOT / DEPLOYMENT / "operations-outputs").read_text()
+
+    for name in OPERATIONS_OUTPUTS:
+        if f'"{name}"' in printed:
+            assert f'output "{name}"' in declared, name
+
+
+CREATE = f"{DEPLOYMENT}/create-feature-environment"
+SERVICES_OUTPUTS = {
+    "deployable_components": {"value": {"notes-server-rest": {}}},
+    "api_fqdn": {"value": "demoapi.acme.example.com"},
+}
+
+
+@pytest.fixture
+def create(repository: Repository) -> Repository:
+    repository.copy(
+        CREATE,
+        f"{DEPLOYMENT}/run-terraform",
+        "infrastructure/cli/provider/helpers/terraform-output",
+        "infrastructure/cli/_helpers/set-feature-environment",
+        "infrastructure/cli/provider/feature-environment",
+    )
+    (repository.root / "services/notes").mkdir(parents=True)
+    for configuration in ("services", "web"):
+        (repository.root / f"infrastructure/terraform/configurations/{configuration}/.terraform").mkdir(parents=True)
+    deploy = repository.root / DEPLOYMENT / "deploy"
+    deploy.write_text("#!/bin/bash\n")
+    deploy.chmod(0o755)
+    repository.fake(
+        "terraform",
+        f"""if [ "$1" = output ]; then echo '{json.dumps(SERVICES_OUTPUTS)}'; fi
+if [ "$1 $2" = "workspace list" ]; then echo "* demo"; fi
+""",
+    )
+    repository.fake("curl", "printf 200\n")
+    return repository
+
+
+def _create(repository: Repository, *, web: bool) -> subprocess.CompletedProcess[str]:
+    settings = repository.root / "infrastructure/cli/_helpers/load-project-settings"
+    settings.write_text(
+        "export PROJECT_ENABLE_WEB=" + str(web).lower() + "\nexport PROJECT_ENABLE_MCP=false\n"
+        "export PROJECT_ENABLE_ADMIN=false\n"
+    )
+    return repository.run(CREATE, FEATURE_ENVIRONMENT="demo")
+
+
+def test_creating_an_environment_reports_its_web_app(create: Repository) -> None:
+    result = _create(create, web=True)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Web app: https://demoapp.acme.example.com" in result.stdout
+
+
+def test_an_environment_without_the_web_app_reports_none(create: Repository) -> None:
+    result = _create(create, web=False)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Web app:" not in result.stdout

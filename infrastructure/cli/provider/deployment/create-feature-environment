@@ -53,4 +53,7 @@ for service in "${REST_SERVERS[@]}"; do
     done
     echo "API is healthy: $URL"
 done
-echo "Complete the signed-in walkthrough in docs/getting-started.md."
+if [ "$PROJECT_ENABLE_WEB" = true ]; then
+    echo "Web app: https://${FEATURE_ENVIRONMENT}app.acme.example.com"
+fi
+echo "Feature environment $FEATURE_ENVIRONMENT is ready. Complete the signed-in walkthrough in docs/getting-started.md."

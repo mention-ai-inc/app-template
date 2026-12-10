@@ -123,8 +123,11 @@ minutes. Complete the signed-in note walkthrough and record actual results in `d
 
 ## 8. CI and production
 
-Set repository variables `TERRAFORM_ROLE_ARN` and `AWS_REGION`. Use the role ARN from your operations
-configuration and ensure its GitHub OIDC trust names the exact repository. No AWS access keys are required.
+Set repository variables `TERRAFORM_ROLE_ARN` to the `terraform_role_arn` that `m operations-outputs`
+prints after the operations apply, and `AWS_REGION` to the deployment region (for example
+`gh variable set TERRAFORM_ROLE_ARN --body <value>`). The role trusts the `github_subject_prefix` set
+in section 1, step 5. No AWS access keys are required, and no Clerk secret belongs in GitHub: the
+workflows read `feature/CLERK_SECRET_KEY` from Secrets Manager with the role, as a laptop does.
 
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
@@ -168,7 +171,10 @@ run configure-project and deployment for the enabled surfaces. MCP also needs Cl
 mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabled until its secrets exist.
 
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
-resources. If removing an optional surface, destroy it before disabling it in project.json so its state
+resources. It clears the environment's Clerk metadata first with the feature `CLERK_SECRET_KEY`, which
+it reads from `feature/CLERK_SECRET_KEY` in Secrets Manager the same way locally and in the Destroy
+Feature Environment workflow (a value already in the environment, such as one in `.env`, is used
+instead). If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
 storage are not removed by feature cleanup.
 

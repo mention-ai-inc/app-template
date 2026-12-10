@@ -1,0 +1,8 @@
+#!/bin/bash
+set -e
+set -o pipefail
+
+source infrastructure/cli/provider/helpers/terraform-output
+
+OUTPUTS=$(FEATURE_ENVIRONMENT="" terraform_outputs operations)
+jq 'with_entries(select(.key | IN("account_id", "terraform_role_arn", "github_actions_role_arn", "hosted_zone_name_servers"))) | map_values(.value)' <<< "$OUTPUTS"
