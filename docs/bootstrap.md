@@ -140,6 +140,10 @@ prints after the operations apply, and `AWS_REGION` to the deployment region (fo
 in section 1, step 5. No AWS access keys are required, and no Clerk secret belongs in GitHub: the
 workflows read `feature/CLERK_SECRET_KEY` from Secrets Manager with the role, as a laptop does.
 
+Production's first services apply subscribes `engineer_email` to its `engineering-alarms` topic, and
+AWS emails that address a link to confirm the subscription. Feature environments raise the same alarms
+on their own topics and email no one.
+
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 

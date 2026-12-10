@@ -68,7 +68,7 @@ variable "python_warnings" {
 
 variable "alert_email" {
   type        = string
-  description = "Address the alarm topic delivers to."
+  description = "Address production's alarm topic delivers to. A feature environment's alarms reach its topic and no one else."
 }
 
 variable "apps" {
