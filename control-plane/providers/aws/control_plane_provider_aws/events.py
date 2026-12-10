@@ -1,7 +1,7 @@
 import base64
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from control_plane.application.events import MessageParser
 from control_plane.application.ports.eventbus import InboundEvent
@@ -31,12 +31,22 @@ class SnsNotification(BaseModel):
     topic_arn: str | None = Field(alias="TopicArn", default=None)
     attributes: dict[str, SnsMessageAttribute] = Field(alias="MessageAttributes", default_factory=dict)
 
+    def attribute_texts(self) -> dict[str, str]:
+        return {name: attribute.text() for name, attribute in self.attributes.items()}
+
 
 class SnsMessageParser[DataT: EventPayload](MessageParser[DataT]):
     async def __call__(self, message: SnsNotification) -> InboundEvent[DataT]:
         return await self.parse(
             encoded_data=message.message,
-            raw_attributes={name: attribute.text() for name, attribute in message.attributes.items()},
+            raw_attributes=message.attribute_texts(),
             message_id=message.message_id,
             publish_time=message.timestamp,
         )
+
+
+def delivered_attributes(body: bytes, /) -> dict[str, str]:
+    try:
+        return SnsNotification.model_validate_json(body).attribute_texts()
+    except ValidationError:
+        return {}

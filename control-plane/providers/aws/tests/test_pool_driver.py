@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request, Response
 from control_plane._testutils.deployables import a_service
 from control_plane.conventions import COMMAND_PATH_PREFIX, EVENT_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError
+from control_plane_provider_aws.messaging import SqsTaskQueue
 from control_plane_provider_aws.pools import SqsPoolDriver
 
 SERVICE = a_service().value
@@ -28,6 +29,7 @@ class Pool:
         self.commands: list[dict[str, Any]] = []
         self.triggers: list[Any] = []
         self.refuse = False
+        self.refusals = 0
 
         @self.app.post(f"{COMMAND_PATH_PREFIX}/summarize_note", name="summarize_note")
         async def summarize_note(request: Request) -> Response:
@@ -36,8 +38,12 @@ class Pool:
                     "body": await request.json(),
                     "params": dict(request.query_params),
                     "request_id": request.headers.get("x-request-id"),
+                    "attempt": SqsTaskQueue().delivery_attempt(request.headers),
                 }
             )
+            if self.refusals > 0:
+                self.refusals -= 1
+                return Response(status_code=503)
             return Response(status_code=503 if self.refuse else 204)
 
         @self.app.post(f"{TRIGGER_PATH_PREFIX}/index_note", name="index_note")
@@ -159,7 +165,24 @@ class TestReplayingThePush:
 
         await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
 
-        assert pool.commands == [{"body": {"note_id": "note_1"}, "params": {"page": "2"}, "request_id": "req_1"}]
+        assert pool.commands == [
+            {"body": {"note_id": "note_1"}, "params": {"page": "2"}, "request_id": "req_1", "attempt": 1}
+        ]
+
+    async def test_a_redelivered_command_reaches_its_route_as_its_next_attempt(
+        self, sqs: Any, queues: dict[str, str]
+    ) -> None:
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "0"})
+        pool = Pool()
+        pool.refusals = 1
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 2)
+
+        assert [command["attempt"] for command in pool.commands] == [1, 2]
 
     async def test_a_handled_command_is_deleted_from_the_queue(self, sqs: Any, queues: dict[str, str]) -> None:
         pool = Pool()
