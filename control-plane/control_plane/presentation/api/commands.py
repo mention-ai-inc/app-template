@@ -3,7 +3,7 @@ import logging
 import os
 from collections.abc import AsyncIterator
 
-from fastapi import Header
+from fastapi import Depends, Header, Request
 
 from control_plane.application.ports.eventbus import OutboundMessage
 from control_plane.domain.value_objects.common import Service
@@ -13,15 +13,18 @@ from control_plane.providers.registry import get_cloud_provider
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
 
+def get_delivery_attempt(request: Request) -> int:
+    return get_cloud_provider().task_queue().delivery_attempt(request.headers)
+
+
 async def publish_command_result(
     command_id: str | None = None,
     invoker: Service = Header(alias="x-invoking-service"),
-    retry_count: int = Header(default=0, alias="x-cloudtasks-taskretrycount"),
+    attempt: int = Depends(get_delivery_attempt),
 ) -> AsyncIterator[None]:
     thrown: Exception | None = None
 
     if command_id is not None:
-        attempt = retry_count + 1
         add_log_context(invoker=invoker, attempt=attempt, command_id=command_id)
 
     try:
@@ -33,7 +36,7 @@ async def publish_command_result(
         return
 
     message: OutboundMessage = {
-        "data": json.dumps({"command_id": command_id, "success": thrown is None, "attempt": retry_count + 1}),
+        "data": json.dumps({"command_id": command_id, "success": thrown is None, "attempt": attempt}),
         "attributes": {"service": invoker, "event": "AcknowledgeCommandResult"},
     }
     await (
