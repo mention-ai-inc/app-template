@@ -89,6 +89,62 @@ variable "app_domain" {
 variable "services" {
   type        = any
   description = "A map of service names to the infrastructure settings for their components."
+
+  validation {
+    condition     = alltrue([for name, components in var.services : can(regex("^[a-z][a-z0-9_]*$", name))])
+    error_message = "A service name is its directory name: lowercase letters, digits and underscores, starting with a letter."
+  }
+
+  validation {
+    condition     = alltrue([for components in values(var.services) : can(keys(components)) && alltrue([for key in keys(components) : contains(["executor_pools", "executors", "listener_pool", "listeners", "jobs", "servers", "trigger_pool", "triggers"], key)])])
+    error_message = "Each service is a map of components, and a component is one of executor_pools, executors, listener_pool, listeners, jobs, servers, trigger_pool, triggers."
+  }
+
+  validation {
+    condition     = alltrue(flatten([for components in values(var.services) : [for executor in values(lookup(components, "executors", {})) : can(executor.pool) && contains(keys(lookup(components, "executor_pools", {})), try(executor.pool, ""))]]))
+    error_message = "Every executor names a pool in its own executor_pools."
+  }
+
+  validation {
+    condition     = alltrue(flatten([for components in values(var.services) : [for listener in values(lookup(components, "listeners", {})) : can(listener.subscriptions) && alltrue([for subscription in try(listener.subscriptions, []) : can(subscription.event_name) && can(subscription.source_service_name) && can(subscription.topic_name)])]]))
+    error_message = "Every listener has subscriptions, each naming its event_name, source_service_name and topic_name."
+  }
+
+  validation {
+    condition     = alltrue(flatten([for components in values(var.services) : [for trigger in values(lookup(components, "triggers", {})) : can(trigger.document_type)]]))
+    error_message = "Every trigger names the document_type whose change feed it reads."
+  }
+}
+
+variable "apps" {
+  type        = any
+  description = "A map of backend app names (directories under apps/ that own no aggregates and store nothing) to the infrastructure settings for their servers, pools, executors, listeners, and jobs. An app is shaped like a service but has no Cosmos DB container, storage containers, or change feed triggers of its own."
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name, components in var.apps : can(regex("^[a-z][a-z0-9_]*$", name))])
+    error_message = "A backend app name is its directory name: lowercase letters, digits and underscores, starting with a letter."
+  }
+
+  validation {
+    condition     = alltrue([for components in values(var.apps) : can(keys(components)) && alltrue([for key in keys(components) : contains(["executor_pools", "executors", "listener_pool", "listeners", "jobs", "servers"], key)])])
+    error_message = "Each backend app is a map of components, and a component is one of executor_pools, executors, listener_pool, listeners, jobs, servers."
+  }
+
+  validation {
+    condition     = alltrue(flatten([for components in values(var.apps) : [for executor in values(lookup(components, "executors", {})) : can(executor.pool) && contains(keys(lookup(components, "executor_pools", {})), try(executor.pool, ""))]]))
+    error_message = "Every executor names a pool in its own executor_pools."
+  }
+
+  validation {
+    condition     = alltrue(flatten([for components in values(var.apps) : [for listener in values(lookup(components, "listeners", {})) : can(listener.subscriptions) && alltrue([for subscription in try(listener.subscriptions, []) : can(subscription.event_name) && can(subscription.source_service_name) && can(subscription.topic_name)])]]))
+    error_message = "Every listener has subscriptions, each naming its event_name, source_service_name and topic_name."
+  }
+
+  validation {
+    condition     = length(setintersection(keys(var.apps), keys(var.services))) == 0
+    error_message = "An app cannot share its name with a service: both would run as the same identity and route."
+  }
 }
 
 variable "topics" {

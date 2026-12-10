@@ -5,9 +5,10 @@ configuration can be successfully applied with a `terraform apply`.
 
 ## Initial creation
 
-1. Create the subscription that every environment lives in, and note its ID and tenant ID.
-1. Create a resource group named `acme-operations-0000` in `eastus`.
-1. Create a storage account named `acmeoperations0000tf` in that resource group.
+1. Create the subscription that every environment lives in, and set every name and id `docs/bootstrap.md`
+   section 1 lists in `project.json`, then run `m configure-project -- --apply`.
+1. Create a resource group named `operations-0000` (`operations_name`) in `eastus`.
+1. Create a storage account named `operations0000tf` (`operations_compact_name` and `tf`) in that resource group.
    - Enable blob versioning, and keep 7 versions.
    - Disable shared key access, so that the backend authenticates with Entra ID only.
 1. Create a blob container in it named `terraform-state`.

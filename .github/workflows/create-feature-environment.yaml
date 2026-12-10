@@ -67,10 +67,10 @@ jobs:
           install: true
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Create feature environment
-        run: make -f infrastructure/cli/Makefile create-feature-environment
+        run: ./infrastructure/cli/_bin/m create-feature-environment
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}

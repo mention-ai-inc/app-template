@@ -2,11 +2,9 @@
 
 source infrastructure/cli/_helpers/set-feature-environment
 source infrastructure/cli/provider/helpers/environment-resources
+source infrastructure/cli/provider/helpers/refuse-production
 
-if [ -z "$FEATURE_ENVIRONMENT" ]; then
-    echo "Cannot communicate with production cache"
-    exit 1
-fi
+refuse_production "flush the cache" || exit 1
 
 load_cache_environment || exit 1
 

@@ -2,39 +2,23 @@
 
 source infrastructure/cli/_helpers/set-feature-environment
 source infrastructure/cli/provider/helpers/environment-resources
+source infrastructure/cli/provider/helpers/refuse-production
+source infrastructure/cli/provider/helpers/terraform-output
+source infrastructure/cli/provider/helpers/feature-task-entities
 
-if [ -z "$FEATURE_ENVIRONMENT" ]; then
-    echo "Cannot purge production task queues"
+refuse_production "purge task queues" || exit 1
+
+TASK_ENTITIES=$(terraform_output services task_entities)
+if [ -z "$TASK_ENTITIES" ]; then
+    echo "Refusing to purge task queues: Terraform holds no record of feature environment $FEATURE_ENVIRONMENT's queues, and a name prefix would also match other environments'. Run 'm terraform-services' first." >&2
     exit 1
 fi
 
 NAMESPACE_NAME=$(service_bus_namespace_name) || exit 1
 export SERVICE_BUS_NAMESPACE="${NAMESPACE_NAME}.servicebus.windows.net"
-
-export SERVICE_BUS_QUEUE_NAMES=$(az servicebus queue list \
-    --namespace-name "$NAMESPACE_NAME" \
-    --resource-group "$AZURE_RESOURCE_GROUP" \
-    --query "[?starts_with(name, '${FEATURE_ENVIRONMENT}')].name" \
-    --output tsv | paste -sd, -)
-
-TOPIC_NAMES=$(az servicebus topic list \
-    --namespace-name "$NAMESPACE_NAME" \
-    --resource-group "$AZURE_RESOURCE_GROUP" \
-    --query "[?starts_with(name, '${FEATURE_ENVIRONMENT}')].name" \
-    --output tsv)
-
-SUBSCRIPTION_PAIRS=
-for TOPIC in $TOPIC_NAMES; do
-    for SUBSCRIPTION in $(az servicebus topic subscription list \
-        --namespace-name "$NAMESPACE_NAME" \
-        --resource-group "$AZURE_RESOURCE_GROUP" \
-        --topic-name "$TOPIC" \
-        --query "[?starts_with(name, '${FEATURE_ENVIRONMENT}')].name" \
-        --output tsv); do
-        SUBSCRIPTION_PAIRS="${SUBSCRIPTION_PAIRS}${SUBSCRIPTION_PAIRS:+,}${TOPIC}:${SUBSCRIPTION}"
-    done
-done
-export SERVICE_BUS_SUBSCRIPTION_PAIRS=$SUBSCRIPTION_PAIRS
+SERVICE_BUS_QUEUE_NAMES=$(task_queue_names "$TASK_ENTITIES")
+SERVICE_BUS_SUBSCRIPTION_PAIRS=$(task_subscription_pairs "$TASK_ENTITIES")
+export SERVICE_BUS_QUEUE_NAMES SERVICE_BUS_SUBSCRIPTION_PAIRS
 
 source control-plane/providers/azure/.venv/bin/activate
 python infrastructure/cli/provider/helpers/purge_feature_tasks.py

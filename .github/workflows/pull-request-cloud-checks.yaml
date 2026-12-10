@@ -41,10 +41,10 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Run backend tests
-        run: make -f infrastructure/cli/Makefile run-tests-backend
+        run: ./infrastructure/cli/_bin/m run-tests-backend
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
@@ -92,11 +92,142 @@ jobs:
       - name: Ensure feature environment exists
         id: ensure-env
         continue-on-error: true
-        run: make -f infrastructure/cli/Makefile ensure-feature-environment
+        run: ./infrastructure/cli/_bin/m ensure-feature-environment
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Update feature environment
         if: steps.ensure-env.outcome == 'success'
-        run: make -f infrastructure/cli/Makefile create-feature-environment
+        run: ./infrastructure/cli/_bin/m create-feature-environment
+
+  validate-schemas:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      FEATURE_ENVIRONMENT: ""
+      VALIDATED_ENVIRONMENT: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Find the language's data validator
+        id: hook
+        run: |
+          if [ -x infrastructure/cli/language/validate-data ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No backend language is installed, so there is no stored data to validate."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python
+        if: steps.hook.outputs.present == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+
+      - name: Install uv
+        if: steps.hook.outputs.present == 'true'
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install pnpm
+        if: steps.hook.outputs.present == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Authenticate to Azure
+        if: steps.hook.outputs.present == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Initialize environment
+        if: steps.hook.outputs.present == 'true'
+        run: ./infrastructure/cli/_bin/m init
+
+      - name: Find the production database
+        id: environment
+        if: steps.hook.outputs.present == 'true'
+        run: |
+          source infrastructure/cli/_helpers/set-feature-environment
+          GROUP_EXISTS=$(az group exists --name "$AZURE_RESOURCE_GROUP")
+          COSMOS_ACCOUNT=
+          DATABASE_EXISTS=false
+          if [ "$GROUP_EXISTS" = true ]; then
+            COSMOS_ACCOUNT=$(az cosmosdb list --resource-group "$AZURE_RESOURCE_GROUP" --query '[0].name' --output tsv)
+          fi
+          if [ -n "$COSMOS_ACCOUNT" ]; then
+            DATABASE_EXISTS=$(az cosmosdb sql database exists --resource-group "$AZURE_RESOURCE_GROUP" --account-name "$COSMOS_ACCOUNT" --name "${FEATURE_ENVIRONMENT}acme")
+          fi
+          if [ "$DATABASE_EXISTS" != true ]; then
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not validate $VALIDATED_ENVIRONMENT: the environment is not created yet."
+            exit 0
+          fi
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          echo "cosmos_account=$COSMOS_ACCOUNT" >> "$GITHUB_OUTPUT"
+
+      - name: Validate production data
+        id: validate
+        if: steps.environment.outputs.created == 'true'
+        env:
+          ENVIRONMENT_COSMOS_ACCOUNT: ${{ steps.environment.outputs.cosmos_account }}
+        run: |
+          source infrastructure/cli/_helpers/set-feature-environment
+          source infrastructure/cli/provider/helpers/environment-resources
+          load_cosmos_environment
+          ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log || true
+          cat validation-report.jsonl
+          OUTCOME=$(tail -n 1 validation-report.jsonl | jq -r '.outcome? // empty' 2>/dev/null || true)
+          echo "outcome=${OUTCOME:-could_not_run}" >> "$GITHUB_OUTPUT"
+          case "$OUTCOME" in
+            valid) ;;
+            invalid) exit 1 ;;
+            *) cat validation-diagnostics.log
+               echo "::error::Could not validate $VALIDATED_ENVIRONMENT: it exists, but its data could not be read."
+               exit 1 ;;
+          esac
+
+      - name: Post the validation report
+        if: failure() && steps.validate.outputs.outcome == 'invalid'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const lines = fs.readFileSync('validation-report.jsonl', 'utf8').split('\n').filter((line) => line.trim() !== '');
+            const records = lines.flatMap((line) => {
+              try {
+                return [JSON.parse(line)];
+              } catch (error) {
+                return [];
+              }
+            });
+            const summary = records.find((record) => 'outcome' in record) || {};
+            const services = records.filter((record) => 'service' in record && Array.isArray(record.errors));
+            const rows = services
+              .filter((service) => service.errors.length > 0)
+              .map((service) => {
+                const ids = [...new Set(service.errors.map((error) => String(error.document_id)))];
+                return `| ${service.service} | ${service.errors.length} | ${ids.map((id) => '`' + id + '`').join(', ')} |`;
+              });
+            const body = [
+              '## Production documents that do not parse against this branch',
+              '',
+              `${summary.total_errors ?? 'Some'} errors in ${summary.total_records_validated ?? 'an unknown number of'} documents validated. The job log has each error.`,
+              '',
+              '| Service | Errors | Documents |',
+              '| --- | --- | --- |',
+              ...rows,
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });

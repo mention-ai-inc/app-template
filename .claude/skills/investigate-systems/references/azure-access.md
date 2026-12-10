@@ -2,8 +2,8 @@
 
 Every environment lives in one Azure subscription, so there is no subscription to switch between —
 only a resource group to name and a resource-name prefix to get right. Production is
-`acme-production-0000`, every feature environment shares `acme-feature-0000`, and the registry, DNS
-zone and shared secrets are in `acme-operations-0000`.
+`production-0000`, every feature environment shares `feature-0000`, and the registry, DNS
+zone and shared secrets are in `operations-0000`.
 
 ## Credentials
 
@@ -33,7 +33,7 @@ Container Apps logs land in the environment's Log Analytics workspace, and are q
 
 ```bash
 WORKSPACE=$(az monitor log-analytics workspace show \
-  --resource-group acme-feature-0000 --workspace-name acme-feature-0000-logs \
+  --resource-group feature-0000 --workspace-name feature-0000-logs \
   --query customerId --output tsv)
 
 az monitor log-analytics query --workspace "$WORKSPACE" --analytics-query "
@@ -60,9 +60,9 @@ One database per environment, one container per service:
 
 ```bash
 az cosmosdb sql container query \
-  --account-name acme-feature-0000 --resource-group acme-feature-0000 \
-  --database-name demoacme --name notes \
-  --query-text "SELECT * FROM c WHERE c.partitionKey = '<organization id>' AND c.documentType = 'demonotes_notes'"
+  --account-name feature-0000 --resource-group feature-0000 \
+  --database-name "<environment>acme" --name notes \
+  --query-text "SELECT * FROM c WHERE c.partitionKey = '<organization id>' AND c.documentType = '<environment>notes_notes'"
 ```
 
 Always give `partitionKey` in the predicate. A query without one fans out across every physical

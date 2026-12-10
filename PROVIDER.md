@@ -18,13 +18,17 @@ never edit the shared file here.
 - [x] `infrastructure/cli/provider/envrc` — subscription, tenant, region, the `containerapp`
       extension, and `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a resource group.
-- [x] `infrastructure/docker/provider/{services,mcp,admin}/` — build and push recipes. The
+- [x] `infrastructure/cli/provider/declared-deployables` — the `services` and `apps` keys of the services
+      `terraform.tfvars`, read from the file without Terraform or Azure, for `m doctor`.
+- [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — build and push recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
 - [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty Azure subscription to a first deploy.
+- [x] `docs/rename.provider.md` and `docs/remove-sample.provider.md` — Azure's sections of the rename and
+      remove-sample guides.
 - [ ] A root ignore file. Azure needs none: images build locally with `docker buildx` against the
       `Dockerfile.dockerignore` beside each `Dockerfile`, and nothing uploads a source context to
       the cloud.
@@ -39,6 +43,21 @@ never edit the shared file here.
   `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
   `azure/login@v2` against the federated credentials in `modules/github-federation`.
+- **`validate-schemas` runs pull-request code against production data.** The job authenticates as
+  the GitHub Actions CI identity through its `pull_request` federated subject, and that identity holds
+  Cosmos DB Data Reader on the production account (and its other production roles, Contributor
+  among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
+  with that reach, so the job runs only for branches of this repository, never forks, and anyone who
+  can push a branch can read production data through it. It warns and passes only when production is
+  not created yet; a credentials or read failure on an existing production fails it, and its comment
+  carries counts and document ids, never field values. To put it behind a reviewer: create a GitHub
+  environment (for example `production-data`) with required reviewers and `main`-only deployment
+  branches off, give the job `environment: production-data`, add a `github-federation` module in
+  operations Terraform with the single subject `repo:<owner>/<repo>:environment:production-data`
+  holding Reader on the production resource group and Cosmos DB Data Reader on its account, set that
+  environment's `AZURE_CLIENT_ID` to its client id, and then remove
+  `github-actions-production-data-reader` and the `pull_request` subject's production reach from the
+  CI identity.
 - **Names are short.** Container Apps caps a name at 32 characters, so `modules/container-app-name`
   truncates and appends a digest. `infrastructure/cli/provider/helpers/container-app-name` mirrors
   that function for the scripts that have to name an app the `deployable_components` output does not
@@ -48,6 +67,39 @@ never edit the shared file here.
   exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. `ILogReader` queries
   `ContainerAppConsoleLogs_CL` — note that wants the workspace GUID, not the ARM resource id — and
   ingestion lags, so an execution can finish before its logs arrive.
+- **`m admin` reads Terraform's settings.** The services and admin configurations publish
+  `local_environment`, the nonsecret settings those adapters and the audit record read, and
+  `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
 - **The gate is the platform's.** `IOperatorAuth` reads the `X-MS-CLIENT-PRINCIPAL` header the
   container app's built-in auth injects after terminating Entra sign-in. `admin_ip_allowlist` narrows
   who can reach the login page; it is not the thing keeping anyone out.
+- **Apps are services without storage.** The services configuration's `apps` map takes the same
+  component settings as `services`. Each app gets an identity `{env}<app>-s`, a signing key
+  `{env}<app>-s-signing`, queues `{env}<app>-<command>`, and a place in every deployable's
+  `SERVICE_BUS_QUEUES_JSON`, but no Cosmos DB container, data role, storage container or trigger. Its
+  image is `<env>apps/<app>` built from `infrastructure/docker/apps/Dockerfile` with `APP`.
+- **Every deployable signs with its own Key Vault key.** `IIdentity.sign_jwt` signs as
+  `{env}<name>-s` with the key `{env}<name>-s-signing`, and verifying reads the caller's key. Feature
+  environments share one vault, so no key role is granted on the vault or the resource group: each
+  deployable holds Key Vault Crypto User on its own key alone, and Key Vault Reader (the public key,
+  `keys/read`, no `sign`) on each other deployable's key in its environment. Admin has no key of its
+  own; it holds Key Vault Crypto User on exactly the keys of the services named in its
+  `impersonated_services` (`notes`, the service `internal/admin/admin/seed/auth.py` signs as). The
+  first services and admin applies on an environment created before this remove the resource-group
+  Crypto User assignments and add the per-key ones in the same apply; Terraform may delete before it
+  creates, and Azure RBAC takes minutes to propagate, so signing and verifying can fail for those
+  minutes. Apply in a quiet window, services before admin.
+- **Task queues deduplicate.** A named task is a Service Bus message id on a queue with duplicate
+  detection (`PT1H`). A queue gets duplicate detection only when it is created, so the first apply on
+  an environment whose queues predate it replaces every task queue; `deploy-branch` section 7 has the
+  drain steps.
+- **Confirmation tokens share one generated secret.** Services Terraform generates
+  `CONFIRMATION-TOKEN-SECRET` (prefixed per feature environment) into the environment's vault, and every
+  service, app and admin references it.
+- **Azure is the default, not a requirement.** `infrastructure/cli/provider/feature-environment`, which
+  every `m` target sources, sets `CLOUD_PROVIDER=azure` only when nothing chose a provider. To run
+  without Azure, choose the built-in `local` provider and name a feature environment, because a target
+  given none takes it from the branch and on `main` that is production:
+  `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. A server or pool started on your
+  machine, or a backend app's image run with `docker run`, takes the same two variables in its
+  environment; its stores then live in the process, so it needs no Cosmos DB, Service Bus or Key Vault.

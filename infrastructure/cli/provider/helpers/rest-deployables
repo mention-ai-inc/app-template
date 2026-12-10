@@ -1,0 +1,5 @@
+#!/bin/bash
+
+rest_deployables() {
+    jq -r 'keys[] | select(contains("-server-")) | split("-server-")[0]' <<<"$1" | sort -u
+}

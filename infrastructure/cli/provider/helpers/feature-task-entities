@@ -1,0 +1,9 @@
+#!/bin/bash
+
+task_queue_names() {
+    jq -r '.queues | join(",")' <<<"$1"
+}
+
+task_subscription_pairs() {
+    jq -r '[.subscriptions[] | "\(.topic_name):\(.subscription_name)"] | join(",")' <<<"$1"
+}

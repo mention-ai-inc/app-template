@@ -2,8 +2,8 @@ terraform {
   backend "azurerm" {
     subscription_id      = "00000000-0000-0000-0000-000000000000"
     tenant_id            = "00000000-0000-0000-0000-000000000000"
-    resource_group_name  = "acme-operations-0000"
-    storage_account_name = "acmeoperations0000tf"
+    resource_group_name  = "operations-0000"
+    storage_account_name = "operations0000tf"
     container_name       = "terraform-state"
     key                  = "web.tfstate"
     use_azuread_auth     = true
@@ -46,8 +46,8 @@ data "terraform_remote_state" "operations" {
   config = {
     subscription_id      = "00000000-0000-0000-0000-000000000000"
     tenant_id            = "00000000-0000-0000-0000-000000000000"
-    resource_group_name  = "acme-operations-0000"
-    storage_account_name = "acmeoperations0000tf"
+    resource_group_name  = "operations-0000"
+    storage_account_name = "operations0000tf"
     container_name       = "terraform-state"
     key                  = "operations.tfstate"
     use_azuread_auth     = true
@@ -66,9 +66,7 @@ locals {
 
   feature_environment = module.environment.settings.feature_environment
   resource_group_name = module.environment.settings.resource_group_name
-  is_production       = terraform.workspace == "default"
 
-  key_vault_id                 = local.is_production ? local.operations.production_key_vault_id : local.operations.feature_key_vault_id
   dns_zone_name                = local.operations.dns_zone_name
   dns_zone_resource_group_name = local.operations.dns_zone_resource_group_name
 }

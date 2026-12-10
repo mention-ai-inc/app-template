@@ -186,3 +186,10 @@ output "admin_url" {
   description = "The URL the admin API is served at."
   value       = module.admin-server.url
 }
+
+output "local_environment" {
+  description = "The nonsecret settings `m admin` needs on a laptop, beyond the services configuration's, to launch admin's jobs and read their logs as the deployed admin would; `m environment-settings` exports them."
+  value = {
+    "AZURE_LOG_ANALYTICS_WORKSPACE_ID" = local.log_analytics_customer_id
+  }
+}

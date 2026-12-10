@@ -19,13 +19,15 @@ dependencies = [
 azure = "control_plane_provider_azure.provider:PROVIDER"
 
 [tool.uv.sources]
-control-plane = { path = "../.." }
+control-plane = { path = "../..", editable = true }
 
 [dependency-groups]
 dev = [
     "pytest>=9.0.2",
     "pytest-asyncio>=0.25.3",
     "pytest-mock>=3.14.0",
+    "pyyaml>=6.0.2",
+    "types-pyyaml>=6.0.12",
 ]
 
 [tool.pytest.ini_options]

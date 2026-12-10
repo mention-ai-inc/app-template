@@ -10,9 +10,9 @@ is the durable record of the production plan, so a later session can resume at "
 nothing but the PR number.
 
 Deploys run through GitHub Actions; **backfills do not** — there is no Backfill workflow, and on Azure
-they run as Container Apps jobs against the deployed `backfills` image (section 7). `gh` is required — no MCP
-tool can dispatch a workflow. Preflight `gh auth status`; the token needs the `repo` scope, which covers
-both dispatching workflows and reading runs. If it is invalid, stop and ask the user to run
+`m admin` starts them as Container Apps job executions against the deployed `backfills` image
+(section 7). `gh` is required — no MCP tool can dispatch a workflow. Preflight `gh auth status`; the
+token needs the `repo` scope, which covers both dispatching workflows and reading runs. If it is invalid, stop and ask the user to run
 `gh auth login -h github.com` (suggest they type `! gh auth login -h github.com`). Do not attempt to
 work around a bad token.
 
@@ -39,8 +39,6 @@ A partial manual demo run does not advance the full demo deployment baseline.
 
 - Confirm the branch is not `main` and `git status` is understood. Show the user the diff summary
   (`git diff --stat origin/main...HEAD` plus uncommitted work) before committing anything.
-- If the branch touched `library/`, run `m update-local-dependencies` — checks otherwise fail with
-  spurious "partially unknown" errors.
 - If it touched `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, or `.cursor/`, run
   `m sync-agent-parity` then `m check-agent-parity`.
 - Run `m run-code-formatting`, then the narrowest validator from `AGENTS.md` (`m run-checks-frontend`,
@@ -55,7 +53,8 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library checkbox, so tick each service by hand) |
+| `apps/<name>/**` with a `pyproject.toml` | that backend app deploys; demo deploys it on merge, and production names it in the `services` input beside the services |
+| `library/**`, `control-plane/**` | **every** service and backend app deploys (after the merge `m deploy-changes` does this on demo; in production name every one in the `services` input) |
 | `control-plane/providers/azure/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
@@ -63,8 +62,8 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
-Read the backfill names out of the migration modules themselves. The `m admin` CLI cannot list them
-on Azure (see section 7), so there is no deployed source of truth to cross-check against.
+Read the backfill names out of the migration modules themselves, and cross-check them against
+`m admin -- backfill list` once admin is deployed (see section 7).
 
 Then decide **order**, which is branch-specific and is the part worth thinking hardest about:
 
@@ -94,13 +93,13 @@ contract — keep the headings verbatim.
 ```markdown
 ## Production deployment
 
-Backfills (in order, run as a Container Apps job execution of `admin-j-backfill` by an engineer):
+Backfills (in order, run with `m admin -- backfill run` by someone whose role can start `admin-j-backfill`):
 
 1. `<backfill-name>` — <one line: what it migrates, and any `--organization-id` narrowing>
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] notes
+- [ ] services: <space-separated service and backend app names>
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -112,7 +111,8 @@ Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, plat
 ```
 
 Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
-`deployment.yaml`, so check that file rather than trusting this list. Tick `admin` whenever the
+`deployment.yaml`, so check that file rather than trusting this list. `services` is a text input
+naming the services and backend apps to deploy; every other input is a checkbox. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -121,22 +121,30 @@ forgotten.
 
 `gh pr checks <number> --watch --fail-fast`.
 
-Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `validate-schemas`, and
-`update-feature-environment` — the last reports as `skipping` unless the PR carries the
-`needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
+The checks that report are `run-checks`, `vulnerability-scan`, one `launcher` per operating system
+and Python version in its matrix, `run-backend-tests`, `validate-schemas`, `update-feature-environment`
+and `Mobile Version`; read the list from `gh pr checks` rather than counting. `update-feature-environment`
+reports as `skipping` unless the PR carries the `needs-feature-environment` label, and `Mobile Version`
+unless it carries `mobile`; a skip is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
-**`validate-schemas` validates *production* data against this branch's schemas.** A branch that adds
+**`validate-schemas` validates *production* data against this branch's schemas** with `m validate-data`,
+reading Cosmos DB through the GitHub Actions identity's Data Reader role; it passes without doing
+anything when no language slot installs a validator, and warns and passes when production is not
+created yet. It runs only for branches of this repository, since it runs the branch's code with read
+access to production data. A branch that adds
 a required field will fail it until the production backfill has run — that is the check working, not
-a flake. Read the PR comment it posts: it names each offending document and field, which is how you
-tell this from an ordinary failure.
+a flake. Read the PR comment it posts: it counts the errors per service and lists the offending
+document ids, which is how you tell this from an ordinary failure; each field error is in the job
+log. A failure with no comment means production exists but could not be read: credentials or
+settings, not data.
 
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
 migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
 merge. `main` carries no branch protection, so `gh pr merge --squash` goes through with that single
-check red. Say so explicitly to the user, get their go-ahead, and record the reasoning in the PR
-body. Every other check must be green first.
+check red. Invoking this skill is the go-ahead for that too: say so explicitly to the user and
+record the reasoning in the PR body, then merge. Every other check must be green first.
 
 For other failures: report the failing job with its log excerpt, fix if the fix is clearly in scope,
 push, and re-watch. Do not merge red for any other reason.
@@ -178,8 +186,11 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services and MCP terraform, deploys changed services (all of them if `library/`
-changed), and deploys web. Report what actually deployed from the run log rather than from the plan.
+The demo leg applies services terraform (and MCP and admin terraform for the surfaces project.json
+enables), then runs `m deploy-changes`: only the services and backend apps changed since the last
+complete demo deploy, every one when `library/` or `control-plane/` changed, and web or MCP, when
+enabled, only when their files changed. It then deploys admin when it is enabled, whether or not it
+changed. The workflow's own web and MCP steps run only on a manual dispatch. Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
 demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
@@ -189,10 +200,10 @@ demo broken — new code reading unmigrated documents. Ask whether to run them t
 FEATURE_ENVIRONMENT=demo m deploy-admin
 ```
 
-Then start the backfill job, exactly as in section 7 but against the `demo`-prefixed job
-(`demoadmin-j-backfill`) in the feature resource group. Dry-run first (drop `--apply`) and read the
-Log Analytics output it writes — for an LLM-backed backfill that output is your only review of what it
-will write.
+Then run the backfill exactly as in section 7, with `FEATURE_ENVIRONMENT=demo` on both
+`m environment-settings` and `m admin` so they address `demoadmin-j-backfill` in the feature resource
+group. Dry-run first (drop `--apply`) and read the log it prints — for an LLM-backed backfill that
+output is your only review of what it will write.
 
 Confirm demo is up: `https://demoapi.<domain>/rest/<service>/openapi` should serve the spec, and
 new routes should appear in it. Browser-level verification needs a signed-in human (see the `verify`
@@ -213,41 +224,35 @@ deploy: images build into `<branch>services` and `<branch>admin` repositories in
 Container App points at, while the terraform steps still apply against production. Pass `--ref main`
 explicitly.
 
-**`m admin` does not work on this branch at all.** `admin/admin/client/api.py` lives on `main` and
-still imports `library.infrastructure.cloud` — the GCP IAM, Secret Manager and Cloud Run modules — so
-every `m admin` subcommand fails on import before it reaches Azure. Do not try to make it work; start
-the job directly.
-
-**Run the backfill as a Container Apps job execution.** That is what the admin API would do once it
-had authenticated, minus the audit event, and it runs as the caller's own Azure identity. The job is
-`admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere), in the production resource group
-(feature environments live in the feature resource group):
-
-```bash
-az containerapp job start \
-  --name admin-j-backfill \
-  --resource-group acme-production-0000 \
-  --command backfill \
-  --args run <backfill-name> \
-  --query name --output tsv
-```
-
-The job already carries the network, identity, secrets and environment Terraform gave it, so nothing
-has to be reconstructed on the command line — which is the main way this differs from the other
-clouds. The container command is the bare `backfill` CLI — `run <name> [--apply]
-[--organization-id <id>]`. There is no `--confirm production`; that flag was a client-side guard in
-`m admin`. Dry run first, read its output, then re-run with `--apply` appended — unless the user
-waives the dry run.
-
-`job start` returns as soon as the execution is accepted, so wait for it and then read the log:
+**Run the backfill with `m admin`, after exporting the environment's settings.** The CLI resolves the
+Azure `IJobRunner` and `ILogReader` the admin API uses and writes the same audit record, as your own
+Azure identity. Its adapters read `AZURE_SUBSCRIPTION_ID` and `AZURE_RESOURCE_GROUP` to address the job,
+`AZURE_LOG_ANALYTICS_WORKSPACE_ID` (the workspace GUID) for the catalogue and the execution's logs, and
+`COSMOS_ENDPOINT` and `COSMOS_DATABASE` for the audit record. `m environment-settings` reads them from
+the services and admin configurations' `local_environment` outputs and prints them as `export` lines;
+it reads Terraform state, so it needs the sign-in `m terraform-*` uses. From a `main` checkout
+(production):
 
 ```bash
-az containerapp job execution show --name admin-j-backfill \
-  --resource-group acme-production-0000 --job-execution-name <execution name> \
-  --query properties.status --output tsv
-az monitor log-analytics query --workspace <workspace id> --analytics-query \
-  "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith 'admin-j-backfill' | order by TimeGenerated desc | take 200"
+eval "$(m environment-settings)"
+m admin -- backfill list
+m admin -- backfill run <backfill-name>
+m admin -- backfill run <backfill-name> --apply
 ```
+
+The CLI starts `admin-j-backfill` (`<env>admin-j-backfill` elsewhere) with `run <name> [--apply]
+[--organization-id <id>]` as its arguments, polls the execution and prints its Log Analytics output,
+which lags the execution by a minute or two. There is no `--confirm production`. Dry run first, read
+its output, then re-run with `--apply` — unless the user waives the dry run. A run without
+`--organization-id` writes one audit record per organization, listed from Clerk with
+`CLERK_SECRET_KEY`: a secret, so `m environment-settings` does not print it; export the environment's
+`CLERK-SECRET-KEY` from its Key Vault first.
+
+Starting the job needs `Microsoft.App/jobs/start/action` on the resource group, and the audit record
+needs a Cosmos DB data role on the account. Engineers hold both on the feature resource group but only
+Reader on production, with no production Cosmos DB data role, so a production backfill is run by
+someone whose role can start jobs and write admin's container there, not by an engineer's default
+roles.
 
 The job runs the **deployed** `backfills` image, which the admin deploy ships, so admin must have
 deployed first — see the two-dispatch ordering below. Add `--organization-id` when the plan narrows
@@ -256,18 +261,18 @@ the run. Finish one backfill before starting the next; do not fan them out.
 **Deployment.** One dispatch with the ticked boxes:
 
 ```bash
-gh workflow run deployment.yaml --ref main -f notes=true -f web=true
+gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → services → web → admin
-terraform → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: every Terraform step first (operations when ticked,
+services, MCP, admin), then the services → web → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
    latter carrying the migration. This also applies services terraform, which is usually what you want first anyway.
 2. Run the backfill (see above).
-3. `gh workflow run deployment.yaml --ref main -f <services> -f web=true`.
+3. `gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true`.
 
 Keep the gap between 2 and 3 short, and say plainly in the plan what can happen inside it: the old
 code is still live and can write documents back in the old shape, undoing part of the backfill. Note
@@ -277,6 +282,34 @@ step 3 redeploys it. So the window is the other way round from what you might ex
 still there, but nothing can reach it. Messages still sitting in a destroyed queue go with it, and the
 old code's attempts to dispatch that command fail loudly — `SERVICE_BUS_QUEUES_JSON` no longer names a
 queue for it — rather than being silently dropped.
+
+**Task queues are replaced once when duplicate detection arrives.** Every Service Bus task queue is
+created with duplicate detection, which a queue can only get when it is created. The first services
+Terraform apply on an environment whose queues predate it destroys and recreates every task queue,
+and whatever is in them goes with it. `create_before_destroy` cannot help: the queue names are fixed.
+Before that apply, in production and in every live feature environment:
+
+1. List the queues and their counts:
+   `az servicebus queue list --resource-group <rg> --namespace-name <namespace> --query "[?starts_with(name, '<env>')].{name:name, deduplicated:requiresDuplicateDetection, active:countDetails.activeMessageCount, scheduled:countDetails.scheduledMessageCount, deadLettered:countDetails.deadLetterMessageCount}" --output table`
+   (an empty `<env>` in production). Queues already `deduplicated` are not touched. In the shared
+   feature namespace the prefix also lists longer environments' queues (`issue1` lists `issue12`'s);
+   the environment's own are the `queues` of `terraform output -json task_entities` in its workspace.
+2. Stop new commands: deactivate the active revision of each `<env><service>-p-triggers` pool
+   (`az containerapp revision deactivate`). Their `submit_command` triggers leave commands in the
+   outbox, undispatched, until they come back.
+3. Wait for every `active` count to reach zero as the executor pools drain. `scheduled` messages do not
+   drain until they fall due; they are lost, so note what they were. Peek and keep any dead-lettered
+   message you still need.
+4. Apply services Terraform, then reactivate the trigger pools' revisions
+   (`az containerapp revision activate`); the outbox dispatches what accumulated into the new queues.
+
+**Signing roles move from the resource group to each key once.** The first services apply on an
+environment created before per-key signing removes every deployable's resource-group Key Vault
+Crypto User and grants Crypto User on its own key and Key Vault Reader on the others'; the first
+admin apply does the same for admin, on the keys of `impersonated_services`. Terraform may remove
+before it grants and Azure RBAC takes minutes to propagate, so service-to-service calls and
+impersonation can fail with 403s from Key Vault for those minutes. Apply services, then admin, in a
+quiet window, and retry what failed.
 
 Notes that bite:
 - Services terraform applies on **every** production dispatch, regardless of inputs. So a dispatch
@@ -288,7 +321,7 @@ Notes that bite:
   subscription's only Container App Environments, Cosmos DB accounts, Service Bus namespaces,
   registry and DNS zone live in it. Confirm with the user before including it even if the diff
   implies it.
-- There is no library checkbox. Library changes mean ticking every service explicitly.
+- There is no library checkbox. Library changes mean naming every service in `services`.
 - A deploy leaves the previous revision in place, deactivated. Rolling back is
   `az containerapp revision activate --revision <previous> --resource-group <rg>` followed by
   `az containerapp ingress traffic set --name <app> --resource-group <rg> --revision-weight <previous>=100`,

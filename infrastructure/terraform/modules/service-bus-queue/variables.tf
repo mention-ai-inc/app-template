@@ -41,3 +41,9 @@ variable "max_size_in_megabytes" {
   description = "Maximum size of the queue."
   default     = 1024
 }
+
+variable "duplicate_detection_window" {
+  type        = string
+  description = "ISO 8601 duration for which Service Bus remembers a message id and drops a second message carrying it. A named task is sent with its name as the message id, so this is how long a name stays de-duplicated: an hour, as Cloud Tasks keeps a task name."
+  default     = "PT1H"
+}

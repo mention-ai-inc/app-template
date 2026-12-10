@@ -50,29 +50,29 @@ async def commit(transaction: CosmosTransaction, /) -> None:
             ),
         )
 
-    if len(writes) > MAX_BATCH_OPERATIONS:
+    operations: list[BatchOperation] = [
+        operation for buffered in writes for operation in buffered.to_batch_operations()
+    ]
+    if len(operations) > MAX_BATCH_OPERATIONS:
         raise InfrastructureError(
             error_type=InfrastructureErrorType.CLOUD_ERROR,
             message=(
                 f"A Cosmos DB transactional batch holds at most {MAX_BATCH_OPERATIONS} operations, "
-                f"but this unit of work buffered {len(writes)}"
+                f"but this unit of work needs {len(operations)} for its {len(writes)} writes"
             ),
         )
 
     container_name, partition_value = writes[0].container_name, writes[0].partition_value
-    operations: list[BatchOperation] = [buffered.to_batch_operation() for buffered in writes]
-
     try:
         await AzureClients.container(container_name).execute_item_batch(
             batch_operations=operations, partition_key=partition_value
         )
-    except CosmosBatchOperationError as error:
-        raise __as_commit_error(status_code=error.status_code, error=error) from error
-    except CosmosHttpResponseError as error:
-        raise __as_commit_error(status_code=error.status_code, error=error) from error
+    except (CosmosBatchOperationError, CosmosHttpResponseError) as error:
+        raise to_write_error(error, write="transactional batch") from error
 
 
-def __as_commit_error(*, status_code: int | None, error: Exception) -> Exception:
+def to_write_error(error: CosmosBatchOperationError | CosmosHttpResponseError, /, *, write: str) -> Exception:
+    status_code = error.status_code
     if status_code in CONTENDED_STATUS_CODES:
         return ApplicationError(
             error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
@@ -82,11 +82,11 @@ def __as_commit_error(*, status_code: int | None, error: Exception) -> Exception
     if status_code == 429:
         return ApplicationError(
             error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
-            message=f"Cosmos DB throttled the transactional batch: {error}",
+            message=f"Cosmos DB throttled the {write}: {error}",
             public_message="Error connecting to the database. Probably temporary! Please try again.",
         )
     return InfrastructureError(
         error_type=InfrastructureErrorType.CLOUD_ERROR,
-        message=f"Cosmos DB rejected the transactional batch: {error}",
+        message=f"Cosmos DB rejected the {write}: {error}",
         public_message="The database rejected the request. Please try again later.",
     )

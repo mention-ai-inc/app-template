@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from mocks import FakeLockRenewer, FakeMessage, FakeReceiver, FakeServiceBusClient
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane.presentation.api.environment import ComponentType
 from control_plane_provider_azure.pools import AzurePoolDriver, ServiceBusSource
@@ -18,20 +19,21 @@ from control_plane_provider_azure.settings import (
     SERVICE_BUS_SUBSCRIPTIONS_JSON,
 )
 
-QUEUE_NAME = "notes-summarize-note"
-SUBSCRIPTION_NAME = "notes-summarize-note-0"
-TOPIC_NAME = "notes"
-QUEUES_JSON = json.dumps({"notes:summarize_note": QUEUE_NAME})
+SERVICE = a_service().value
+QUEUE_NAME = f"{SERVICE}-reindex"
+SUBSCRIPTION_NAME = f"{SERVICE}-reindex-0"
+TOPIC_NAME = "domain_events"
+QUEUES_JSON = json.dumps({f"{SERVICE}:reindex": QUEUE_NAME})
 SUBSCRIPTIONS_JSON = json.dumps(
-    {"notes:summarize_note": [{"topic_name": TOPIC_NAME, "subscription_name": SUBSCRIPTION_NAME}]}
+    {f"{SERVICE}:reindex": [{"topic_name": TOPIC_NAME, "subscription_name": SUBSCRIPTION_NAME}]}
 )
 TRIGGERS_JSON = json.dumps(
     {
-        "notes:submit_command": {
+        f"{SERVICE}:submit_command": {
             "trigger_name": "submit_command",
-            "container_name": "notes",
-            "lease_container_name": "notes-submit-command-leases",
-            "document_type": "notes_commands",
+            "container_name": SERVICE,
+            "lease_container_name": f"{SERVICE}-submit-command-leases",
+            "document_type": f"{SERVICE}_commands",
         }
     }
 )
@@ -46,8 +48,8 @@ def received() -> list[dict[str, Any]]:
 def pool(received: list[dict[str, Any]]) -> FastAPI:
     app = FastAPI()
 
-    @app.post("/commands/summarize_note", name="summarize_note")
-    async def summarize_note(request: Request) -> None:
+    @app.post("/commands/reindex", name="reindex")
+    async def reindex(request: Request) -> None:
         received.append(
             {
                 "body": (await request.body()).decode(),
@@ -56,8 +58,8 @@ def pool(received: list[dict[str, Any]]) -> FastAPI:
             }
         )
 
-    @app.post("/events/summarize_note", name="summarize_note_event")
-    async def summarize_note_event(request: Request) -> None:
+    @app.post("/events/reindex", name="reindex_event")
+    async def reindex_event(request: Request) -> None:
         received.append({"body": (await request.body()).decode()})
 
     return app
@@ -67,8 +69,8 @@ def pool(received: list[dict[str, Any]]) -> FastAPI:
 def failing_pool() -> FastAPI:
     app = FastAPI()
 
-    @app.post("/commands/summarize_note", name="summarize_note")
-    async def summarize_note() -> None:
+    @app.post("/commands/reindex", name="reindex")
+    async def reindex() -> None:
         raise RuntimeError("the handler blew up")
 
     return app
@@ -85,18 +87,18 @@ class TestRoutingTables:
         monkeypatch.setenv(SERVICE_BUS_QUEUES_JSON, QUEUES_JSON)
 
         sources = AzurePoolDriver().service_bus_sources(
-            routes={"summarize_note": "/commands/summarize_note"}, component=ComponentType.EXECUTOR
+            routes={"reindex": "/commands/reindex"}, component=ComponentType.EXECUTOR
         )
 
-        assert sources == [
-            ServiceBusSource(route_name="summarize_note", path="/commands/summarize_note", queue_name=QUEUE_NAME)
-        ]
+        assert sources == [ServiceBusSource(route_name="reindex", path="/commands/reindex", queue_name=QUEUE_NAME)]
 
     def test_an_executor_pool_ignores_a_queue_it_does_not_host(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv(SERVICE_BUS_QUEUES_JSON, json.dumps({**json.loads(QUEUES_JSON), "notes:other": "other"}))
+        monkeypatch.setenv(
+            SERVICE_BUS_QUEUES_JSON, json.dumps({**json.loads(QUEUES_JSON), f"{SERVICE}:other": "other"})
+        )
 
         sources = AzurePoolDriver().service_bus_sources(
-            routes={"summarize_note": "/commands/summarize_note"}, component=ComponentType.EXECUTOR
+            routes={"reindex": "/commands/reindex"}, component=ComponentType.EXECUTOR
         )
 
         assert [source.queue_name for source in sources] == [QUEUE_NAME]
@@ -107,7 +109,7 @@ class TestRoutingTables:
         monkeypatch.setenv(SERVICE_BUS_SUBSCRIPTIONS_JSON, SUBSCRIPTIONS_JSON)
 
         sources = AzurePoolDriver().service_bus_sources(
-            routes={"summarize_note": "/events/summarize_note"}, component=ComponentType.LISTENER
+            routes={"reindex": "/events/reindex"}, component=ComponentType.LISTENER
         )
 
         assert [(source.topic_name, source.subscription_name) for source in sources] == [
@@ -121,8 +123,8 @@ class TestRoutingTables:
 
         sources = AzurePoolDriver().service_bus_sources(
             routes={
-                "summarize_note": "/events/summarize_note",
-                "summarize_note_dead_letter": "/events/summarize_note/deadletter",
+                "reindex": "/events/reindex",
+                "reindex_dead_letter": "/events/reindex/deadletter",
             },
             component=ComponentType.LISTENER,
         )
@@ -143,7 +145,7 @@ class TestRoutingTables:
         sources = AzurePoolDriver().change_feed_sources(routes={"submit_command": "/triggers/submit_command"})
 
         assert [(source.container_name, source.lease_container_name, source.document_type) for source in sources] == [
-            ("notes", "notes-submit-command-leases", "notes_commands")
+            (SERVICE, f"{SERVICE}-submit-command-leases", f"{SERVICE}_commands")
         ]
 
 
@@ -152,23 +154,21 @@ class TestReplayingThePushThatNeverArrived:
         message = FakeMessage(
             body='{"note_id": "note_1"}',
             application_properties={
-                "route": "summarize_note",
+                "route": "reindex",
                 "params": json.dumps({"command_id": "cmd_1"}),
-                "headers": json.dumps({"x-invoking-service": "notes"}),
+                "headers": json.dumps({"x-invoking-service": SERVICE}),
             },
         )
 
         path, content, headers = AzurePoolDriver().to_request(
             message=message.as_received(),
-            source=ServiceBusSource(
-                route_name="summarize_note", path="/commands/summarize_note", queue_name=QUEUE_NAME
-            ),
+            source=ServiceBusSource(route_name="reindex", path="/commands/reindex", queue_name=QUEUE_NAME),
             component=ComponentType.EXECUTOR,
         )
 
-        assert path == "/commands/summarize_note?command_id=cmd_1"
+        assert path == "/commands/reindex?command_id=cmd_1"
         assert content == '{"note_id": "note_1"}'
-        assert headers["x-invoking-service"] == "notes"
+        assert headers["x-invoking-service"] == SERVICE
         assert headers["x-cloudtasks-taskretrycount"] == "0"
 
     def test_a_redelivery_tells_the_handler_which_attempt_it_is(self) -> None:
@@ -176,9 +176,7 @@ class TestReplayingThePushThatNeverArrived:
 
         _, _, headers = AzurePoolDriver().to_request(
             message=message.as_received(),
-            source=ServiceBusSource(
-                route_name="summarize_note", path="/commands/summarize_note", queue_name=QUEUE_NAME
-            ),
+            source=ServiceBusSource(route_name="reindex", path="/commands/reindex", queue_name=QUEUE_NAME),
             component=ComponentType.EXECUTOR,
         )
 
@@ -187,21 +185,19 @@ class TestReplayingThePushThatNeverArrived:
     def test_an_event_becomes_the_post_pubsub_would_have_made(self) -> None:
         message = FakeMessage(
             body=base64.b64encode(b"the payload").decode(),
-            application_properties={"event": "NoteCreated", "service": "notes"},
+            application_properties={"event": "EntryPosted", "service": SERVICE},
         )
 
         path, content, _ = AzurePoolDriver().to_request(
             message=message.as_received(),
-            source=ServiceBusSource(
-                route_name="summarize_note", path="/events/summarize_note", subscription_name=SUBSCRIPTION_NAME
-            ),
+            source=ServiceBusSource(route_name="reindex", path="/events/reindex", subscription_name=SUBSCRIPTION_NAME),
             component=ComponentType.LISTENER,
         )
 
         envelope = json.loads(content)
-        assert path == "/events/summarize_note"
+        assert path == "/events/reindex"
         assert base64.b64decode(envelope["data"]).decode() == "the payload"
-        assert envelope["attributes"] == {"event": "NoteCreated", "service": "notes"}
+        assert envelope["attributes"] == {"event": "EntryPosted", "service": SERVICE}
         assert envelope["message_id"] == "message-1"
 
 
@@ -215,7 +211,7 @@ class TestDelivery:
                     body='{"note_id": "note_1"}',
                     application_properties={
                         "params": json.dumps({"command_id": "cmd_1"}),
-                        "headers": json.dumps({"x-invoking-service": "notes"}),
+                        "headers": json.dumps({"x-invoking-service": SERVICE}),
                     },
                 )
             ],
@@ -223,7 +219,7 @@ class TestDelivery:
         )
         self.__install(mocker, monkeypatch, receiver)
 
-        await AzurePoolDriver()(app=pool, routes={"summarize_note": "/commands/summarize_note"})
+        await AzurePoolDriver()(app=pool, routes={"reindex": "/commands/reindex"})
 
         assert [entry["body"] for entry in received] == ['{"note_id": "note_1"}']
         assert received[0]["query"] == "command_id=cmd_1"
@@ -236,7 +232,7 @@ class TestDelivery:
         receiver = FakeReceiver(messages=[FakeMessage()], on_empty=terminate_this_process)
         self.__install(mocker, monkeypatch, receiver)
 
-        await AzurePoolDriver()(app=failing_pool, routes={"summarize_note": "/commands/summarize_note"})
+        await AzurePoolDriver()(app=failing_pool, routes={"reindex": "/commands/reindex"})
 
         assert receiver.completed == []
         assert len(receiver.abandoned) == 1
@@ -247,7 +243,7 @@ class TestDelivery:
         receiver = FakeReceiver(messages=[FakeMessage()], on_empty=terminate_this_process)
         renewers = self.__install(mocker, monkeypatch, receiver)
 
-        await AzurePoolDriver()(app=pool, routes={"summarize_note": "/commands/summarize_note"})
+        await AzurePoolDriver()(app=pool, routes={"reindex": "/commands/reindex"})
 
         assert [len(renewer.registered) for renewer in renewers] == [1]
 
@@ -257,7 +253,7 @@ class TestDelivery:
         receiver = FakeReceiver(messages=[], on_empty=terminate_this_process)
         self.__install(mocker, monkeypatch, receiver)
 
-        await AzurePoolDriver()(app=pool, routes={"summarize_note": "/commands/summarize_note"})
+        await AzurePoolDriver()(app=pool, routes={"reindex": "/commands/reindex"})
 
         assert receiver.drained is True
 

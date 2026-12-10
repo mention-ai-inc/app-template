@@ -91,12 +91,12 @@
     },
     {
       "key": "operations_name",
-      "pattern": "[a-z][a-z0-9-]{2,17}",
-      "description": "Globally unique operations resource name prefix",
+      "pattern": "(?!.*--)[a-z][a-z0-9-]{1,19}[a-z0-9]",
+      "description": "Operations resource group and its Key Vault <name>-kv; globally unique, 3-21 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit",
       "foundation": true,
       "mappings": [
         {
-          "placeholder": "acme-operations-0000",
+          "placeholder": "operations-0000",
           "paths": [
             "infrastructure/terraform/**",
             "infrastructure/cli/provider/**",
@@ -109,12 +109,12 @@
     },
     {
       "key": "operations_compact_name",
-      "pattern": "[a-z][a-z0-9]{2,20}",
-      "description": "Globally unique alphanumeric operations storage prefix",
+      "pattern": "[a-z][a-z0-9]{4,21}",
+      "description": "Container registry, operations storage account and Terraform state storage account <name>tf; globally unique, 5-22 lowercase letters and digits, starting with a letter",
       "foundation": true,
       "mappings": [
         {
-          "placeholder": "acmeoperations0000",
+          "placeholder": "operations0000",
           "paths": [
             "infrastructure/terraform/**",
             "infrastructure/cli/provider/**",
@@ -127,12 +127,12 @@
     },
     {
       "key": "production_name",
-      "pattern": "[a-z][a-z0-9-]{2,17}",
-      "description": "Globally unique production resource name prefix",
+      "pattern": "(?!.*--)[a-z][a-z0-9-]{4,19}[a-z0-9]",
+      "description": "Production resource group, Key Vault <name>-kv, Service Bus namespace, Cosmos DB account, Container Apps environment and Front Door profile; globally unique, 6-21 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit",
       "foundation": true,
       "mappings": [
         {
-          "placeholder": "acme-production-0000",
+          "placeholder": "production-0000",
           "paths": [
             "infrastructure/terraform/**",
             "infrastructure/cli/provider/**",
@@ -145,12 +145,12 @@
     },
     {
       "key": "production_compact_name",
-      "pattern": "[a-z][a-z0-9]{2,20}",
-      "description": "Globally unique alphanumeric production storage prefix",
+      "pattern": "[a-z][a-z0-9]{2,23}",
+      "description": "Production storage account; globally unique, 3-24 lowercase letters and digits, starting with a letter",
       "foundation": true,
       "mappings": [
         {
-          "placeholder": "acmeproduction0000",
+          "placeholder": "production0000",
           "paths": [
             "infrastructure/terraform/**",
             "infrastructure/cli/provider/**",
@@ -163,12 +163,12 @@
     },
     {
       "key": "feature_name",
-      "pattern": "[a-z][a-z0-9-]{2,17}",
-      "description": "Globally unique feature resource name prefix",
+      "pattern": "(?!.*--)[a-z][a-z0-9-]{4,19}[a-z0-9]",
+      "description": "Feature resource group, Key Vault <name>-kv, Service Bus namespace, Cosmos DB account, Container Apps environment and Front Door profile; globally unique, 6-21 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit",
       "foundation": true,
       "mappings": [
         {
-          "placeholder": "acme-feature-0000",
+          "placeholder": "feature-0000",
           "paths": [
             "infrastructure/terraform/**",
             "infrastructure/cli/provider/**",
@@ -181,12 +181,12 @@
     },
     {
       "key": "feature_compact_name",
-      "pattern": "[a-z][a-z0-9]{2,20}",
-      "description": "Globally unique alphanumeric feature storage prefix",
+      "pattern": "[a-z][a-z0-9]{2,23}",
+      "description": "Feature storage account; globally unique, 3-24 lowercase letters and digits, starting with a letter",
       "foundation": true,
       "mappings": [
         {
-          "placeholder": "acmefeature0000",
+          "placeholder": "feature0000",
           "paths": [
             "infrastructure/terraform/**",
             "infrastructure/cli/provider/**",
@@ -377,6 +377,30 @@
         "{operations_name}-kv",
         "--name",
         "SENTRY-DSN",
+        "--query",
+        "[0].id",
+        "--output",
+        "tsv"
+      ],
+      "requires": [
+        "operations_name"
+      ],
+      "nonempty": true,
+      "remedy": "Create the secret required by enabled sentry; no secret value is printed"
+    },
+    {
+      "name": "SENTRY_AUTH_TOKEN",
+      "stage": "demo",
+      "integration": "sentry",
+      "command": [
+        "az",
+        "keyvault",
+        "secret",
+        "list-versions",
+        "--vault-name",
+        "{operations_name}-kv",
+        "--name",
+        "SENTRY-AUTH-TOKEN",
         "--query",
         "[0].id",
         "--output",

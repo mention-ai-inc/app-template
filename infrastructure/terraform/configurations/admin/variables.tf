@@ -41,3 +41,8 @@ variable "python_warnings" {
   type        = string
   description = "Value for the PYTHONWARNINGS environment variable."
 }
+
+variable "impersonated_services" {
+  type        = list(string)
+  description = "Services whose identity admin signs impersonation tokens as (`calling_service` in internal/admin/admin/seed/auth.py). Admin holds sign on exactly these services' keys and on no other key."
+}
