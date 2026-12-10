@@ -191,8 +191,9 @@ gh run watch <id>
 A merge does not deploy every service. The demo leg, in order: applies services terraform, and
 MCP and admin terraform when those surfaces are enabled in `project.json`; runs `m deploy-changes`,
 which deploys the services and backend apps changed since `demo-deployed` (every one when `library/`
-or `control-plane/` changed), and web or MCP when their files changed; then deploys web, MCP and
-admin for every enabled surface whether or not they changed, so a changed web or MCP deploys twice.
+or `control-plane/` changed), and web or MCP, when enabled, only when their files changed; then
+deploys admin when it is enabled, whether or not it changed. The workflow's own web and MCP steps
+run only on a manual dispatch.
 Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves

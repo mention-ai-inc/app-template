@@ -128,7 +128,7 @@ jobs:
         if: needs.plan.outputs.admin == 'true'
         run: ./infrastructure/cli/_bin/m terraform-admin
 
-      - name: Deploy changed services after merge
+      - name: Deploy changed services, web and MCP after merge
         if: needs.plan.outputs.merged == 'true'
         run: ./infrastructure/cli/_bin/m deploy-changes
         env:
@@ -144,11 +144,11 @@ jobs:
           done
 
       - name: Deploy web
-        if: needs.plan.outputs.web == 'true'
+        if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.web == 'true'
         run: ./infrastructure/cli/_bin/m deploy-web
 
       - name: Deploy MCP
-        if: needs.plan.outputs.mcp == 'true'
+        if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.mcp == 'true'
         run: ./infrastructure/cli/_bin/m deploy-mcp
 
       - name: Deploy admin
