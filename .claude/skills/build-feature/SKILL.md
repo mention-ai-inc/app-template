@@ -55,7 +55,7 @@ Ask specific questions with a recommendation each. Do not ask the developer to r
 
 ## 3. Domain interfaces, then stop and confirm
 
-Everything the feature needs from outside the domain is an interface stated in domain terms, with no mention of how it is implemented:
+Everything the feature needs from outside the domain is an interface stated in domain terms, saying nothing about how it is implemented:
 
 - **Repositories** extend the kernel's repository interface. Add a custom finder only for a lookup a use case actually performs.
 - **Capabilities** are domain interfaces for LLM judgements, external systems, and stores. Name the capability by what it decides or provides, take and return domain types, and keep return types as small as the caller needs.
