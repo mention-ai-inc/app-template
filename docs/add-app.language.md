@@ -12,9 +12,12 @@ Create `apps/<name>/` with `pyproject.toml`, `README.md`, `<name>_app/`, `tests/
 - `pyproject.toml`: project name `<name>-app`, dependencies on `control-plane` (and `library`, when
   the app sends commands or reads the kernel's shared types) through path sources,
   `{ path = "../../control-plane", editable = true }` and `{ path = "../../library", editable = true }`,
-  the dev group and pytest settings of `services/notes/pyproject.toml`, and a `[project.scripts]`
-  entry for every component: `run-server-<name>`, `run-pool-<name>s`, `run-job-<name>`, the same
-  executables contract the services image has.
+  the dev group and pytest settings of a service (`docs/add-service.language.md` section 1), and a
+  `[project.scripts]` entry for every component, the same executables contract the services image
+  has: `run-server-<server>` for each server, where `<server>` is its key in the app's Terraform
+  `servers` map (`run-server-rest` for `rest`), `run-pool-<type>s` (`executors`, `listeners`,
+  `triggers`) for each pool, and `run-job-<job>` for each job, where `<job>` is its key in the
+  `jobs` map. Terraform writes an underscore in a key as a hyphen in the executable name.
 - `README.md` must exist: `pyproject.toml` names it as the readme, so the environment and the image
   build fail without it.
 - `<name>_app/` is laid out like a layer-first service (`application/`, `infrastructure/`,
@@ -29,6 +32,17 @@ Create `apps/<name>/` with `pyproject.toml`, `README.md`, `<name>_app/`, `tests/
 `m init` and `m create-venv-<name>` create the environment and install every cloud provider into
 it; `m test-app-<name>` runs the suite. The image builds with `uv sync --frozen`, so commit the
 lock.
+
+The lock must hold `fastapi` and `starlette` at the versions `library/pyproject.toml` pins;
+`library/tests/test_dependency_parity.py` fails it otherwise. An app that depends on `library`
+inherits them. An app on `control-plane` alone locks them from the control plane's wider bounds, so
+lock it to the library's pins, from `apps/<name>/`:
+
+```
+uv lock --upgrade-package "fastapi==<library's fastapi>" --upgrade-package "starlette==<library's starlette>"
+```
+
+and run it again whenever the library's pins move.
 
 ## 2. The shared kernel
 
@@ -56,4 +70,10 @@ Build it locally from the repository root with
 
 | File | What |
 | --- | --- |
-| `pyproject.toml` (root) | An `executionEnvironments` entry for `apps/<name>`, with `control-plane`, `library` and each one's `.venv/lib/python3.13/site-packages` on `extraPaths`, then the app's own site-packages. |
+| `pyproject.toml` (root) | An `executionEnvironments` entry for `apps/<name>`, with `control-plane`, `library` (when the app depends on it) and each one's `.venv/lib/python3.13/site-packages` on `extraPaths`, then the app's own site-packages. |
+
+The type checker reads the git-ignored `/pyrightconfig.json`, composed from the root
+`pyproject.toml` and the slots' `pyright.json` files by `infrastructure/cli/_helpers/pyright_config.py`.
+The packages the language ships, `library`, `backfills` and every service, are in
+`infrastructure/cli/language/pyright.json`; everything else, `control-plane`, `internal/*` and every
+backend app, is in the root `pyproject.toml`.
