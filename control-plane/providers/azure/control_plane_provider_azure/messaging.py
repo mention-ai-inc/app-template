@@ -1,6 +1,7 @@
 import base64
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 from urllib.parse import urlencode
@@ -12,6 +13,7 @@ from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
 from control_plane.conventions import COMMAND_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_azure.clients import AzureClients
+from control_plane_provider_azure.events import delivered_attributes
 from control_plane_provider_azure.settings import (
     SERVICE_BUS_NAMESPACE,
     SERVICE_BUS_QUEUES_JSON,
@@ -23,6 +25,7 @@ from control_plane_provider_azure.settings import (
 ROUTE_PROPERTY = "route"
 PARAMS_PROPERTY = "params"
 HEADERS_PROPERTY = "headers"
+DELIVERY_COUNT_HEADER = "x-servicebus-delivery-count"
 
 
 def to_task_message_id(name: str | None, /) -> str:
@@ -73,6 +76,9 @@ class ServiceBusEventBus:
 
         return message_ids
 
+    def delivered_attributes(self, body: bytes, /) -> dict[str, str]:
+        return delivered_attributes(body)
+
 
 class ServiceBusTaskQueue:
     def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
@@ -110,3 +116,9 @@ class ServiceBusTaskQueue:
 
         async with AzureClients.service_bus().get_queue_sender(queue_name=queue_name) as sender:
             await sender.send_messages(message)
+
+    def delivery_attempt(self, headers: Mapping[str, str], /) -> int:
+        try:
+            return max(int(headers.get(DELIVERY_COUNT_HEADER, "1")), 1)
+        except ValueError:
+            return 1

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+from collections.abc import Mapping
 from typing import Any, cast
 
 from azure.keyvault.keys import KeyVaultKey
@@ -21,6 +22,7 @@ from control_plane_provider_azure.settings import (
 )
 
 SIGNING_KEY_SUFFIX = "-signing"
+FRONT_DOOR_REFERENCE_HEADER = "x-azure-ref"
 
 
 def encode_segment(claims: dict[str, Any], /) -> str:
@@ -120,3 +122,6 @@ class AzureRuntimeContext:
 
     def scope_resource_name(self, resource_name: str, /) -> str:
         return os.getenv("FEATURE_ENVIRONMENT", "") + resource_name
+
+    def request_trace_id(self, headers: Mapping[str, str], /) -> str | None:
+        return headers.get(FRONT_DOOR_REFERENCE_HEADER) or None

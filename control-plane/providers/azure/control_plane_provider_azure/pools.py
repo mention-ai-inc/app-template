@@ -18,7 +18,7 @@ from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.presentation.api.environment import ComponentType
 from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.documents import DOCUMENT_TYPE_FIELD
-from control_plane_provider_azure.messaging import HEADERS_PROPERTY, PARAMS_PROPERTY
+from control_plane_provider_azure.messaging import DELIVERY_COUNT_HEADER, HEADERS_PROPERTY, PARAMS_PROPERTY
 from control_plane_provider_azure.settings import (
     CHANGE_FEED_TRIGGERS_JSON,
     SERVICE_BUS_QUEUES_JSON,
@@ -33,7 +33,6 @@ RECEIVE_WAIT_SECONDS = 5
 CHANGE_FEED_POLL_SECONDS = 2
 DRAIN_TIMEOUT_SECONDS = 30
 CONTINUATION_FIELD = "continuation"
-RETRY_COUNT_HEADER = "x-cloudtasks-taskretrycount"
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -144,11 +143,11 @@ class AzurePoolDriver:
             headers = cast(dict[str, str], json.loads(properties.get(HEADERS_PROPERTY, "{}")))
             query = "&".join(f"{key}={value}" for key, value in params.items())
             path = f"{source.path}?{query}" if query else source.path
-            retry_count = max((message.delivery_count or 1) - 1, 0)
+            delivery_count = max(message.delivery_count or 1, 1)
             return (
                 path,
                 read_body(message),
-                {**headers, "content-type": "application/json", RETRY_COUNT_HEADER: str(retry_count)},
+                {**headers, "content-type": "application/json", DELIVERY_COUNT_HEADER: str(delivery_count)},
             )
 
         enqueued_at = message.enqueued_time_utc or datetime.now(UTC)
