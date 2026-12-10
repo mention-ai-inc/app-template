@@ -95,7 +95,7 @@ removes its pools outright, so no route survives it. Two things it leaves behind
 
 Production is the same, through the deployment workflow, on the merge that removes the entry.
 
-## 8. Guidance that mentions notes
+## 8. Guidance that names notes
 
 The rules under `.agents/rules/` and the review skill's standards use `Note` in their examples.
 They are illustrative and stay valid. The `deployment-plan` rule and the `build-feature` skill (and

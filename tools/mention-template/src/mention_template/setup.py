@@ -27,11 +27,16 @@ PROVIDER = "infrastructure/cli/provider/project.json"
 LANGUAGE = "infrastructure/cli/language/project.json"
 DEFAULT_LANGUAGE = "python"
 TYPESCRIPT_PROVIDER = "library/providers/{cloud}/package.json"
+TEMPLATE_ONLY = (".github/workflows/template-release.yaml", "docs/template-releases.md")
+PRODUCT_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+PRODUCT_NAME_RULE = "lowercase letters, digits and single hyphens, starting with a letter (my-product, north-star-2)"
 SCOPES = [
     "AGENTS.md",
     "README.md",
     "package.json",
     "pyproject.toml",
+    "eslint.config.mjs",
+    ".gcloudignore",
     "pnpm-workspace.yaml",
     ".env.example",
     ".agents/**",
@@ -51,7 +56,8 @@ EXCLUDED = [
     "**/.venv/**",
     "**/uv.lock",
     "**/routeTree.gen.ts",
-    "infrastructure/cli/tests/**",
+    "infrastructure/cli/tests/test_project_setup.py",
+    "infrastructure/cli/tests/test_project_exports.py",
     "infrastructure/cli/_helpers/project_setup.py",
     PROVIDER,
     LANGUAGE,
@@ -143,8 +149,8 @@ def configuration(root: Path) -> dict[str, Any]:
         raise ValueError("The configured language does not match the installed backend")
     if config["cloud"] != provider(root)["cloud"]:
         raise ValueError("The configured cloud does not match the installed provider")
-    if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", config["slug"]):
-        raise ValueError("slug must use lowercase letters, digits, and single hyphens, starting with a letter")
+    if not PRODUCT_NAME.fullmatch(config["slug"]):
+        raise ValueError(f"project.json slug {config['slug']!r} must use {PRODUCT_NAME_RULE}")
     if not isinstance(config["display_name"], str) or not config["display_name"].strip():
         raise ValueError("display_name is required")
     for key in ("display_name", "domain", "github_repository"):
@@ -182,10 +188,18 @@ def configuration(root: Path) -> dict[str, Any]:
     return config
 
 
+def check_directory_name(destination: Path) -> None:
+    if not PRODUCT_NAME.fullmatch(destination.name):
+        raise ValueError(
+            f"The directory name {destination.name!r} becomes the product's slug, so it must use {PRODUCT_NAME_RULE}"
+        )
+
+
 def new_project(root: Path, language: str, cloud: str, destination: Path) -> None:
     destination = destination.absolute()
     if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
         raise ValueError("Destination must be absent or empty")
+    check_directory_name(destination)
     if root.resolve() == destination.resolve() or root.resolve() in destination.resolve().parents:
         raise ValueError("Create the product outside the template checkout")
     leaf = f"{language}/{cloud}"
@@ -209,12 +223,19 @@ def new_project(root: Path, language: str, cloud: str, destination: Path) -> Non
     initialize_project(archive, source, revision, language, cloud, destination)
 
 
+def published_source(source: str) -> str:
+    if re.match(r"[a-z][a-z0-9+.-]*://", source) or re.fullmatch(r"[^/\s]+@[^:\s]+:\S+", source):
+        return source
+    return "a local template checkout"
+
+
 def initialize_project(
     archive: bytes, source: str, revision: str, language: str, cloud: str, destination: Path
 ) -> None:
     destination = destination.absolute()
     if destination.is_symlink() or (destination.exists() and (not destination.is_dir() or any(destination.iterdir()))):
         raise ValueError("Destination must be absent or empty, and not a symlink")
+    check_directory_name(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="project-", dir=destination.parent) as temporary:
         staging = Path(temporary) / "project"
@@ -235,7 +256,7 @@ def initialize_project(
                 seen.add(member.name)
                 if not member.isdir() and not member.isfile():
                     raise ValueError(f"Unsupported archive entry: {member.name}")
-                if member.name in (".github/workflows/template-release.yaml",):
+                if member.name in TEMPLATE_ONLY:
                     continue
                 if any(
                     part in (".git", ".env", ".adc.json", ".netrc", ".venv", "node_modules", ".terraform")
@@ -270,7 +291,7 @@ def initialize_project(
         verification.parent.mkdir(parents=True, exist_ok=True)
         verification.write_text(
             "# Setup verification\n\n"
-            f"Generated from {source} at `{revision}` using {language} on {cloud}.\n\n"
+            f"Generated from {published_source(source)} at `{revision}` using {language} on {cloud}.\n\n"
             "Update this checkpoint in place as setup progresses. Never record credentials or note content.\n\n"
             "- Deployed revision, date, and enabled surfaces: unverified.\n"
             "- Public web/API health and unauthenticated request rejection: unverified.\n"
@@ -401,6 +422,12 @@ def render(root: Path, config: dict[str, Any], files: dict[str, str]) -> dict[st
     return outputs
 
 
+def remove_empty_directories(root: Path, directory: Path) -> None:
+    while directory != root and directory.is_dir() and not any(directory.iterdir()):
+        directory.rmdir()
+        directory = directory.parent
+
+
 def recover(root: Path) -> None:
     journal = root / JOURNAL
     if not journal.exists():
@@ -473,6 +500,7 @@ def configure(root: Path, apply: bool) -> None:
                 path = root / relative
                 if content is None:
                     path.unlink(missing_ok=True)
+                    remove_empty_directories(root, path.parent)
                 else:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(content)

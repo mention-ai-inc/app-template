@@ -24,5 +24,5 @@
   },
   "version": "1.0.0",
   "scripts": {},
-  "description": "Scaffold for a new product on the Mention platform architecture."
+  "description": "Acme: its backend, web, mobile and MCP apps, and the tooling that builds and deploys them."
 }

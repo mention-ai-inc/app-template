@@ -20,7 +20,7 @@ Deployment targets (`m deploy-*`, `m terraform-*`, the feature-environment targe
 
 ## Starting a new project
 
-This scaffold was derived from Mention. `docs/bootstrap.md`, on the cloud branch, takes an empty account to a first deploy; `docs/rename.md` lists every place the `acme` placeholder, the project ids, and the domain live. `docs/add-service.md` lists every place a new service must be registered, `docs/add-app.md` does the same for a backend app, and `docs/remove-sample.md` retires the `notes` sample once a real service replaces it.
+`docs/bootstrap.md`, on the cloud branch, takes an empty account to a first deploy; `docs/rename.md` lists every place `m configure-project` writes the product's name, domain, repository and cloud identifiers from `project.json`. `docs/add-service.md` lists every place a new service must be registered, `docs/add-app.md` does the same for a backend app, and `docs/remove-sample.md` retires the `notes` sample once a real service replaces it.
 
 `docs/product/` is where the product itself gets written down: `overview.md` for the thesis, `glossary.md` for the terms every PRD uses, `prds/` for the requirements, and `defects.md` for bugs. All four ship as stubs — fill them in rather than inventing a parallel structure.
 

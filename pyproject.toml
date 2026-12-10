@@ -59,7 +59,7 @@ asyncio_default_fixture_loop_scope = "function"
 [project]
 name = "acme"
 version = "0.1.0"
-description = "Scaffold for a new product on the Mention platform architecture."
+description = "Acme: its backend, web, mobile and MCP apps, and the tooling that builds and deploys them."
 readme = "README.md"
 requires-python = "==3.13.*"
 dependencies = [

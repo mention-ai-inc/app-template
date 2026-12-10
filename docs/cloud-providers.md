@@ -235,8 +235,10 @@ Standalone launcher releases are built on `main` after `m sync-branches`, and
 `m check-branches -- --strict` is the gate: every branch must contain the release commit and differ
 from it by additions only. `m test-template-launcher` tests the package and
 `m build-template-release` produces the wheel, source distribution, and one pinned archive per leaf.
-See `docs/template-releases.md`. The shared `.github/workflows/template-release.yaml` is excluded
-from generated products.
+See `docs/template-releases.md`. That page and the shared `.github/workflows/template-release.yaml`
+are maintainer material and are left out of generated products; `tools/mention-template` ships into
+them because `m configure-project`, `m doctor`, `m project-settings` and `m deployment-settings` run
+from it.
 
 ## The ports
 
