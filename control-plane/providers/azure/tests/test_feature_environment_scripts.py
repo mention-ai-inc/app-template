@@ -190,3 +190,22 @@ class TestDatabaseDeletion:
             )
             is not None
         )
+
+
+class TestTheProviderChoice:
+    @pytest.mark.parametrize(("chosen", "expected"), [(None, "azure"), ("", "azure"), ("local", "local")])
+    def test_an_explicit_provider_outlives_the_feature_environment(self, chosen: str | None, expected: str) -> None:
+        environment = {key: value for key, value in os.environ.items() if key != "CLOUD_PROVIDER"}
+        if chosen is not None:
+            environment["CLOUD_PROVIDER"] = chosen
+
+        result = subprocess.run(
+            ["bash", "-c", 'source infrastructure/cli/provider/feature-environment && echo "$CLOUD_PROVIDER"'],
+            cwd=REPOSITORY,
+            env={**environment, "FEATURE_ENVIRONMENT": "issue1"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert result.stdout.strip() == expected

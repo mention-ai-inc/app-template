@@ -94,3 +94,11 @@ never edit the shared file here.
 - **Confirmation tokens share one generated secret.** Services Terraform generates
   `CONFIRMATION-TOKEN-SECRET` (prefixed per feature environment) into the environment's vault, and every
   service, app and admin references it.
+- **Azure is the default, not a requirement.** `infrastructure/cli/provider/feature-environment`, which
+  every `m` target sources, sets `CLOUD_PROVIDER=azure` only when nothing chose a provider. To run
+  without Azure, choose the built-in `local` provider and name a feature environment, because a target
+  given none takes it from the branch and on `main` that is production:
+  `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. A server or pool started on your
+  machine, or a backend app's image run with `docker run`, takes the same two variables in its
+  environment; its stores then live in the process, so it needs no Cosmos DB, Service Bus, Key Vault or
+  sign-in.
