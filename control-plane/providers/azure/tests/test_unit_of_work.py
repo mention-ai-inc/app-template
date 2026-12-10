@@ -110,6 +110,28 @@ class TestTheBatch:
         operations, _ = batches[0]
         assert [operation for operation, _, _ in operations] == ["delete"]
 
+    async def test_a_patch_buffered_after_a_delete_of_the_same_document_leaves_the_conditional_delete(
+        self, batches: list[tuple[list[tuple[str, tuple[object, ...], dict[str, object]]], str]]
+    ) -> None:
+        transaction = CosmosTransaction()
+        transaction.writes = [
+            buffered(cosmos_id="a", operation="delete", etag="etag-1"),
+            BufferedWrite(
+                container_name=CONTAINER,
+                cosmos_id="a",
+                partition_value=PARTITION,
+                operation="patch",
+                item=None,
+                patch_operations=[{"op": "set", "path": "/name", "value": "renamed"}],
+                etag="etag-1",
+            ),
+        ]
+
+        await commit(transaction)
+
+        operations, _ = batches[0]
+        assert operations == [("delete", ("a",), {"if_match_etag": "etag-1"})]
+
 
 class TestTheSinglePartitionConstraint:
     async def test_a_block_that_spans_two_logical_partitions_refuses_to_commit(

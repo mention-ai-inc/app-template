@@ -108,8 +108,10 @@ class CosmosTransaction:
 
 
 def composed(earlier: BufferedWrite, later: BufferedWrite, /) -> BufferedWrite:
-    if later.operation != "patch" or earlier.operation == "delete":
+    if later.operation != "patch":
         return later
+    if earlier.operation == "delete":
+        return earlier
     later_operations = later.patch_operations or []
     if earlier.operation == "patch":
         return replace(

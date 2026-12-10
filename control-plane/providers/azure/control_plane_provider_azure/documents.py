@@ -440,7 +440,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
             uow.read_etags.setdefault((self.container_name, cosmos_id), None if stored is None else stored[ETAG_FIELD])
         item = uow.pending_item(cosmos_id, stored=stored)
 
-        if item is None and self._active_partition_key is None:
+        if item is None:
             raise ApplicationError(
                 error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
                 message=f"{self._collection_id} entity with ID {document_id} not found",
@@ -452,10 +452,10 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
             BufferedWrite(
                 container_name=self.container_name,
                 cosmos_id=cosmos_id,
-                partition_value=(item or {}).get(PARTITION_KEY_FIELD) or self.active_partition_key,
+                partition_value=item[PARTITION_KEY_FIELD],
                 operation="patch",
                 item=None,
-                patch_operations=to_patch_operations(field_updates, item=item or {}, now=datetime.now(UTC)),
+                patch_operations=to_patch_operations(field_updates, item=item, now=datetime.now(UTC)),
                 etag=uow.read_etags.get((self.container_name, cosmos_id)),
             )
         )

@@ -25,7 +25,7 @@ from control_plane_provider_azure.documents import ARRAY_UPDATE_ATTEMPTS
 from control_plane_provider_azure.transactions import MAX_PATCH_OPERATIONS
 from tests.application.ports.conformance.providers import ProviderUnderTest
 from tests.application.ports.conformance.stores import ExpiringStore, SimpleStore
-from tests.infrastructure.persistence.mocks import ExpiringEntity, MainId, SimpleEntity
+from tests.infrastructure.persistence.mocks import ExpiringEntity, MainId, MockPartitionKey, SimpleEntity
 
 CONCURRENT_WRITERS = 20
 CONCURRENT_ARRAY_WRITERS = 10
@@ -175,6 +175,25 @@ async def _seed_simple(store: SimpleStore, /) -> DocumentID:
 async def _simple_fields(store: SimpleStore, document_id: DocumentID, /, *, fields: list[str]) -> dict[str, Any]:
     records = await store.query_fields(fields=["id", *fields])
     return next(record for record in records if record["id"] == str(document_id))
+
+
+class TestUpdateAfterDeleteInOneBlock:
+    @pytest.mark.parametrize("partitioned", [False, True])
+    async def test_updating_a_document_the_block_deleted_is_not_found_and_the_block_writes_nothing(
+        self, provider: ICloudProvider, simple_store: SimpleStore, partitioned: bool
+    ) -> None:
+        with simple_store.connect_to_partition(MockPartitionKey()) as partitioned_store:
+            store = partitioned_store if partitioned else simple_store
+            document_id = await _seed_simple(store)
+
+            with pytest.raises(ApplicationError) as exc_info:
+                async with provider.unit_of_work():
+                    uow = provider.current_transaction()
+                    await store.delete(document_id=document_id, uow=uow)
+                    await store.update_fields(document_id=document_id, field_updates={"name": "renamed"}, uow=uow)
+
+            assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
+            assert (await store.get(document_id=document_id)).name == "seeded"
 
 
 class TestUpdatesInOneBlockCompose:
