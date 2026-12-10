@@ -15,14 +15,23 @@ runs that image with the command `["backfill"]` and overrides only the arguments
 | Arguments | Behaviour |
 | --- | --- |
 | `list --json` | Print exactly one line `{"backfills": [{"name": "...", "description": "..."}, ...]}`. |
-| `run <name> [--apply] [--organization-id <id>]` | Run one backfill. Dry run unless `--apply`. Exit non-zero on an unknown name. |
+| `run <name> [--apply] [--organization-id <id>] [--requested-by <identity>]` | Audit, then run one backfill. Dry run unless `--apply`. Exit non-zero on an unknown name. |
 
 `FEATURE_ENVIRONMENT` names the environment (empty is production). A backfill reaches the stores
 through the installed cloud provider's ports in `control-plane`; it imports no service package.
 
+`run` audits itself, because nothing else can guarantee a run is audited. Before touching any data it
+writes `admin_operation.requested` for `backfill.run` into admin's audit collection
+(`control_plane.infrastructure.audit.admin_operations`), one record per organization the run covers,
+and exits non-zero without running if that write fails. When the backfill ends it writes
+`admin_operation.completed` with `outcome` `succeeded` or `failed`. The records carry the execution
+from `IJobRunner.current_execution()`, `requested_by` (the launcher's claim), `started_by` (whom the
+cloud attests started the execution, if anyone) and `requested_by_attested`. `internal/admin/README.md`
+describes the fields.
+
 `GET /backfills` on the admin API and `m admin -- backfill list` launch `list --json` and read the
 catalogue out of the execution's logs, so the deployed image is the source of truth for what can
-run. `m admin -- backfill run <name>` launches `run` with the same arguments.
+run. `m admin -- backfill run <name>` launches `run` with the same arguments and `--requested-by`.
 
 ## Python
 

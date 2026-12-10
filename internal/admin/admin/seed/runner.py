@@ -8,6 +8,7 @@ through the deployed API, so the seeded data is exactly what a real user would h
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 
 from admin.common.clerk import ClerkSeedClient
 from admin.common.environment import require_feature_environment
@@ -26,7 +27,12 @@ SEED_ORGANIZATION_NAME = "Seed Organization"
 ADMIN_ROLE = "org:admin"
 
 
-async def run_seed(*, organization_id: str | None) -> None:
+@dataclass
+class SeedProgress:
+    created_organization_id: OrganizationID | None = None
+
+
+async def run_seed(*, organization_id: str | None, progress: SeedProgress) -> None:
     feature_environment = require_feature_environment()
     missing = [name for name in _REQUIRED_ENV if not os.getenv(name)]
     if missing:
@@ -37,7 +43,10 @@ async def run_seed(*, organization_id: str | None) -> None:
 
     admin_user_id = await clerk.get_or_create_user(email=SEED_ADMIN_EMAIL, first_name="Seed", last_name="Admin")
     resolved_organization_id = await _resolve_organization(
-        clerk=clerk, requested=organization_id or state.organization_id, admin_user_id=admin_user_id
+        clerk=clerk,
+        requested=organization_id or state.organization_id,
+        admin_user_id=admin_user_id,
+        progress=progress,
     )
     await clerk.add_to_organization(organization_id=resolved_organization_id, user_id=admin_user_id, role=ADMIN_ROLE)
     state.organization_id = str(resolved_organization_id)
@@ -58,10 +67,11 @@ async def run_seed(*, organization_id: str | None) -> None:
 
 
 async def _resolve_organization(
-    *, clerk: ClerkSeedClient, requested: str | None, admin_user_id: UserID
+    *, clerk: ClerkSeedClient, requested: str | None, admin_user_id: UserID, progress: SeedProgress
 ) -> OrganizationID:
     if requested is not None:
         return OrganizationID(requested)
     organization_id = await clerk.create_organization(name=SEED_ORGANIZATION_NAME, created_by=admin_user_id)
+    progress.created_organization_id = organization_id
     logger.info("Created organization %s", organization_id)
     return organization_id
