@@ -144,10 +144,9 @@ never edit the shared file here.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
   `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
-  They are nonsecret by design, and `backfill run` needs no secret: the job lists the environment's
-  Clerk organizations itself. `seed run` still writes its launch's audit record from the laptop, so
-  it needs a data role on admin's container, which no Terraform here grants a person, and, without `--organization-id` or
-  `FEATURE_ENVIRONMENT_SEED_ORGANIZATION_ID`, `CLERK_SECRET_KEY` from the feature vault.
+  They are nonsecret by design, and neither `backfill run` nor `seed run` needs a secret or a data
+  role on the laptop: each job audits its own run. The seed job runs as `{env}admin-s`, whose
+  job-operator role already reads the execution it audits.
 - **A custom domain's certificate is bound outside the provider.** Azure issues a managed certificate
   only for a hostname an app already carries, and azurerm has no resource that binds one, so
   `modules/container-app-server` adds the hostname unbound, then creates the certificate, then binds

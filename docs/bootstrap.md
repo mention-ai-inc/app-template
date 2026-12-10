@@ -230,8 +230,8 @@ must exist before its first automated update. Operations changes are a separate 
 ## 9. Running admin from a laptop
 
 `m admin` starts admin's jobs with your own Azure sign-in and needs settings only Terraform knows: the
-resource group and the Log Analytics workspace id. The backfill job audits its own run, so a backfill
-needs no Clerk secret and no data role from you:
+resource group and the Log Analytics workspace id. The backfill and seed jobs audit their own runs, so
+neither needs a Clerk secret or a data role from you:
 
 ```sh
 eval "$(m environment-settings)"
@@ -240,7 +240,7 @@ m admin -- backfill run <backfill-name>
 ```
 
 Without the settings `m admin` stops with `AZURE_LOG_ANALYTICS_WORKSPACE_ID is not set`. `PROVIDER.md`
-lists the roles an operator holds, and what `seed run` still needs on a laptop.
+lists the roles an operator holds.
 
 ## 10. Optional surfaces and cleanup
 
