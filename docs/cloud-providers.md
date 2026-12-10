@@ -89,7 +89,7 @@ adds exactly the union of its parents plus its leaf-only package; and each leaf'
 `control-plane/providers/<c>/pyproject.toml` name the language and cloud its branch name says.
 `-- --strict` also requires every branch to contain the tip of `main` (and every leaf the tips of
 its parents), which is what a release build needs. `-- --as <branch>` checks `HEAD` as if it were
-that branch's tip, which is how `pull-request-checks.yaml` checks a pull request before it merges.
+that branch's tip, which is how `template-checks.yaml` checks a pull request before it merges.
 
 Work that belongs to every language and every cloud is committed on `main` and merged outward.
 Work that belongs to one language or one cloud is committed on that branch and stays there. If you
@@ -134,7 +134,7 @@ the API contract described below.
 | `infrastructure/cli/provider/project.json` | `{"cloud": "<c>", ...}`: nonsecret field mappings and read-only onboarding checks. |
 | `infrastructure/cli/provider/pyright.json` | A partial pyright configuration for the provider package, merged like the language one. |
 | `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `apps`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |
-| `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml`, `mobile-version.yaml` and `template-release.yaml`. `deployment.yaml` plans with `m deployment-settings`, whose `services` output is the space-separated names to deploy (empty when there are none): every service (a directory under `services/` holding a file git tracks or would track, `services/README.md`) and every backend app, a directory under `apps/` with a `pyproject.toml`. A name that is both is refused. The workflow offers a `services` text input that takes those names on a manual run, refuses any other name, and runs `m deploy-<name>` for each, so the cloud's `targets.mk` defines `deploy-<app>` for a backend app as it does `deploy-<service>`. |
+| `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml`, `mobile-version.yaml`, `template-checks.yaml` and `template-release.yaml`; the last two run only in this template (`template-checks.yaml` runs the launcher tests, the snapshot exports and `m check-branches` on every pull request) and are left out of generated products. `deployment.yaml` plans with `m deployment-settings`, whose `services` output is the space-separated names to deploy (empty when there are none): every service (a directory under `services/` holding a file git tracks or would track, `services/README.md`) and every backend app, a directory under `apps/` with a `pyproject.toml`. A name that is both is refused. The workflow offers a `services` text input that takes those names on a manual run, refuses any other name, and runs `m deploy-<name>` for each, so the cloud's `targets.mk` defines `deploy-<app>` for a backend app as it does `deploy-<service>`. |
 | `.agents/rules.provider.json` and the rules it names | Provider-specific agent rules, `deployment-plan.md` among them, merged by `m sync-agent-parity` like the language manifest. |
 | `.agents/skills/` | `deploy-branch/` and `investigate-systems/`. Skills are discovered by directory, so no manifest edit is needed. |
 | `docs/bootstrap.md` | Taking an empty account to a first deploy. |
@@ -238,7 +238,8 @@ Standalone launcher releases are built on `main` after `m sync-branches`, and
 from it by additions only. `m test-template-launcher` tests the package and
 `m build-template-release` produces the wheel, source distribution, and one pinned archive per leaf.
 See `docs/template-releases.md`. That page and the shared `.github/workflows/template-release.yaml`
-are maintainer material and are left out of generated products; `tools/mention-template` ships into
+and `.github/workflows/template-checks.yaml` are maintainer material and are left out of generated
+products, so a product's pull-request checks never run the launcher's tests; `tools/mention-template` ships into
 them because `m configure-project`, `m doctor`, `m project-settings` and `m deployment-settings` run
 from it.
 
