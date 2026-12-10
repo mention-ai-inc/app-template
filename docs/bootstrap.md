@@ -215,7 +215,10 @@ run configure-project and deployment for the enabled surfaces. MCP also needs Cl
 mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabled until its secrets exist.
 
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
-resources. Its `CONFIRMATION_TOKEN_SECRET` goes with it. If removing an optional surface, destroy it before disabling it in project.json so its state
+resources. Its `CONFIRMATION_TOKEN_SECRET` goes with it. It clears the environment's Clerk metadata
+first with the feature `CLERK_SECRET_KEY`, which it reads from Secret Manager the same way locally and
+in the Destroy Feature Environment workflow (a value already in the environment, such as one in `.env`,
+is used instead); no repository secret holds it. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
 storage are not removed by feature cleanup. Review the operations destroy plan separately; the provider-issued
 secrets carry `prevent_destroy`, so remove that from `secrets.tf` first if they are really to go.
