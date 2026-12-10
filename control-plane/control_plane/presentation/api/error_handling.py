@@ -362,7 +362,7 @@ class ExceptionHandlingRoute(APIRoute):
                         return None
                 return None
             case ComponentType.LISTENER:
-                raw_organization_id = json.loads(body).get("message", {}).get("attributes", {}).get("organization_id")
+                raw_organization_id = self.__listener_attributes(body=body).get("organization_id")
                 if raw_organization_id:
                     return OrganizationID(raw_organization_id)
                 return None
