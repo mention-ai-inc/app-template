@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
-from google.api_core.exceptions import InvalidArgument
+from google.api_core.exceptions import InvalidArgument, NotFound
 from google.cloud.firestore_v1 import ReadAfterWriteError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
@@ -68,15 +68,22 @@ def get_current_gcp_transaction() -> UOW:
 
 async def _commit_once(transaction: UOW) -> None:
     client = transaction._client  # pyright: ignore[reportPrivateUsage]
-    await client._firestore_api.commit(  # pyright: ignore[reportPrivateUsage]
-        request={
-            "database": client._database_string,  # pyright: ignore[reportPrivateUsage]
-            "writes": transaction._write_pbs,  # pyright: ignore[reportPrivateUsage]
-            "transaction": transaction._id,  # pyright: ignore[reportPrivateUsage]
-        },
-        metadata=client._rpc_metadata,  # pyright: ignore[reportPrivateUsage]
-        retry=None,
-    )
+    try:
+        await client._firestore_api.commit(  # pyright: ignore[reportPrivateUsage]
+            request={
+                "database": client._database_string,  # pyright: ignore[reportPrivateUsage]
+                "writes": transaction._write_pbs,  # pyright: ignore[reportPrivateUsage]
+                "transaction": transaction._id,  # pyright: ignore[reportPrivateUsage]
+            },
+            metadata=client._rpc_metadata,  # pyright: ignore[reportPrivateUsage]
+            retry=None,
+        )
+    except NotFound as error:
+        raise ApplicationError(
+            error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+            message=f"A document the unit of work updates does not exist: {error}",
+            public_message="The requested resource was not found",
+        ) from error
     transaction._clean_up()  # pyright: ignore[reportPrivateUsage]
 
 
