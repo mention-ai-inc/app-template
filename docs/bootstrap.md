@@ -144,8 +144,8 @@ Production's first services apply subscribes `engineer_email` to its `engineerin
 AWS emails that address a link to confirm the subscription. Feature environments raise the same alarms
 on their own topics and email no one.
 
-`GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
-mobile distribution. Keep all secret values out of the repository.
+`GEMINI_API_KEY` is not a repository secret: deployables read it from Secrets Manager, and the tests use a
+placeholder. `EXPO_TOKEN` is only needed for enabled mobile distribution. Keep all secret values out of the repository.
 
 PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
