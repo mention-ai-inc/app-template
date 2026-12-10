@@ -14,7 +14,7 @@ class FakeMessage:
     application_properties: dict[str, str] = field(default_factory=dict[str, str])
     message_id: str = "message-1"
     enqueued_time_utc: datetime = datetime(2026, 1, 1, tzinfo=UTC)
-    delivery_count: int = 1
+    delivery_count: int = 0
 
     def as_received(self) -> ServiceBusReceivedMessage:
         return cast(ServiceBusReceivedMessage, self)

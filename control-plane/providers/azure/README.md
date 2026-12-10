@@ -122,9 +122,12 @@ arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handler
 A listener's post is the flat `data`/`attributes`/`message_id`/`publish_time` body the driver builds;
 `ServiceBusEventBus.delivered_attributes` reads it with `ServiceBusMessageBody`, the model
 `ServiceBusMessageParser` takes, so the shared error handler keeps a failing listener's actor,
-correlation id, causation id and organization id. A command's post carries the message's
-`delivery_count` as `x-servicebus-delivery-count`, which `ServiceBusTaskQueue.delivery_attempt`
-reads as its attempt; the driver used to send Cloud Tasks' `x-cloudtasks-taskretrycount` instead.
+correlation id, causation id and organization id. A command's post carries its attempt as
+`x-servicebus-delivery-count`, which `ServiceBusTaskQueue.delivery_attempt` reads back. The Python
+SDK's `delivery_count` is the AMQP header's count of earlier deliveries, 0 on the first, so the
+driver sends it plus one: the first delivery is attempt 1 and the Nth is attempt N, the count Service
+Bus compares with the queue's `max_delivery_count` (`max_task_attempts`) before it dead-letters. The
+driver used to send Cloud Tasks' `x-cloudtasks-taskretrycount` instead.
 `AzureRuntimeContext.request_trace_id` answers Front Door's `X-Azure-Ref`.
 `tests/test_conformance_delivered_attributes.py` runs `TestDeliveredAttributes` with no namespace:
 it captures what `ServiceBusEventBus.publish` sends and turns each message into the listener's post

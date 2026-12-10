@@ -144,7 +144,7 @@ class AzurePoolDriver:
             headers = cast(dict[str, str], json.loads(properties.get(HEADERS_PROPERTY, "{}")))
             query = "&".join(f"{key}={value}" for key, value in params.items())
             path = f"{source.path}?{query}" if query else source.path
-            delivery_count = max(message.delivery_count or 1, 1)
+            delivery_count = (message.delivery_count or 0) + 1
             return (
                 path,
                 read_body(message),

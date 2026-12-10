@@ -172,8 +172,19 @@ class TestReplayingThePushThatNeverArrived:
         assert headers["x-invoking-service"] == SERVICE
         assert ServiceBusTaskQueue().delivery_attempt(headers) == 1
 
+    def test_the_first_delivery_is_attempt_one_although_service_bus_counts_no_earlier_delivery(self) -> None:
+        message = FakeMessage(delivery_count=0)
+
+        _, _, headers = AzurePoolDriver().to_request(
+            message=message.as_received(),
+            source=ServiceBusSource(route_name="reindex", path="/commands/reindex", queue_name=QUEUE_NAME),
+            component=ComponentType.EXECUTOR,
+        )
+
+        assert ServiceBusTaskQueue().delivery_attempt(headers) == 1
+
     def test_a_redelivery_tells_the_handler_which_attempt_it_is(self) -> None:
-        message = FakeMessage(delivery_count=3)
+        message = FakeMessage(delivery_count=2)
 
         _, _, headers = AzurePoolDriver().to_request(
             message=message.as_received(),
