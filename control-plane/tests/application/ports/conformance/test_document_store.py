@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 
@@ -42,11 +43,18 @@ async def _store_document(store: SimpleStore, *, name: str) -> DocumentID:
     return document_id
 
 
-CONCURRENT_INCREMENTS = 10
+CONCURRENT_WRITERS = 10
 
 
 async def _seed(store: SimpleStore, names: Sequence[str]) -> dict[str, DocumentID]:
     return {name: await _store_document(store, name=name) for name in names}
+
+
+async def _mutate_tags(
+    store: SimpleStore, barrier: asyncio.Barrier, *, document_id: DocumentID, update: ArrayUnion | ArrayRemove
+) -> None:
+    await barrier.wait()
+    await store.mutate_fields(document_id=document_id, field_updates={"tags": update})
 
 
 class TestCollectionNaming:
@@ -197,10 +205,42 @@ class TestFieldWrites:
             await barrier.wait()
             await simple_store.mutate_fields(document_id=document_id, field_updates={"counter": Increment(1)})
 
-        outcomes = await race(*[increment] * CONCURRENT_INCREMENTS)
+        outcomes = await race(*[increment] * CONCURRENT_WRITERS)
 
-        assert outcomes == [None] * CONCURRENT_INCREMENTS
-        assert await simple_store.query_fields(fields=["counter"]) == [{"counter": CONCURRENT_INCREMENTS}]
+        assert outcomes == [None] * CONCURRENT_WRITERS
+        assert await simple_store.query_fields(fields=["counter"]) == [{"counter": CONCURRENT_WRITERS}]
+
+    async def test_concurrent_array_unions_lose_no_member(self, simple_store: SimpleStore) -> None:
+        document_id = (await _seed(simple_store, ("tagged",)))["tagged"]
+        members = [f"member-{index}" for index in range(CONCURRENT_WRITERS)]
+
+        outcomes = await race(
+            *[
+                partial(_mutate_tags, simple_store, document_id=document_id, update=ArrayUnion([member]))
+                for member in members
+            ]
+        )
+
+        assert outcomes == [None] * CONCURRENT_WRITERS
+        [stored] = await simple_store.query_fields(fields=["tags"])
+        assert sorted(stored["tags"]) == members
+
+    async def test_concurrent_array_removes_lose_no_removal(self, simple_store: SimpleStore) -> None:
+        document_id = (await _seed(simple_store, ("tagged",)))["tagged"]
+        members = [f"member-{index}" for index in range(CONCURRENT_WRITERS)]
+        await simple_store.mutate_fields(
+            document_id=document_id, field_updates={"tags": ArrayUnion([*members, "kept"])}
+        )
+
+        outcomes = await race(
+            *[
+                partial(_mutate_tags, simple_store, document_id=document_id, update=ArrayRemove([member]))
+                for member in members
+            ]
+        )
+
+        assert outcomes == [None] * CONCURRENT_WRITERS
+        assert await simple_store.query_fields(fields=["tags"]) == [{"tags": ["kept"]}]
 
     async def test_array_union_does_not_duplicate_existing_members(self, simple_store: SimpleStore) -> None:
         seeded = await _seed(simple_store, ("tagged",))
