@@ -58,10 +58,11 @@ class SnsEventBus:
         return message_ids
 
     def topic_arn(self, *, topic_name: str) -> str:
-        configured = json.loads(os.getenv("EVENT_TOPIC_ARNS_JSON", "{}")).get(topic_name)
+        declared_name = topic_name.removeprefix(os.getenv("FEATURE_ENVIRONMENT", ""))
+        configured = json.loads(os.getenv("EVENT_TOPIC_ARNS_JSON", "{}")).get(declared_name)
         if configured is not None:
             return str(configured)
-        return f"arn:aws:sns:{get_region()}:{get_account_id()}:{scope_resource_name(topic_name)}"
+        return f"arn:aws:sns:{get_region()}:{get_account_id()}:{topic_name.replace('_', '-')}"
 
     def __entries(self, messages: list[OutboundMessage], /) -> list[dict[str, Any]]:
         return [
