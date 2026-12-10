@@ -67,7 +67,8 @@ never edit the shared file here.
   condition admits only the roles the deploy configurations assign (`deploy_assigned_roles` in
   `modules/permissions`), so a role a configuration starts assigning goes there, and operations is
   applied, first. The `Acme Terraform` identity, Owner on the subscription, federates only the `operations`
-  GitHub environment, which carries required reviewers and `AZURE_OPERATIONS_CLIENT_ID`; the
+  GitHub environment, which carries a `main`-only branch policy, required reviewers where GitHub's
+  plan offers them, and `AZURE_OPERATIONS_CLIENT_ID`; the
   Deployment workflow's `operations` job is the one job that declares it. Resource groups, role
   definitions and Entra applications (admin's included) are therefore operations' alone: the
   `operations/README.md` lists every role and how to move a deployment applied before this.
