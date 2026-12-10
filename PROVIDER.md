@@ -42,7 +42,12 @@ never edit the shared file here.
   and replays the request into its own FastAPI app in process. `SERVICE_BUS_QUEUES_JSON`,
   `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
-  `azure/login@v2` against the federated credentials in `modules/github-federation`.
+  `azure/login@v2` against the federated credentials in `modules/github-federation`. Entra matches a
+  credential's subject exactly, so every subject is built from the operations configuration's
+  `github_subject_prefix`, the `sub_claim_prefix` GitHub issues for the repository
+  (`m github-subject-prefix` prints it): `repo:<owner>/<repo>` by default,
+  `repo:<owner>@<owner id>/<repo>@<repo id>` for a repository with immutable subject claims (every new
+  repository).
 - **Nothing a merge or a pull request runs holds the subscription.** Every job signs in with
   `AZURE_CLIENT_ID` as the `GitHub Actions CI` identity, federated for `main` and `pull_request`,
   which holds Contributor, Storage Blob Data Contributor and a conditioned Role Based Access Control
@@ -66,7 +71,7 @@ never edit the shared file here.
   carries counts and document ids, never field values. To put it behind a reviewer: create a GitHub
   environment (for example `production-data`) with required reviewers and `main`-only deployment
   branches off, give the job `environment: production-data`, add a `github-federation` module in
-  operations Terraform with the single subject `repo:<owner>/<repo>:environment:production-data`
+  operations Terraform with the single subject `<github_subject_prefix>:environment:production-data`
   holding Reader on the production resource group and Cosmos DB Data Reader on its account, set that
   environment's `AZURE_CLIENT_ID` to its client id, and then remove
   `github-actions-production-data-reader` and the `pull_request` subject's production reach from the

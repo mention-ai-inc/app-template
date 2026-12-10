@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+set -o pipefail
+
+REPOSITORY=$(jq -er '.github_repository | select(length > 0)' project.json) || {
+    echo "Set github_repository in project.json first." >&2
+    exit 1
+}
+
+gh api "repos/$REPOSITORY/actions/oidc/customization/sub" --jq .sub_claim_prefix

@@ -197,8 +197,8 @@ module "github-actions-federation" {
   display_name = "GitHub Actions CI"
   description  = "Federated identity GitHub Actions deploys with: services, admin, MCP and web Terraform, images, and feature environments, inside the production and feature resource groups."
   subjects = [
-    "repo:${var.github_repo}:ref:refs/heads/main",
-    "repo:${var.github_repo}:pull_request",
+    "${var.github_subject_prefix}:ref:refs/heads/main",
+    "${var.github_subject_prefix}:pull_request",
   ]
   role_assignments = local.github_actions_role_assignments
 }
@@ -209,7 +209,7 @@ module "terraform-federation" {
   display_name = "Terraform"
   description  = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
   subjects = [
-    "repo:${var.github_repo}:environment:operations",
+    "${var.github_subject_prefix}:environment:operations",
   ]
   role_assignments = local.terraform_role_assignments
 }

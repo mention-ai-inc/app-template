@@ -53,6 +53,14 @@ that follows the rules below but names nothing of yours.
    **object id**. Azure role assignments address principals by object id, and an assignment to one
    that does not exist fails the first apply half way through. The GitHub repository and the domain
    come from `github_repository` and `domain`. Apply the configuration again.
+7. Set `github_subject_prefix` in `infrastructure/terraform/configurations/operations/terraform.tfvars`
+   to what `m github-subject-prefix` prints: the `sub_claim_prefix` GitHub reports for the repository
+   (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`). Entra matches a federated
+   credential's subject exactly, and a new repository issues immutable subjects,
+   `repo:<owner>@<owner id>/<repo>@<repo id>`; with the `repo:<owner>/<repo>` configure-project writes
+   left in place, every workflow's `azure/login` fails with `AADSTS700213`. It is the one identifier
+   you edit by hand, because only GitHub knows it. A repository whose prefix changes needs operations
+   applied again from a laptop before CI can sign in.
 
 ## 2. Quotas and registrations
 
@@ -168,7 +176,7 @@ CI signs in as two identities, neither with a client secret:
   and `AZURE_SUBSCRIPTION_ID`. Every workflow job signs in as this `GitHub Actions CI` identity, which
   holds roles in the production and feature resource groups and a few narrow ones beside them, and
   nothing on the subscription. Its federated subjects are this repository's `main` branch and its pull
-  requests, so they must match your exact repository.
+  requests under `github_subject_prefix` (section 1, step 7), so they match your exact repository.
 - Create a GitHub environment named `operations` with required reviewers and deployment branches
   limited to `main`, and give it the variable `AZURE_OPERATIONS_CLIENT_ID` set to `terraform_client_id`.
   The `Terraform` identity holds Owner on the subscription and federates only that environment; the

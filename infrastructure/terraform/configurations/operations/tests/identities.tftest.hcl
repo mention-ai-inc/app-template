@@ -135,6 +135,33 @@ run "the_terraform_identity_is_reachable_only_from_the_operations_environment" {
   }
 }
 
+run "an_immutable_subject_prefix_is_what_both_identities_federate" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "repo:example-owner@281985414/example-repo@1490814102"
+  }
+
+  assert {
+    condition     = toset(module.github-actions-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:ref:refs/heads/main", "repo:example-owner@281985414/example-repo@1490814102:pull_request"])
+    error_message = "the CI identity federates the subjects GitHub issues for the repository"
+  }
+  assert {
+    condition     = toset(module.terraform-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:environment:operations"])
+    error_message = "the Terraform identity federates the operations environment under the same prefix"
+  }
+}
+
+run "a_prefix_that_is_not_one_repository_is_refused" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "repo:example-owner/*"
+  }
+
+  expect_failures = [var.github_subject_prefix]
+}
+
 run "the_ci_identity_may_assign_only_what_the_deploy_configurations_assign" {
   command = plan
   assert {

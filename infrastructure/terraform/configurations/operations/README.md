@@ -24,8 +24,14 @@ Operations Terraform creates two federated Entra ID applications. Neither has a 
 
 | Identity | Federated subjects | Repository variable | Applies |
 | --- | --- | --- | --- |
-| `GitHub Actions CI` | `repo:<owner>/<repo>:ref:refs/heads/main`, `repo:<owner>/<repo>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
-| `Terraform` | `repo:<owner>/<repo>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
+| `GitHub Actions CI` | `<prefix>:ref:refs/heads/main`, `<prefix>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
+| `Terraform` | `<prefix>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
+
+`<prefix>` is `github_subject_prefix` in `terraform.tfvars`, the `sub_claim_prefix` GitHub issues for
+the repository, which `m github-subject-prefix` prints: `repo:<owner>@<owner id>/<repo>@<repo id>`
+for a repository with immutable subject claims (every new repository), `repo:<owner>/<repo>` for
+one with the legacy format. Entra matches subjects exactly, so a wrong prefix fails every sign-in
+with `AADSTS700213`.
 
 The CI identity holds nothing on the subscription. Its roles (`github_actions_roles` in
 `modules/permissions`):

@@ -28,9 +28,14 @@ variable "preferred_region" {
   description = "Region in which to deploy resources. This should be the same for all environments."
 }
 
-variable "github_repo" {
+variable "github_subject_prefix" {
   type        = string
-  description = "The name of the GitHub repository to federate against. Provided in the form `owner/repo`."
+  description = "The prefix of the sub claim in the repository's GitHub Actions OIDC tokens, which the federated credentials match exactly: `m github-subject-prefix` prints it. repo:<owner>/<repo> for a repository with the default subject format, repo:<owner>@<owner id>/<repo>@<repo id> for one with immutable subject claims, which every new repository has."
+
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", var.github_subject_prefix))
+    error_message = "github_subject_prefix is repo:<owner>/<repo> or repo:<owner>@<owner id>/<repo>@<repo id>."
+  }
 }
 
 variable "domain_name" {
