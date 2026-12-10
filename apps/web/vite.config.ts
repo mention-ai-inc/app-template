@@ -2,8 +2,52 @@ import { sentryVitePlugin } from "@sentry/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import tanstackRouter from "@tanstack/router-plugin/vite";
 import { default as viteReact } from "@vitejs/plugin-react";
+import { readFileSync } from "fs";
 import path from "path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+type Manifest = {
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
+
+const workspacePackagesDirectory = path.resolve(__dirname, "../../packages");
+
+const readManifest = (directory: string): Manifest =>
+  JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
+
+const isWorkspaceVersion = (version: string) =>
+  version.startsWith("workspace:");
+
+const workspacePackagePeers = (directory: string): string[] =>
+  Object.entries(readManifest(directory).dependencies ?? {})
+    .filter(([, version]) => isWorkspaceVersion(version))
+    .flatMap(([name]) => {
+      const packageDirectory = path.join(directory, "node_modules", name);
+      const peers = Object.entries(
+        readManifest(packageDirectory).peerDependencies ?? {},
+      )
+        .filter(([, version]) => !isWorkspaceVersion(version))
+        .map(([peer]) => peer);
+      return [...peers, ...workspacePackagePeers(packageDirectory)];
+    });
+
+const noModuleFromAWorkspacePackageInstall = (): Plugin => ({
+  name: "no-module-from-a-workspace-package-install",
+  apply: "build",
+  generateBundle() {
+    const strays = [...this.getModuleIds()].filter(
+      (id) =>
+        id.startsWith(workspacePackagesDirectory) &&
+        id.includes("/node_modules/"),
+    );
+    if (strays.length > 0) {
+      this.error(
+        `The bundle holds a second copy of modules the app installs, taken from a workspace package's own node_modules; declare them as that package's peerDependencies: ${strays.join(", ")}`,
+      );
+    }
+  },
+});
 
 export default defineConfig({
   esbuild: {
@@ -37,8 +81,10 @@ export default defineConfig({
       telemetry: false,
       sourcemaps: { filesToDeleteAfterUpload: ["dist/**/*.map"] },
     }),
+    noModuleFromAWorkspacePackageInstall(),
   ],
   resolve: {
+    dedupe: [...new Set(workspacePackagePeers(__dirname))],
     alias: {
       "@": path.resolve(__dirname, "src"),
     },

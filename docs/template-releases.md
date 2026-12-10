@@ -42,8 +42,8 @@ without `templates.json` supports help/resume but reports that creation needs a 
 
 The release builder writes artifacts only. It does not publish, change GitHub visibility,
 create tags, deploy cloud resources, or alter existing generated projects. Package source
-and MIT license remain in generated products, while the publishing workflow is excluded
-from project creation.
+and MIT license remain in generated products, while the publishing workflow and the
+`template-checks.yaml` workflow that runs these tests on pull requests are excluded from project creation.
 
 ## Publish
 

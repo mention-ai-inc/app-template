@@ -47,6 +47,7 @@ run_app_checks() {
         run_app_typecheck "$app"
         run_app_format_check "$app"
         run_app_lint "$app"
+        run_package_script "$app" check-bundle "Checking the bundle of"
     done
     cd "$repo_root" || exit 1
     echo "App checks passed!"
