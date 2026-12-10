@@ -1,8 +1,9 @@
 import asyncio
 import functools
+import math
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from azure.cosmos.aio import ContainerProxy
@@ -21,7 +22,8 @@ from control_plane.application.ports.documents import (
 )
 from control_plane.application.ports.provider import ICloudProvider
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_azure.documents import ARRAY_UPDATE_ATTEMPTS
+from control_plane_provider_azure.clients import AzureClients
+from control_plane_provider_azure.documents import ARRAY_UPDATE_ATTEMPTS, CosmosDocumentStore
 from control_plane_provider_azure.transactions import MAX_PATCH_OPERATIONS
 from tests.application.ports.conformance.providers import ProviderUnderTest
 from tests.application.ports.conformance.stores import ExpiringStore, SimpleStore
@@ -125,6 +127,71 @@ class TestMutateFields:
             await expiring_store.field_set(document_id=document_id, field="absent/child", value="x")
 
         assert exc_info.value.error_type == InfrastructureErrorType.CLOUD_ERROR
+
+
+async def _stored_seconds_to_live(store: ExpiringStore, document_id: DocumentID, /) -> int:
+    container = AzureClients.container(cast(CosmosDocumentStore[Any, Any], store).container_name)
+    items = [
+        item
+        async for item in container.query_items(
+            query="SELECT c.ttl FROM c WHERE c.documentType = @type AND c.documentId = @id",
+            parameters=[{"name": "@type", "value": store.collection_id}, {"name": "@id", "value": document_id}],
+        )
+    ]
+    return items[0][EXPIRY_FIELD]
+
+
+def _seconds_until(instant: datetime, /) -> int:
+    return math.ceil((instant - datetime.now(UTC)).total_seconds())
+
+
+class TestAPatchKeepsAnExpiryMovedUnderIt:
+    async def test_a_mutation_that_read_the_old_expiry_does_not_restore_its_seconds_to_live(
+        self, expiring_store: ExpiringStore, mocker: MockerFixture
+    ) -> None:
+        document_id = await _seed(expiring_store, expires_at=_expires_at())
+        extended = _expires_at() + timedelta(days=30)
+        patch_item = ContainerProxy.patch_item
+        moved: list[bool] = []
+
+        async def moved_first(self: ContainerProxy, *args: Any, **kwargs: Any) -> Any:
+            if not moved:
+                moved.append(True)
+                await expiring_store.mutate_fields(document_id=document_id, field_updates={EXPIRY_FIELD: extended})
+            return await patch_item(self, *args, **kwargs)
+
+        mocker.patch.object(ContainerProxy, "patch_item", moved_first)
+
+        await expiring_store.field_set(document_id=document_id, field="name", value="renamed")
+
+        assert (await expiring_store.get(document_id=document_id)).ttl == extended
+        assert abs(await _stored_seconds_to_live(expiring_store, document_id) - _seconds_until(extended)) <= 5
+
+    async def test_a_block_that_read_the_old_expiry_conflicts_rather_than_restore_its_seconds_to_live(
+        self, provider: ICloudProvider, expiring_store: ExpiringStore
+    ) -> None:
+        document_id = await _seed(expiring_store, expires_at=_expires_at())
+        extended = _expires_at() + timedelta(days=30)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with provider.unit_of_work():
+                await expiring_store.update_fields(
+                    document_id=document_id, field_updates={"name": "renamed"}, uow=provider.current_transaction()
+                )
+                await expiring_store.mutate_fields(document_id=document_id, field_updates={EXPIRY_FIELD: extended})
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert abs(await _stored_seconds_to_live(expiring_store, document_id) - _seconds_until(extended)) <= 5
+
+    async def test_an_increment_of_a_document_without_an_expiry_stays_unconditional(
+        self, simple_store: SimpleStore, mocker: MockerFixture
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+        patch_item = mocker.spy(ContainerProxy, "patch_item")
+
+        await simple_store.mutate_fields(document_id=document_id, field_updates={"counter": Increment(1)})
+
+        assert patch_item.call_args.kwargs["etag"] is None
 
 
 class TestUpdateFields:

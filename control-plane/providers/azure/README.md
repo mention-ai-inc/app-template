@@ -64,10 +64,15 @@ the Linux emulator does not enforce the 10. A patch that finds the item gone rai
 operation, so concurrent increments all land. Cosmos has no patch that adds a value only when it is
 absent or removes one by value, so `ArrayUnion` and `ArrayRemove` are computed from the item as read,
 comparing the caller's values in the form they are stored in (a `datetime` as its ISO string), and
-the array is set whole under the item's `_etag`. `mutate_fields` sends that patch with `if-match`
-and, on 412, reads the item again and recomputes, up to 10 attempts; a writer that fails one attempt
-lost it to another writer's success, so 10 writers racing on one item all land, and one that loses
-all 10 raises `TRANSACTION_CONFLICT` with nothing written. Inside a unit of work `update_fields`
+the array is set whole under the item's `_etag`. A patch that carries `/ttl` or `/expiresAt` depends
+on the read too, because the seconds it sets come from the `expiresAt` it read, and a writer that
+moved or cleared the expiry in between would otherwise have its `ttl` replaced by the stale one and
+the item purged early; so it is sent under the item's `_etag` as well. A patch of an item that never
+expires and holds no array update (an `Increment` of it, say) stays unconditional. `mutate_fields`
+sends a conditional patch with `if-match` and, on 412, reads the item again and recomputes, up to 10
+attempts; a writer that fails one attempt lost it to another writer's success, so 10 writers racing
+on one item all land, and one that loses all 10 raises `TRANSACTION_CONFLICT` with nothing written.
+Inside a unit of work a conditional `update_fields`
 records the `_etag` it read as the block's read of the item (unless the block read it first, whose
 etag stands), so the batch carries it and a change underneath aborts the commit with
 `TRANSACTION_CONFLICT`, for the block to be run again, as any read the block writes back does. Several
