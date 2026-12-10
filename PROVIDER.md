@@ -27,6 +27,8 @@ never edit the shared file here.
 - [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty GCP organization folder to a first deploy.
+- [x] `docs/rename.provider.md` and `docs/remove-sample.provider.md` — the GCP sections of
+      `docs/rename.md` and `docs/remove-sample.md`.
 - [x] `.gcloudignore` — what `gcloud` must not upload as a build context.
 
 ## What is shaped differently here

@@ -43,7 +43,7 @@ variable "rest_servers" {
     path_prefix  = string
     service_link = string
   }))
-  description = "Each server that answers under a path prefix, keyed by service and server name. A path is routed to the server whose prefix is the longest that matches it, so a server under /rest/notes/search/ takes those paths from the one under /rest/notes/."
+  description = "Each server that answers under a path prefix, keyed by service and server name. A path is routed to the server whose prefix is the longest that matches it, so a server under /rest/billing/search/ takes those paths from the one under /rest/billing/."
 }
 
 variable "rest_path_rewrites" {

@@ -19,7 +19,7 @@ GitHub Actions workflow, which the `deploy-branch` skill drives end to end.
 | Changed path | Target |
 | --- | --- |
 | `services/<name>/**` | `m deploy-<name>` — `m deploy-notes` for the scaffold's one service |
-| `library/**` | `m deploy-<name>` for **every** service and backend app; they all vendor the library |
+| `library/**`, `control-plane/**` | `m deploy-<name>` for **every** service and backend app; they all depend on the shared code |
 | `apps/<name>/**` with a `pyproject.toml` (a backend app) | `m deploy-<name>`, after `m terraform-services` when its `apps` entry in `terraform.tfvars` is new or changed |
 | `apps/web/**` | `m deploy-web` (this also applies the web Terraform) |
 | `apps/mcp/**` | `m deploy-mcp` |

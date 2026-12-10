@@ -23,8 +23,9 @@ Terraform cannot create the project that holds its own state, so these steps are
 mirror `infrastructure/terraform/configurations/operations/README.md`.
 
 1. Create a folder under the organization for this product.
-2. Create the operations project inside it. Its id becomes `OPERATIONS_PROJECT_ID` in
-   `infrastructure/cli/provider/targets.mk` and `operations_project_id` in every `terraform.tfvars`.
+2. Create the operations project inside it. Record its id and number as
+   `cloud_values.operations_project_id` and `operations_project_number` in `project.json`;
+   `m configure-project -- --apply` writes them into `targets.mk` and every `terraform.tfvars`.
 3. Create a Cloud Storage bucket named `<operations-project-id>--terraform-state` with object
    versioning set to keep 7 versions.
 4. Create a service account named `terraform` in the operations project and grant it:
@@ -41,10 +42,14 @@ mirror `infrastructure/terraform/configurations/operations/README.md`.
 6. Enable these APIs on the operations project: artifactregistry, cloudbilling, cloudbuild,
    cloudresourcemanager, compute, domains, dns, iam, iamcredentials, identitytoolkit,
    pubsub, secretmanager, servicenetworking, storage (all `.googleapis.com`).
-7. Fill `infrastructure/terraform/configurations/operations/terraform.tfvars` with the
-   organization id, folder id, billing account id, operations project id and number.
-8. Put a real engineer account in `infrastructure/terraform/modules/permissions/main.tf`. IAM
-   rejects members that do not exist, which fails the first apply half way through.
+7. Record the organization id, folder id and billing account id in `project.json`'s
+   `cloud_values` (`bootstrap-cloud-foundation -- --apply` records the folder and operations project
+   numbers itself), then run `m configure-project -- --apply`. It writes them into
+   `operations/terraform.tfvars`; do not edit the files it writes by hand: it stops on a file it would
+   rewrite that was changed by hand.
+8. Set `cloud_values.engineer_email` to a real engineer account and apply `m configure-project` again;
+   it fills `infrastructure/terraform/modules/permissions/main.tf`. IAM rejects members that do not
+   exist, which fails the first apply half way through.
 
 ## 2. Domain
 
@@ -72,8 +77,8 @@ m terraform-operations
 This creates the production and feature projects, networking, the artifact registry, the
 `REDIS_PASSWORD` secret (with a generated value), the feature Firestore database, workload identity
 pools for GitHub Actions, the DNS zone, and an empty Secret Manager secret for every value a
-provider issues (`configurations/operations/secrets.tf`, see section 6). The workload identity pools bind to `github_repo` in the tfvars, so set
-that to the new repository first. If a configuration was ever initialised with `-backend=false`
+provider issues (`configurations/operations/secrets.tf`, see section 6). The workload identity pools bind to `github_repo` in the tfvars, which
+`m configure-project` fills from `github_repository` in `project.json`; set that first. If a configuration was ever initialised with `-backend=false`
 (the validation gate does that), delete its `.terraform` directory before the first real apply.
 
 The apply prints the new project ids and numbers. Enter them in `project.json`, then run `m configure-project -- --apply`.
@@ -181,7 +186,11 @@ service-account key belongs in GitHub secrets.
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 
-PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
+A PR merged into main deploys to demo: it applies services Terraform (and MCP and admin Terraform
+for enabled surfaces), runs `m deploy-changes`, which deploys only the services and backend apps
+changed since the last complete demo deploy (tag `demo-deployed`, or the previous commit when there
+is none) and every one when `library/` or `control-plane/` changed, then deploys every enabled
+surface (web, MCP, admin). It does **not** deploy production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.

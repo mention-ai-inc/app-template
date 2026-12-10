@@ -17,8 +17,9 @@ workflows and reading runs. If it is invalid, stop and ask the user to run
 work around a bad token.
 
 Production needs no separate go-ahead: invoking this skill is the approval, and the run continues
-through section 7 without stopping to ask. Stop only when something earlier failed or when the plan
-itself is uncertain (an ordering the diff does not settle, a `terraform_operations` apply).
+through section 7 without stopping to ask. Stop only when something earlier failed, when the plan
+itself is uncertain (an ordering the diff does not settle, a `terraform_operations` apply), or to
+merge with `validate-schemas` red (section 4), which always needs the user's go-ahead.
 
 **Worktrees.** Use the checked-in `./infrastructure/cli/_bin/m` from the checkout being tested.
 Initialize missing environments with the repository CLI. Image builds use that checkout's working
@@ -48,7 +49,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service and backend app deploys (demo does this automatically; production has no library input, so name every service and backend app in `services`) |
+| `library/**`, `control-plane/**` | **every** service and backend app deploys (demo does this automatically; production has no shared-code input, so name every service and backend app in `services`) |
 | `apps/<name>/**` with a `pyproject.toml` (a backend app) | that app deploys; name it in `services` beside the services |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
@@ -118,9 +119,11 @@ forgotten.
 
 `gh pr checks <number> --watch --fail-fast`.
 
-Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `validate-schemas`, and
-`update-feature-environment` — the last reports as `skipping` unless the PR carries the
-`needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
+Pull Request Checks reports `run-checks`, `vulnerability-scan` and one `launcher` check per
+operating system and Python version in its matrix; Pull Request Cloud Checks reports
+`run-backend-tests`, `validate-schemas` and `update-feature-environment`. Read the jobs from the two
+workflow files rather than counting on a number. `update-feature-environment` reports as `skipping`
+unless the PR carries the `needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
@@ -152,9 +155,10 @@ Two failures worth recognising because they are cheap to fix and easy to misread
 
 `gh pr merge <number> --squash`.
 
-Squash is the only method the repo allows, and for a reason worth knowing: the demo deploy detects
-changed services with `get_changed.py --compare-to=previous`, i.e. `HEAD~1`. A merge commit would
-make that diff wrong and services would silently not deploy. The branch is deleted automatically.
+Squash is the only method the repo allows. The demo deploy detects changed services with
+`get_changed.py --compare-to=last-deployed`: the diff from the commit tagged `demo-deployed` (moved
+after each complete demo deploy), or from `HEAD~1` when there is no tag. A change detection that
+fails stops the deploy rather than deploying nothing. The branch is deleted automatically.
 
 Write the squash commit message to describe the branch, not to concatenate the commits.
 
@@ -175,8 +179,10 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services and MCP terraform, deploys changed services and backend apps (all of
-them if `library/` or `control-plane/` changed), and deploys web. Report what actually deployed from the run log rather than from the plan.
+The demo leg applies services terraform (and MCP and admin terraform for enabled surfaces), deploys
+the services and backend apps changed since `demo-deployed` (all of them if `library/` or
+`control-plane/` changed) with `m deploy-changes`, and then deploys every enabled surface — web, MCP
+and admin — whether or not it changed. Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
 demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
@@ -257,8 +263,8 @@ gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → services → web → admin
-terraform → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: operations terraform → services terraform → MCP
+terraform → admin terraform → services → web → MCP → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
@@ -286,7 +292,8 @@ Notes that bite:
   `prevent_destroy`, so an apply that would delete one fails instead.
 - Cloud Run reads every secret as a reference to its `latest` version, so a secret that has no
   version fails the revision that references it. Check new secrets have a value before dispatching.
-- There is no library input. Library changes mean naming every service and backend app in `services`.
+- There is no shared-code input. `library/` or `control-plane/` changes mean naming every service and
+  backend app in `services`.
 
 Watch the run. If it fails partway, report exactly which steps succeeded before re-dispatching —
 re-running a full dispatch re-applies terraform.
