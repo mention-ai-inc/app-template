@@ -142,13 +142,13 @@ async def test_a_token_an_app_signs_verifies_against_the_app_s_keys(iam: list[st
         identity=app_identity,
         payload={
             "iss": app_identity,
-            "aud": "notes",
+            "aud": "billing",
             "iat": int(issued_at.timestamp()),
             "exp": int((issued_at + timedelta(minutes=5)).timestamp()),
         },
     )
 
-    claims = await verified_identity_claims(token, issuers=[app_identity], audience="notes")
+    claims = await verified_identity_claims(token, issuers=[app_identity], audience="billing")
 
     assert iam == [APP_ACCOUNT]
     assert claims["iss"] == APP_ACCOUNT

@@ -10,11 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = "infrastructure/cli/provider/deployment/wait-for-api-health"
 COMPONENTS = {
-    "notes-server-rest": {
-        "cloud_run_name": "demonotes-s-rest",
+    "billing-server-rest": {
+        "cloud_run_name": "demobilling-s-rest",
         "command": "run-server-rest",
         "kind": "service",
-        "path_prefix": "/rest/notes/",
+        "path_prefix": "/rest/billing/",
     },
     "inbox-server-hooks": {
         "cloud_run_name": "demoinbox-s-hooks",
@@ -71,7 +71,7 @@ def test_only_rest_servers_are_polled_at_their_path_prefix(tmp_path: Path) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     assert sorted(polled) == [
         "https://demoapi.acme.example.com/hooks/inbox/health",
-        "https://demoapi.acme.example.com/rest/notes/health",
+        "https://demoapi.acme.example.com/rest/billing/health",
     ]
 
 

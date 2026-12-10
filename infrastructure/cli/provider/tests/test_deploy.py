@@ -43,11 +43,11 @@ def run_deploy(
     )
     (helpers / "get_changed.py").write_text(detection or f"print({json.dumps(json.dumps(changed))})\n")
     (tmp_path / "infrastructure/terraform/configurations/services/.terraform").mkdir(parents=True)
-    (tmp_path / "services/notes").mkdir(parents=True)
+    (tmp_path / "services/billing").mkdir(parents=True)
     (tmp_path / "apps/web").mkdir(parents=True)
     (tmp_path / "apps/web/package.json").write_text("{}\n")
     components = {
-        "notes-server-rest": {"cloud_run_name": "demonotes-s-rest", "command": "run-server-rest", "kind": "service"},
+        "billing-server-rest": {"cloud_run_name": "demobilling-s-rest", "command": "run-server-rest", "kind": "service"},
     }
     for app in apps:
         (tmp_path / "apps" / app).mkdir(parents=True)
@@ -122,14 +122,14 @@ def test_a_changed_app_builds_from_the_apps_recipe_and_deploys_its_components(tm
     assert "_APP=bot," in trace
     assert "run deploy demobot-p-listeners" in trace
     assert "example-feature/demoapps/bot:main" in trace
-    assert "demonotes-s-rest" not in trace
+    assert "demobilling-s-rest" not in trace
 
 
 @pytest.mark.parametrize("apps", [[], ["bot"]])
 def test_a_shared_change_deploys_every_service_and_backend_app(tmp_path: Path, apps: list[str]) -> None:
     _, trace = deploy(tmp_path, changed={**NOTHING_CHANGED, "library": True}, apps=apps)
 
-    assert "run deploy demonotes-s-rest" in trace
+    assert "run deploy demobilling-s-rest" in trace
     assert ("run deploy demobot-p-listeners" in trace) == bool(apps)
     assert "_APP=web" not in trace
 

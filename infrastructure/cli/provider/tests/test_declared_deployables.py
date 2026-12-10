@@ -63,7 +63,7 @@ def test_an_empty_apps_map_declares_only_services() -> None:
 
 
 def test_comments_and_strings_never_declare_a_name() -> None:
-    text = 'services = {\n  # ghost = {}\n  billing = { note = "phantom = {" }\n  /* spectre = {} */\n}\n'
+    text = 'services = {\n  # ghost = {}\n  billing = { label = "phantom = {" }\n  /* spectre = {} */\n}\n'
 
     assert declared_deployables(text) == ["billing"]
 

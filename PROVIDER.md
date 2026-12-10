@@ -133,7 +133,7 @@ apps = {
     executors      = { deliver_message = { pool = "standard" } },
     listeners = {
       deliver_message = {
-        subscriptions = [{ event_name = "NoteCreated", source_service_name = "notes", topic_name = "domain_events" }]
+        subscriptions = [{ event_name = "InvoiceIssued", source_service_name = "billing", topic_name = "domain_events" }]
       },
     },
   },
