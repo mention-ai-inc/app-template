@@ -47,6 +47,10 @@ terraform-operations:
 	@infrastructure/cli/provider/deployment/run-terraform -f operations -o apply
 terraform-services:
 	@infrastructure/cli/provider/deployment/run-terraform -f services -o apply
+terraform-plan-destroy-operations:
+	@infrastructure/cli/provider/deployment/run-terraform -f operations -o plan-destroy
+destroy-operations:
+	@infrastructure/cli/provider/deployment/destroy-operations
 terraform-mcp:
 	@infrastructure/cli/provider/deployment/run-terraform -f mcp -o apply
 terraform-admin:

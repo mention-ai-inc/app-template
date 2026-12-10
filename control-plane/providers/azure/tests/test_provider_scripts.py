@@ -536,3 +536,62 @@ class TestClearClerk:
 @pytest.mark.parametrize("workflow", ["create-feature-environment.yaml", "destroy-feature-environment.yaml"])
 def test_feature_environment_workflows_hold_no_clerk_secret(workflow: str) -> None:
     assert "CLERK_SECRET_KEY" not in (ROOT / ".github/workflows" / workflow).read_text()
+
+
+SUBSCRIPTION = "11111111-1111-1111-1111-111111111111"
+OPERATIONS_STATE = """module.github-actions-federation.azuread_application.application
+module.terraform-federation.azuread_application.application
+module.terraform-federation.azurerm_role_assignment.assigned-roles["subscription-Owner"]
+azurerm_key_vault.vault["operations"]
+"""
+
+
+@pytest.fixture
+def operations(repository: Repository) -> Repository:
+    repository.copy(f"{DEPLOYMENT}/destroy-operations", f"{DEPLOYMENT}/run-terraform")
+    repository.write(
+        "infrastructure/cli/_helpers/set-feature-environment", f"export AZURE_SUBSCRIPTION_ID={SUBSCRIPTION}\n"
+    )
+    (repository.root / "infrastructure/terraform/configurations/operations").mkdir(parents=True)
+    repository.fake("terraform", f'[ "$1 $2" = "state list" ] && printf %s "{OPERATIONS_STATE}"\nexit 0\n')
+    return repository
+
+
+def terraform_calls(repository: Repository) -> list[str]:
+    return [call for call in repository.recorded() if call.startswith("terraform ") and "init" not in call]
+
+
+class TestDestroyOperations:
+    def test_the_destroy_plan_is_only_a_plan(self, operations: Repository) -> None:
+        result = operations.run(f"{DEPLOYMENT}/run-terraform", "-f", "operations", "-o", "plan-destroy")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "terraform plan -destroy" in operations.recorded()
+        assert not any("auto-approve" in call or "terraform destroy" in call for call in operations.recorded())
+
+    def test_operations_is_never_destroyed_through_run_terraform(self, operations: Repository) -> None:
+        result = operations.run(f"{DEPLOYMENT}/run-terraform", "-f", "operations", "-o", "destroy")
+
+        assert result.returncode == 1
+        assert "m destroy-operations" in result.stderr
+        assert terraform_calls(operations) == []
+
+    def test_destroying_operations_needs_the_subscription_id_typed(self, operations: Repository) -> None:
+        result = operations.run(
+            f"{DEPLOYMENT}/destroy-operations", CONFIRM_DESTROY_OPERATIONS="00000000-0000-0000-0000-000000000000"
+        )
+
+        assert result.returncode == 1
+        assert f"CONFIRM_DESTROY_OPERATIONS={SUBSCRIPTION} m destroy-operations" in result.stderr
+        assert terraform_calls(operations) == []
+
+    def test_destroying_operations_keeps_the_identity_it_may_run_as(self, operations: Repository) -> None:
+        result = operations.run(f"{DEPLOYMENT}/destroy-operations", CONFIRM_DESTROY_OPERATIONS=SUBSCRIPTION)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert terraform_calls(operations) == [
+            "terraform workspace select default",
+            "terraform state list",
+            "terraform state rm module.terraform-federation",
+            "terraform destroy -auto-approve",
+        ]

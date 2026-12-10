@@ -218,7 +218,36 @@ mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabl
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
 resources. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
-storage are not removed by feature cleanup. Review the operations destroy plan separately, preserve any
-state needed for recovery, and remove the state bucket/container last through the cloud console.
+storage are not removed by feature cleanup.
+
+To take the whole product down, after production's web, MCP, admin and services configurations and
+every feature environment are destroyed:
+
+1. Remove the NS records that delegate `domain` to the operations DNS zone (section 3), at the
+   registrar or in the parent zone.
+2. `m terraform-plan-destroy-operations` shows the destroy plan. Review it. It lists the `Acme Terraform`
+   application, its service principal, federated credential and role assignments, which the next step
+   keeps.
+3. `CONFIRM_DESTROY_OPERATIONS=<subscription_id> m destroy-operations` takes the Terraform
+   identity out of Terraform's state (it stays in Entra ID with Owner on the subscription), then
+   destroys everything else operations created. Because that identity and its state role survive, the
+   run can always write its state back, whether it runs as that identity or as you; if it stops part
+   way, run it again and it resumes. Run as yourself, it needs Owner and the state role of section 1,
+   step 4, not the engineers' role on the operations group it deletes. A plain
+   `run-terraform -f operations -o destroy` is refused.
+4. What Azure keeps after the destroy: the operations and production vaults have purge protection, so
+   they stay soft-deleted for 90 days and their names cannot be used again until then
+   (`az keyvault list-deleted`); the feature vault is purged on destroy. Deleted Entra applications wait
+   30 days in the directory's deleted items (`az ad app list-deleted`), where
+   `az rest --method DELETE --url https://graph.microsoft.com/v1.0/directory/deletedItems/<id>` removes
+   one for good. Log Analytics workspaces stay recoverable for 14 days.
+5. By hand, last: list and delete the Terraform identity's role assignments
+   (`az role assignment list --assignee <terraform_client_id> --all`, then `az role assignment delete
+   --ids ...`), then the application (`az ad app delete --id <terraform_client_id>`, which deletes its
+   service principal and Graph permission with it); the two Key Vault roles you gave yourself on the
+   subscription in section 1, step 5; and finally the operations resource group `operations-0000`
+   (`az group delete`), which deletes the state storage account `operations0000tf` with every state
+   version and the container role you hold on it. Delete the repository's `AZURE_*` variables and the
+   `operations` environment in GitHub.
 
 Fresh-account deployment and cleanup on this cloud are unverified until a dated walkthrough is recorded.
