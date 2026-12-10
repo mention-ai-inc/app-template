@@ -20,8 +20,8 @@ product always has, carry the rest under the same section numbers:
   empty: the kernel's and the providers' tests run against its first member
   (`control_plane._testutils.deployables.a_service()`), and the admin seed needs a service to call. It is called `<new>` (`Service.<NEW>`)
   below.
-- **A real backfill exists**, if the product keeps backfills: the example is the note word count,
-  and the backfill tests need a migration to run (section 6 of the language companion).
+- **A real backfill exists**, if the product keeps backfills: the example is the note word count
+  (section 6 of the language companion).
 
 Find every reference as you go. Use `-w` for whole words: macOS git ignores `\b` inside `-E` and
 silently matches nothing.
@@ -38,7 +38,7 @@ sections 1 and 8 say which stay.
 
 | File | What |
 | --- | --- |
-| `apps/web/src/routes/notes.tsx`, `apps/web/src/pages/notes/` | Delete. In `routes/index.tsx`, redirect `/` to the new service's first page; when it has no page yet, add a home page showing the signed-in organization and redirect there. Not `/switcher`: it sends the member back to `/` once an organization is chosen. `routeTree.gen.ts` regenerates on the next build. |
+| `apps/web/src/routes/notes.tsx`, `apps/web/src/pages/notes/` | Delete. In `routes/index.tsx`, redirect `/` to the new service's first page; when it has no page yet, add a home page showing the signed-in organization and redirect there. Not `/switcher`: it sends the member back to `/` once an organization is chosen. Regenerate `routeTree.gen.ts` with `pnpm exec vite build` in `apps/web`; `pnpm build` type-checks first and fails on the stale tree. |
 | `apps/mobile/app/(member)/notes.tsx` | Replace it with the new service's first screen or, when the service has no screen yet, a home screen showing the signed-in organization: `(member)/_layout.tsx` needs at least one tab. Point the tab there and the redirect in `app/index.tsx` at it. |
 | `apps/web/e2e/notes.spec.ts` | Delete: it holds walk path `W-001`, the notes path, and the id is never reused. The first real path takes the next free id. |
 | `apps/web/e2e/support/walk.ts`, `apps/web/e2e/auth.setup.ts` | Remove `NOTES_ROUTE`, the `notes` page helper and `removeNotes` from `walk.ts`, and the `notes(page)` call from `auth.setup.ts`, which then waits for the page the `/` redirect opens. Remove the notes examples from `apps/web/README.md` and the `walk-paths` skill. |

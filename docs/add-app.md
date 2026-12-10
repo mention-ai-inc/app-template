@@ -69,7 +69,8 @@ Add the app to the `apps` map in
 `infrastructure/terraform/configurations/services/terraform.tfvars`, shaped like a service's entry
 (`docs/add-service.md` section 4) without triggers or document indexes. `m deploy-<name>` builds and
 deploys it once `m terraform-services` has applied the entry. `m doctor` blocks while the app has no
-entry; `m check-cloud-onboarding` runs only `terraform validate` and does not notice.
+entry; `m check-cloud-onboarding` checks that the entries are well formed, not that every app has
+one.
 
 `m deployment-settings` lists the app beside the services (run it outside GitHub to see the list).
 After a merge the Deployment workflow deploys it with `m deploy-changes` when its files or the shared
