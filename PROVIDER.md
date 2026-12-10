@@ -87,6 +87,11 @@ How this provider meets `docs/ports-and-adapters.md` section 9:
   transaction, which locks the document whether or not it is there. The default database runs
   Firestore's pessimistic concurrency, so a contender waits on that lock or is aborted rather than
   committing over the read. A read after a write inside a block is refused as `CLOUD_ERROR`.
+- **Field updates of an absent document** are Firestore updates, which carry an `exists`
+  precondition. `update_fields` after a `delete` of the same document in the block raises
+  `RESOURCE_NOT_FOUND` when it is called, from the writes the transaction already holds; one whose
+  document is absent at commit fails the commit with `NOT_FOUND`, raised as `RESOURCE_NOT_FOUND`
+  with nothing written. `field_set` and `mutate_fields` turn `NOT_FOUND` into the same error.
 - **Field queries** are a `select` projection.
 - **Expiry** needs no conversion: a `datetime` is stored as a Firestore `Timestamp`, which is the
   form TTL acts on. `configurations/services/persistence.tf` puts a TTL policy on field `ttl` for

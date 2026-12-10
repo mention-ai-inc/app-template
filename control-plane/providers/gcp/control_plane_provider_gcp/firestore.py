@@ -9,7 +9,7 @@ from functools import wraps
 from types import CoroutineType
 from typing import Any, Literal, NewType, Self, cast
 
-from google.api_core.exceptions import Aborted, AlreadyExists, DeadlineExceeded, ServiceUnavailable
+from google.api_core.exceptions import Aborted, AlreadyExists, DeadlineExceeded, NotFound, ServiceUnavailable
 from google.cloud import firestore
 from google.cloud.firestore import ArrayRemove, ArrayUnion, AsyncCollectionReference, AsyncQuery, FieldFilter, Increment
 from google.cloud.firestore_admin_v1 import FirestoreAdminClient
@@ -47,6 +47,24 @@ def contention_conflict(error: Exception, /) -> ApplicationError:
         message=f"There was contention on a resource in the database: {error}",
         public_message="Error connecting to the database. Probably temporary! Please try again.",
     )
+
+
+def document_not_found(collection_id: str, document_id: str, /) -> ApplicationError:
+    return ApplicationError(
+        error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+        message=f"{collection_id} entity with ID {document_id} not found",
+        public_message="The requested resource was not found",
+    )
+
+
+def deleted_earlier_in(uow: UOW, document_path: str, /) -> bool:
+    deleted = False
+    for write in uow._write_pbs:  # pyright: ignore[reportPrivateUsage]
+        if write.delete == document_path:
+            deleted = True
+        elif write.update.name == document_path:
+            deleted = False
+    return deleted
 
 
 def contention_is_a_conflict[**P, R](
@@ -325,17 +343,20 @@ class Firestore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | StringValu
         uow: UOW,
     ) -> None:
         document = self.client_for_uow(uow).collection(self._collection_id).document(document_id)
+        if deleted_earlier_in(uow, document._document_path):  # pyright: ignore[reportPrivateUsage]
+            raise document_not_found(self._collection_id, document_id)
         uow.update(document, to_firestore_field_updates(field_updates))
 
-    @contention_is_a_conflict
     async def field_set(self, *, document_id: DocumentID, field: str, value: Primitive) -> None:
-        document = self.get_client().collection(self._collection_id).document(document_id)
-        await document.update({field: value})  # does not use transaction
+        await self.mutate_fields(document_id=document_id, field_updates={field: value})
 
     @contention_is_a_conflict
     async def mutate_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate]) -> None:
         document = self.get_client().collection(self._collection_id).document(document_id)
-        await document.update(to_firestore_field_updates(field_updates))  # does not use transaction
+        try:
+            await document.update(to_firestore_field_updates(field_updates))  # does not use transaction
+        except NotFound as error:
+            raise document_not_found(self._collection_id, document_id) from error
 
     @contention_is_a_conflict
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:
