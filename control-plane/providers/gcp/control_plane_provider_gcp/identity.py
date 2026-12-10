@@ -1,5 +1,6 @@
 import functools
 import os
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -9,6 +10,7 @@ from control_plane_provider_gcp.cloud.iam import IAM
 from control_plane_provider_gcp.cloud.project import deployable_service_account, get_project_id
 
 SERVICE_ACCOUNT_KEYS_URL = "https://www.googleapis.com/robot/v1/metadata/x509"
+TRACE_CONTEXT_HEADER = "x-cloud-trace-context"
 
 
 class GcpIdentity:
@@ -40,6 +42,9 @@ class GcpRuntimeContext:
 
     def scope_resource_name(self, resource_name: str, /) -> str:
         return os.getenv("FEATURE_ENVIRONMENT", "") + resource_name
+
+    def request_trace_id(self, headers: Mapping[str, str], /) -> str | None:
+        return headers.get(TRACE_CONTEXT_HEADER, "").split("/")[0] or None
 
 
 @functools.cache
