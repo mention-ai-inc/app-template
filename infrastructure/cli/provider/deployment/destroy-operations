@@ -1,0 +1,27 @@
+#!/bin/bash
+set -e
+set -o pipefail
+
+CONFIGURATION=infrastructure/terraform/configurations/operations
+
+if [ -z "$OPERATIONS_PROJECT_ID" ] || [ "${CONFIRM_DESTROY_OPERATIONS:-}" != "$OPERATIONS_PROJECT_ID" ]; then
+    echo "m destroy-operations deletes the production and feature projects with all their data, and every shared operations resource." >&2
+    echo "Follow docs/bootstrap.md section 9, review m terraform-plan-destroy-operations, then run:" >&2
+    echo "CONFIRM_DESTROY_OPERATIONS=$OPERATIONS_PROJECT_ID m destroy-operations" >&2
+    exit 1
+fi
+
+if grep -q 'prevent_destroy *= *true' "$CONFIGURATION/secrets.tf"; then
+    echo "The provider-issued secrets in $CONFIGURATION/secrets.tf still carry prevent_destroy = true; set it to false in this checkout first (docs/bootstrap.md section 9)." >&2
+    exit 1
+fi
+
+cd "$CONFIGURATION"
+terraform init
+terraform workspace select default
+
+echo "Allowing terraform destroy to delete the production and feature projects..."
+terraform apply -auto-approve -var=project_deletion_policy=DELETE \
+    -target=module.production-project -target=module.feature-project
+
+terraform destroy -auto-approve -var=project_deletion_policy=DELETE

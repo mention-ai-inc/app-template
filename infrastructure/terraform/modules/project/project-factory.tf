@@ -9,4 +9,5 @@ module "project-factory" {
   folder_id         = var.folder_id
   billing_account   = var.billing_account_id
   activate_apis     = var.gcp_services
+  deletion_policy   = var.deletion_policy
 }

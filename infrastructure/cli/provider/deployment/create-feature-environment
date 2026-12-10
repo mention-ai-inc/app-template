@@ -23,4 +23,7 @@ if [ "$PROJECT_ENABLE_WEB" = true ]; then
     source infrastructure/cli/provider/deployment/run-terraform -f web -o apply
 fi
 infrastructure/cli/provider/deployment/wait-for-api-health
+if [ "$PROJECT_ENABLE_WEB" = true ]; then
+    echo "Web app: https://${FEATURE_ENVIRONMENT}app.acme.example.com"
+fi
 echo "Feature environment $FEATURE_ENVIRONMENT is ready. Complete the walkthrough in docs/getting-started.md."

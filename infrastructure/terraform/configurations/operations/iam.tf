@@ -200,3 +200,11 @@ output "github-actions-service-account-uri" {
 output "github-actions-service-account-email" {
   value = module.github-actions-service-account.email
 }
+
+output "terraform_service_account" {
+  value = local.terraform_service_account
+}
+
+output "terraform_workload_identity_provider" {
+  value = module.terraform-workload-identity.provider_name
+}

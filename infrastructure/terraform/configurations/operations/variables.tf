@@ -29,6 +29,12 @@ variable "github_repo" {
   description = "The name of the GitHub repository to connect service accounts to. Provided in the form `owner/repo`."
 }
 
+variable "project_deletion_policy" {
+  type        = string
+  default     = "PREVENT"
+  description = "Whether terraform destroy may delete the production and feature projects: DELETE or PREVENT. Only m destroy-operations sets DELETE."
+}
+
 variable "gcp_services" {
   type        = list(string)
   description = "The list of GCP services enabled in the Project. This should be the same for all projects."

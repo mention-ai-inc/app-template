@@ -51,6 +51,10 @@ ensure-feature-environment:
 
 terraform-plan-%:
 	@infrastructure/cli/provider/deployment/run-terraform -f $* -o plan
+terraform-plan-destroy-operations:
+	@infrastructure/cli/provider/deployment/run-terraform -f operations -o plan-destroy
+destroy-operations:
+	@infrastructure/cli/provider/deployment/destroy-operations
 
 format-terraform:
 	@infrastructure/cli/provider/check-onboarding format

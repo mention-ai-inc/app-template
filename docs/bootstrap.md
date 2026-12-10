@@ -180,14 +180,17 @@ m doctor -- --stage demo
 
 Terraform validates the complete configuration and permissions; doctor checks prerequisites and read-only
 access, not every cloud permission. Deploy only after requesting/reviewing the infrastructure changes.
-The create command deploys configured surfaces, stops on failed commands, and limits health polling to ten
-minutes. Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
+The create command deploys configured surfaces, stops on failed commands, limits health polling to ten
+minutes, and ends by printing the web app's URL (`https://demoapp.<domain>` for demo). Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
 
 ## 8. CI and production
 
-Set repository variables `TERRAFORM_SERVICE_ACCOUNT` and `TERRAFORM_WORKLOAD_IDENTITY_PROVIDER`
-from the operations identity configuration. The federation must trust your exact repository. No cloud
-service-account key belongs in GitHub secrets.
+Set repository variables `TERRAFORM_SERVICE_ACCOUNT` and `TERRAFORM_WORKLOAD_IDENTITY_PROVIDER` to the
+`terraform_service_account` and `terraform_workload_identity_provider` values `m operations-outputs`
+prints after the operations apply (for example `gh variable set TERRAFORM_SERVICE_ACCOUNT --body
+<value>`). The provider value is the full resource name,
+`projects/<operations project number>/locations/global/workloadIdentityPools/terraform/providers/terraform`.
+The federation must trust your exact repository. No cloud service-account key belongs in GitHub secrets.
 
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
@@ -226,9 +229,25 @@ first with the feature `CLERK_SECRET_KEY`, which it reads from Secret Manager th
 in the Destroy Feature Environment workflow (a value already in the environment, such as one in `.env`,
 is used instead); no repository secret holds it. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
-storage are not removed by feature cleanup. Review the operations destroy plan separately; the provider-issued
-secrets carry `prevent_destroy`, so remove that from `secrets.tf` first if they are really to go.
-Preserve any state needed for recovery, and remove the state bucket/container last through the cloud console.
+storage are not removed by feature cleanup.
+
+To take the whole product down, after its feature environments are destroyed:
+
+1. Remove the NS records that delegate `domain` to the operations zone (section 2), at the registrar or
+   in the parent zone.
+2. In this checkout, set `prevent_destroy = false` on the provider-issued secrets in
+   `infrastructure/terraform/configurations/operations/secrets.tf`; it stops an ordinary apply from
+   deleting typed secret values. Do not commit the change.
+3. `m terraform-plan-destroy-operations` shows the destroy plan. Review it.
+4. `CONFIRM_DESTROY_OPERATIONS=<operations project id> m destroy-operations` first lets Terraform delete
+   the production and feature projects (they are created with deletion prevented), then destroys
+   everything operations created, production's data included. If it stops because
+   `cloud-run-subnet` is still in use, Cloud Run's Direct VPC egress addresses from destroyed services
+   are not released yet; Google Cloud releases them within a few hours. Rerun the command then; it
+   resumes.
+5. Delete the operations project in the console or with `gcloud projects delete`; the Terraform state
+   bucket and service account go with it. Delete the product folder once Google Cloud has purged the
+   deleted projects.
 
 Fresh-account deployment and cleanup on this cloud are unverified until a dated walkthrough is recorded.
 
