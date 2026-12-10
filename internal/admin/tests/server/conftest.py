@@ -11,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
 from admin.server.app import create_admin_app
-from admin.server.audit import AdminAuditor
 from admin.server.auth import Operator, require_operator
 from admin.server.catalogue import LIST_ARGS, BackfillCatalogue, reset_catalogue_cache
 from admin.server.dependencies import get_auditor, get_backfill_catalogue, get_job_launcher, get_log_reader
@@ -21,6 +20,7 @@ from control_plane.domain.audit.action import AuditAction
 from control_plane.domain.audit.change import FieldChange
 from control_plane.domain.audit.event import AuditEventID
 from control_plane.domain.value_objects.users import OrganizationID
+from control_plane.infrastructure.audit.admin_operations import AdminAuditor
 from control_plane.infrastructure.audit.publisher import AuditEventPublisher
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.presentation.dependencies import get_users_client

@@ -4,11 +4,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from admin.server.audit import AdminAuditor
 from admin.server.auth import require_operator
 from admin.server.dependencies import get_auditor, get_job_launcher, get_log_reader
 from admin.server.jobs import JobLauncher, group_for_execution, job_name
 from control_plane.application.ports.logs import ILogReader
+from control_plane.infrastructure.audit.admin_operations import AdminAuditor
 
 router = APIRouter(prefix="/runs", tags=["Runs"], dependencies=[Depends(require_operator)])
 
