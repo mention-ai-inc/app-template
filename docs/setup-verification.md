@@ -152,3 +152,16 @@ every backend suite passed on all three leaves (control plane 424; providers GCP
 emulator, AWS 324 on moto, Azure 445 on the Cosmos emulator and Azurite with 26 skipped for Service
 Bus, Key Vault and blob signing); project setup 265; real exports 12; a product generated from each
 leaf applied its configuration, reported zero changes on the next preview, and passed its own checks.
+
+## Published 0.1.0b3 — December 10, 2026
+
+Published from main revision `6048494b07c0a8ac71f8d773a96c444a9e22299d`. The manifest pins GCP
+`6fecdbf`, AWS `f71fe0f`, and Azure `856f1d9`. Validation workflow run `48508533009` passed Linux and
+macOS checks. Publication workflow run `48508903045` repeated those checks and published GitHub
+prerelease `template-v0.1.0b3` and PyPI `mention-template==0.1.0b3` through the release environment.
+
+The wheel and source distribution on the GitHub release have the same hashes as the files on PyPI,
+and each cloud archive matches the hash in the release manifest. Installation from the public PyPI
+index outside this checkout returned `mention-template 0.1.0b3`. The published launcher was not run
+through to a generated product, because it starts an agent session; that path is covered by the
+installed-release suite before publication.
