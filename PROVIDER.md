@@ -120,6 +120,10 @@ never edit the shared file here.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
   `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
+  They are nonsecret by design, so a `backfill run` without `--organization-id`, which lists the
+  environment's Clerk organizations to write one audit record each, also needs `CLERK_SECRET_KEY`
+  exported from the environment's vault (`docs/bootstrap.md` section 9). `m admin` starts the job
+  before it writes the audit record, so a missing key fails the command after the job has started.
 - **A custom domain's certificate is bound outside the provider.** Azure issues a managed certificate
   only for a hostname an app already carries, and azurerm has no resource that binds one, so
   `modules/container-app-server` adds the hostname unbound, then creates the certificate, then binds

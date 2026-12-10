@@ -44,7 +44,7 @@ if [ -z "$FOLDER" ] || [ -z "$OPERATION" ]; then
 fi
 
 if [ "$FOLDER" = "operations" ] && [ "$OPERATION" = "destroy" ]; then
-    echo "Destroy operations with m destroy-operations: it keeps the Terraform identity it may run as (docs/bootstrap.md section 9)." >&2
+    echo "Destroy operations with m destroy-operations: it keeps the Terraform identity it may run as (docs/bootstrap.md section 10)." >&2
     exit 1
 fi
 
