@@ -1,5 +1,4 @@
 import os
-import uuid
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -155,10 +154,14 @@ async def cosmos_leases() -> AsyncGenerator[ContainerProxy]:
         pytest.skip(reason or "the lease is checked against the Cosmos DB emulator only")
     AzureClients.reset()
     database = await AzureClients.cosmos().create_database_if_not_exists(id=os.environ[COSMOS_DATABASE])
-    name = f"leases-{uuid.uuid4().hex[:8]}"
-    container = await database.create_container(id=name, partition_key=PartitionKey(path="/id", kind="Hash"))
+    container = await database.create_container_if_not_exists(
+        id="change-feed-leases", partition_key=PartitionKey(path="/id", kind="Hash")
+    )
+    try:
+        await container.delete_item(item=LEASE_ID, partition_key=LEASE_ID)
+    except CosmosResourceNotFoundError:
+        pass
     yield container
-    await database.delete_container(name)
     await AzureClients.cosmos().close()
     AzureClients.reset()
 
