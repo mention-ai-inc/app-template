@@ -134,7 +134,7 @@ class TestCacheEnvironment:
     def test_a_laptop_reaches_the_cache_over_tls(self, repository: Repository) -> None:
         repository.copy(f"{HELPERS}/environment-resources")
         repository.write(f"{HELPERS}/load-feature-environment-secrets", "export REDIS_PASSWORD=from-the-vault\n")
-        repository.fake("az", 'echo "demoacme-cache.redis.cache.windows.net"\n')
+        repository.fake("az", 'echo "demo-cache.redis.cache.windows.net"\n')
 
         result = repository.bash(
             f"source {HELPERS}/environment-resources && load_cache_environment"

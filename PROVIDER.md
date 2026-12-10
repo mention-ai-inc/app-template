@@ -59,21 +59,21 @@ never edit the shared file here.
   `repo:<owner>@<owner id>/<repo>@<repo id>` for a repository with immutable subject claims (every new
   repository).
 - **Nothing a merge or a pull request runs holds the subscription.** Every job signs in with
-  `AZURE_CLIENT_ID` as the `Acme GitHub Actions CI` identity, federated for `main` and `pull_request`,
+  `AZURE_CLIENT_ID` as the `<display name> GitHub Actions CI` identity, federated for `main` and `pull_request`,
   which holds Contributor, Storage Blob Data Contributor and a conditioned Role Based Access Control
   Administrator on the production and feature resource groups, Key Vault Secrets and Crypto Officer on
   their vaults, Reader on the operations resource group, DNS Zone Contributor on the zone, AcrPush on
   the registry and data access to the `terraform-state` container. The
   condition admits only the roles the deploy configurations assign (`deploy_assigned_roles` in
   `modules/permissions`), so a role a configuration starts assigning goes there, and operations is
-  applied, first. The `Acme Terraform` identity, Owner on the subscription, federates only the `operations`
+  applied, first. The `<display name> Terraform` identity, Owner on the subscription, federates only the `operations`
   GitHub environment, which carries a `main`-only branch policy, required reviewers where GitHub's
   plan offers them, and `AZURE_OPERATIONS_CLIENT_ID`; the
   Deployment workflow's `operations` job is the one job that declares it. Resource groups, role
   definitions and Entra applications (admin's included) are therefore operations' alone: the
   `operations/README.md` lists every role and how to move a deployment applied before this.
 - **`validate-schemas` runs pull-request code against production data.** The job authenticates as
-  the `Acme GitHub Actions CI` identity through its `pull_request` federated subject, and that identity holds
+  the `<display name> GitHub Actions CI` identity through its `pull_request` federated subject, and that identity holds
   Cosmos DB Data Reader on the production account (and its other production roles, Contributor and
   the vaults' Secrets and Crypto Officer among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
   with that reach, so the job runs only for branches of this repository, never forks, and anyone who
@@ -94,7 +94,7 @@ never edit the shared file here.
 - **Front Door endpoints are named after their host.** An endpoint's name, and its
   `<name>-<hash>.azurefd.net` host, is reserved across every tenant, so `<env>api` would collide with
   any other product's. `modules/front-door` names the endpoint after the API's own host
-  (`demoapi-acme-example-com`, shortened with a digest past Front Door's 46 characters) and tags it
+  (`demoapi.example.com` becomes `demoapi-example-com`, shortened with a digest past Front Door's 46 characters) and tags it
   with its feature environment, which `m list-feature-environments` and
   `m ensure-feature-environment` read. An environment whose endpoint was named `<env>api` before this
   gets a new endpoint on its next services apply; Front Door takes up to twenty minutes to serve a new
