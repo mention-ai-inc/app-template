@@ -40,10 +40,6 @@ resource "azurerm_cosmosdb_sql_container" "admin" {
       path = "/*"
     }
 
-    excluded_path {
-      path = "/\"_etag\"/?"
-    }
-
     composite_index {
       index {
         path  = "/documentType"

@@ -208,6 +208,10 @@ run "the_committed_configuration" {
     condition     = length(local.deployables) > 0
     error_message = "the committed terraform.tfvars declares the deployables m doctor reads"
   }
+  assert {
+    condition     = alltrue([for container in azurerm_cosmosdb_sql_container.service : alltrue([for path in one(container.indexing_policy).excluded_path : path.path != "/\"_etag\"/?"])])
+    error_message = "the container leaves the _etag exclusion to Cosmos DB, which adds it and which the provider never reads back, so declaring it is a change on every apply"
+  }
 }
 
 run "an_executor_on_a_pool_its_service_does_not_have" {

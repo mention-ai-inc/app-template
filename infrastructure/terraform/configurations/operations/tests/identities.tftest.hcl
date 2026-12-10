@@ -240,3 +240,11 @@ run "admin_entra_applications_live_in_operations" {
     error_message = "the admin sign-in secret is written into each environment group's vault"
   }
 }
+
+run "container_app_environments_declare_the_profile_azure_adds" {
+  command = plan
+  assert {
+    condition     = [for profile in azurerm_container_app_environment.production.workload_profile : { name = profile.name, type = profile.workload_profile_type }] == [{ name = "Consumption", type = "Consumption" }] && [for profile in azurerm_container_app_environment.feature.workload_profile : { name = profile.name, type = profile.workload_profile_type }] == [{ name = "Consumption", type = "Consumption" }]
+    error_message = "both environments declare the Consumption profile Azure adds to them, so no apply removes it"
+  }
+}

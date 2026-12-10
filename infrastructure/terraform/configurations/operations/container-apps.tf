@@ -4,6 +4,11 @@ resource "azurerm_container_app_environment" "production" {
   location                   = var.preferred_region
   log_analytics_workspace_id = azurerm_log_analytics_workspace.production.id
   logs_destination           = "log-analytics"
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 resource "azurerm_container_app_environment" "feature" {
@@ -12,6 +17,11 @@ resource "azurerm_container_app_environment" "feature" {
   location                   = var.preferred_region
   log_analytics_workspace_id = azurerm_log_analytics_workspace.feature.id
   logs_destination           = "log-analytics"
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }
 
 output "production_container_app_environment_id" {

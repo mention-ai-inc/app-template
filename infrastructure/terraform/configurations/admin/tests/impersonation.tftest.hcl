@@ -123,6 +123,10 @@ run "the_admin_api_writes_only_its_own_containers" {
     error_message = "admin-s's data role is scoped to admin's container"
   }
   assert {
+    condition     = alltrue([for path in one(azurerm_cosmosdb_sql_container.admin.indexing_policy).excluded_path : path.path != "/\"_etag\"/?"])
+    error_message = "admin's container leaves the _etag exclusion to Cosmos DB, which adds it and which the provider never reads back"
+  }
+  assert {
     condition     = azurerm_role_assignment.admin-jobs.role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c1"
     error_message = "admin starts jobs through the production job-operator role operations defines"
   }
