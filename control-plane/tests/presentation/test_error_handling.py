@@ -8,6 +8,7 @@ import sentry_sdk
 from fastapi import APIRouter, Depends, FastAPI, Request
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.domain.errors import DomainError, DomainErrorType
 from control_plane.domain.value_objects.users import OrganizationID, UserID
@@ -19,10 +20,14 @@ from control_plane.presentation.api.error_handling import (
 from control_plane.presentation.auth.caller import remember_caller
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
 
+A_SERVICE = a_service()
+
 
 @pytest.fixture(autouse=True)
 def _component_environment(mocker: MockerFixture) -> None:  # pyright: ignore[reportUnusedFunction]
-    mocker.patch.dict(os.environ, {"SERVICE": "notes", "COMPONENT_TYPE": "server", "COMPONENT_NAME": "server-notes"})
+    mocker.patch.dict(
+        os.environ, {"SERVICE": A_SERVICE, "COMPONENT_TYPE": "server", "COMPONENT_NAME": f"server-{A_SERVICE}"}
+    )
 
 
 async def test_domain_quota_error_is_not_captured_by_sentry(mocker: MockerFixture) -> None:

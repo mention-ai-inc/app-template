@@ -1,16 +1,19 @@
 import base64
 from collections.abc import Callable
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.eventbus import IEventBus, OutboundMessage
 from tests.application.ports.conformance.providers import RecordedMessage
+
+A_SERVICE = a_service()
 
 TOPIC_NAME = "conformance-topic"
 
 
 def _messages() -> list[OutboundMessage]:
     return [
-        {"data": "first payload", "attributes": {"event": "notes.created", "service": "notes"}},
-        {"data": "second payload", "attributes": {"event": "notes.updated", "service": "notes"}},
+        {"data": "first payload", "attributes": {"event": f"{A_SERVICE}.created", "service": A_SERVICE}},
+        {"data": "second payload", "attributes": {"event": f"{A_SERVICE}.updated", "service": A_SERVICE}},
     ]
 
 
@@ -43,8 +46,8 @@ class TestWhatReachesTheTopic:
         await event_bus.publish(topic_name=TOPIC_NAME, messages=_messages())
 
         assert [recorded.attributes["event"] for recorded in read_recorded_messages()] == [
-            "notes.created",
-            "notes.updated",
+            f"{A_SERVICE}.created",
+            f"{A_SERVICE}.updated",
         ]
 
     async def test_the_payload_travels_base64_encoded(

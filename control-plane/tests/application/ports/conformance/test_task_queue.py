@@ -3,11 +3,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.taskqueue import ITaskQueue
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from tests.application.ports.conformance.providers import RecordedTask
 
-SERVICE = "notes"
+A_SERVICE = a_service()
+
+SERVICE = A_SERVICE
 OTHER_HANDLER = "other"
 TASK = "reindex"
 SCHEDULED_TIME = datetime(2026, 1, 1, tzinfo=UTC)

@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
 from control_plane.application.ports.provider import ICloudProvider
-from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.persistence.storage import BucketName
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.providers.local.database import LocalDatabase
@@ -14,9 +14,11 @@ from control_plane.providers.local.messaging import LocalEventBus
 from control_plane.providers.local.operators import LOCAL_OPERATOR_HEADER
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
 
+A_SERVICE = a_service()
+
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
-CONFORMANCE_SERVICE = Service.NOTES
+CONFORMANCE_SERVICE = A_SERVICE
 CONFORMANCE_BUCKET = BucketName.CACHE.value
 CONFORMANCE_JOB = "conformance-job"
 CONFORMANCE_LOG_LINE = "the conformance job ran"
