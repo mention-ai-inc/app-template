@@ -55,6 +55,11 @@ never edit the shared file here.
   `admin-secret-accessor`, `mcp-secret-accessor`); none holds `secretmanager.secretAccessor` on a
   project, so a service, app, admin or the MCP server cannot read the Vercel or Sentry tokens or
   another environment's secrets. A secret added to a configuration's `secrets` is granted with it.
+- **`m check-cloud-onboarding` reads the services tfvars.** Beside `terraform validate` it runs
+  `configurations/services/tests`, a `terraform test` that plans the committed `terraform.tfvars`
+  against mocked providers. The `services` and `apps` variables refuse an unknown component kind, an
+  executor whose pool its entry does not declare, and a name that is both, so a malformed entry fails
+  there instead of at `m terraform-services`. A service or app with no entry is `m doctor`'s check.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token through the workload identity
   pool in `modules/workload-identity`.
 - **The control plane is pushed to as well.** `IJobRunner` is Cloud Run jobs and `ILogReader` is
