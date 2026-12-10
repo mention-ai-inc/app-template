@@ -49,7 +49,7 @@ override_data {
       redis_password_secret_id     = "https://p.vault.azure.net/secrets/REDIS-PASSWORD"
       confirmation_token_secret_id = "https://p.vault.azure.net/secrets/CONFIRMATION-TOKEN-SECRET"
       signing_key_ids = {
-        notes    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/notes-s-signing"
+        billing  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/billing-s-signing"
         ledger   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/ledger-s-signing"
         channels = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/channels-s-signing"
       }
@@ -59,12 +59,15 @@ override_data {
 
 run "admin_signs_only_as_the_services_it_impersonates" {
   command = plan
+  variables {
+    impersonated_services = ["ledger"]
+  }
   assert {
-    condition     = toset(keys(azurerm_role_assignment.admin-impersonation-signer)) == toset(["notes"])
+    condition     = toset(keys(azurerm_role_assignment.admin-impersonation-signer)) == toset(["ledger"])
     error_message = "admin holds sign on the keys of the services it impersonates and on no other"
   }
   assert {
-    condition     = azurerm_role_assignment.admin-impersonation-signer["notes"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/notes-s-signing" && azurerm_role_assignment.admin-impersonation-signer["notes"].role_definition_name == "Key Vault Crypto User"
+    condition     = azurerm_role_assignment.admin-impersonation-signer["ledger"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/p/keys/ledger-s-signing" && azurerm_role_assignment.admin-impersonation-signer["ledger"].role_definition_name == "Key Vault Crypto User"
     error_message = "admin's sign role is scoped to the one key"
   }
   assert {

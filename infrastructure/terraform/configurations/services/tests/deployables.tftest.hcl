@@ -201,3 +201,58 @@ run "task_entities_are_exact_names" {
     error_message = "the clear target purges exactly the queues this environment's Terraform created"
   }
 }
+
+run "the_committed_configuration" {
+  command = plan
+  assert {
+    condition     = length(local.deployables) > 0
+    error_message = "the committed terraform.tfvars declares the deployables m doctor reads"
+  }
+}
+
+run "an_executor_on_a_pool_its_service_does_not_have" {
+  command = plan
+  variables {
+    services = {
+      ledger = {
+        executor_pools = { standard = {} }
+        executors      = { post_entry = { pool = "slow" } }
+      }
+    }
+  }
+  expect_failures = [var.services]
+}
+
+run "a_component_the_configuration_does_not_know" {
+  command = plan
+  variables {
+    services = { ledger = { executer_pools = { standard = {} } } }
+  }
+  expect_failures = [var.services]
+}
+
+run "a_listener_without_its_subscriptions" {
+  command = plan
+  variables {
+    services = { ledger = {} }
+    apps     = { channels = { listeners = { on_entry = {} } } }
+  }
+  expect_failures = [var.apps]
+}
+
+run "an_app_with_a_trigger" {
+  command = plan
+  variables {
+    services = { ledger = {} }
+    apps     = { channels = { triggers = { publish_event = { document_type = "events" } } } }
+  }
+  expect_failures = [var.apps]
+}
+
+run "a_name_that_is_not_a_directory_name" {
+  command = plan
+  variables {
+    services = { Ledger = {} }
+  }
+  expect_failures = [var.services]
+}
