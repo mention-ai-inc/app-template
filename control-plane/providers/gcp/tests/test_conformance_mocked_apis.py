@@ -29,6 +29,7 @@ from tests.application.ports.conformance.test_event_bus import (
     TestWhatReachesTheTopic,
 )
 from tests.application.ports.conformance.test_identity import TestServiceIdentity, TestSignedTokens, TestVerifyingKeys
+from tests.application.ports.conformance.test_job_runner import test_outside_a_job_there_is_no_current_execution
 from tests.application.ports.conformance.test_operator_auth import (
     test_a_signed_in_operator_comes_back_identified,
     test_an_unauthenticated_caller_is_refused,
@@ -253,6 +254,7 @@ __all__ = [
     "test_scoping_is_stable_across_calls",
     "test_the_caller_identity_is_a_non_empty_string",
     "test_the_deployment_id_is_a_non_empty_string",
+    "test_outside_a_job_there_is_no_current_execution",
     "test_the_region_is_a_non_empty_string",
     "test_the_same_headers_identify_the_same_operator",
 ]

@@ -68,7 +68,11 @@ never edit the shared file here.
   Cloud Logging, but `IOperatorAuth` is the interesting one: IAP verifies the operator before the
   request arrives and signs an assertion whose audience is the load balancer's numeric backend
   service id, so the adapter has to resolve that id at startup and keep a project-number table.
-  `control_plane_provider_gcp/cloud/` holds the REST clients all three are built on.
+  `control_plane_provider_gcp/cloud/` holds the REST clients all three are built on. Inside a job,
+  `current_execution()` reads the execution named by `CLOUD_RUN_JOB` and `CLOUD_RUN_EXECUTION`, and
+  `started_by` is the execution's `creator`, the email Cloud Run attests started it; the backfill job
+  records it beside the operator the launcher claims. The job runs as `{env}admin-s`, whose
+  `roles/run.developer` already reads executions.
 
 ## Persistence contracts
 

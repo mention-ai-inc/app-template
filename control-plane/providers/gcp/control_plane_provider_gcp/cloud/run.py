@@ -26,6 +26,7 @@ class Execution(BaseModel):
     succeeded_count: int = Field(default=0, validation_alias="succeededCount")
     failed_count: int = Field(default=0, validation_alias="failedCount")
     cancelled_count: int = Field(default=0, validation_alias="cancelledCount")
+    creator: str | None = None
     template: ExecutionTemplate = Field(default_factory=ExecutionTemplate)
 
     @property
