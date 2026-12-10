@@ -62,8 +62,9 @@ batch on the item (inside a unit of work they join its batch, and count towards 
 the Linux emulator does not enforce the 10. A patch that finds the item gone raises
 `RESOURCE_NOT_FOUND`, and any other refusal is translated as a commit's is. `Increment` is Cosmos's own `incr`
 operation, so concurrent increments all land. Cosmos has no patch that adds a value only when it is
-absent or removes one by value, so `ArrayUnion` and `ArrayRemove` are computed from the item as read
-and the array is set whole under the item's `_etag`. `mutate_fields` sends that patch with `if-match`
+absent or removes one by value, so `ArrayUnion` and `ArrayRemove` are computed from the item as read,
+comparing the caller's values in the form they are stored in (a `datetime` as its ISO string), and
+the array is set whole under the item's `_etag`. `mutate_fields` sends that patch with `if-match`
 and, on 412, reads the item again and recomputes, up to 10 attempts; a writer that fails one attempt
 lost it to another writer's success, so 10 writers racing on one item all land, and one that loses
 all 10 raises `TRANSACTION_CONFLICT` with nothing written. Inside a unit of work `update_fields`

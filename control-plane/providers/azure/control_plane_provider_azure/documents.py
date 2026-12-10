@@ -247,10 +247,12 @@ def to_patch_operation(update: FieldUpdate, /, *, item: dict[str, Any], field: s
 def to_patched_value(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> Any:
     if isinstance(update, ArrayUnion):
         existing = list(cast(list[Any], item.get(field, [])))
-        return to_cosmos_value(existing + [value for value in update.values if value not in existing])
+        added = cast(list[Any], to_cosmos_value(list(update.values)))
+        return existing + [value for value in added if value not in existing]
     if isinstance(update, ArrayRemove):
         existing = list(cast(list[Any], item.get(field, [])))
-        return to_cosmos_value([value for value in existing if value not in update.values])
+        removed = cast(list[Any], to_cosmos_value(list(update.values)))
+        return [value for value in existing if value not in removed]
     return to_cosmos_value(update)
 
 
