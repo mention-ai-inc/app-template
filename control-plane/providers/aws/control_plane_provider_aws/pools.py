@@ -15,7 +15,7 @@ from control_plane.conventions import COMMAND_PATH_PREFIX, EVENT_PATH_PREFIX, TR
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane_provider_aws.clients import client
-from control_plane_provider_aws.messaging import MAXIMUM_DELAY_SECONDS
+from control_plane_provider_aws.messaging import MAXIMUM_DELAY_SECONDS, RECEIVE_COUNT_ATTRIBUTE, RECEIVE_COUNT_HEADER
 
 type ComponentKind = Literal["executor", "listener", "trigger"]
 
@@ -122,6 +122,7 @@ class SqsPoolDriver:
                     MaxNumberOfMessages=RECEIVE_BATCH_SIZE,
                     WaitTimeSeconds=RECEIVE_WAIT_SECONDS,
                     MessageAttributeNames=["All"],
+                    MessageSystemAttributeNames=[RECEIVE_COUNT_ATTRIBUTE],
                 )
             )
             stopped = asyncio.ensure_future(stopping.wait())
@@ -161,7 +162,10 @@ class SqsPoolDriver:
         body = str(message.get("Body", ""))
 
         if subscription.kind == "executor":
-            return await self.__post_command(body, subscription=subscription, dispatcher=dispatcher)
+            receive_count = str(message.get("Attributes", {}).get(RECEIVE_COUNT_ATTRIBUTE, "1"))
+            return await self.__post_command(
+                body, receive_count=receive_count, subscription=subscription, dispatcher=dispatcher
+            )
 
         for payload in self.__payloads(body, subscription=subscription):
             response = await dispatcher.post(
@@ -195,11 +199,15 @@ class SqsPoolDriver:
         return True
 
     async def __post_command(
-        self, body: str, /, *, subscription: QueueSubscription, dispatcher: httpx.AsyncClient
+        self, body: str, /, *, receive_count: str, subscription: QueueSubscription, dispatcher: httpx.AsyncClient
     ) -> bool:
         envelope: dict[str, Any] = json.loads(body)
         declared: dict[str, str] = envelope.get("headers") or {}
-        headers: dict[str, str] = {**declared, "content-type": "application/json"}
+        headers: dict[str, str] = {
+            **declared,
+            "content-type": "application/json",
+            RECEIVE_COUNT_HEADER: receive_count,
+        }
         response = await dispatcher.post(
             subscription.path,
             params=envelope.get("params") or {},

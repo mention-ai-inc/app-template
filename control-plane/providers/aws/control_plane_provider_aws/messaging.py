@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
@@ -21,6 +22,7 @@ from control_plane_provider_aws.clients import (
     get_region,
     scope_resource_name,
 )
+from control_plane_provider_aws.events import delivered_attributes
 from control_plane_provider_aws.serialization import to_attribute_value, to_epoch_seconds, to_item
 from control_plane_provider_aws.transactions import PARTITION_KEY_ATTRIBUTE, ROOT_SORT_KEY, SORT_KEY_ATTRIBUTE
 
@@ -31,6 +33,8 @@ POOL_HOST_SUFFIX = "ecs.internal"
 TASK_NAME_WINDOW = timedelta(hours=1)
 TASK_NAME_PARTITION_PREFIX = "task-name#"
 TASK_NAME_SENT_ATTRIBUTE = "sent"
+RECEIVE_COUNT_ATTRIBUTE = "ApproximateReceiveCount"
+RECEIVE_COUNT_HEADER = "x-sqs-approximate-receive-count"
 
 
 class SnsEventBus:
@@ -57,6 +61,9 @@ class SnsEventBus:
                 message_ids.extend(published_by_id[str(position)] for position in range(len(batch)))
 
         return message_ids
+
+    def delivered_attributes(self, body: bytes, /) -> dict[str, str]:
+        return delivered_attributes(body)
 
     def topic_arn(self, *, topic_name: str) -> str:
         declared_name = topic_name.removeprefix(os.getenv("FEATURE_ENVIRONMENT", ""))
@@ -131,6 +138,12 @@ class SqsTaskQueue:
 
         if name is not None:
             await self.__mark_name_sent(handled_by=handled_by, task=task, name=name)
+
+    def delivery_attempt(self, headers: Mapping[str, str], /) -> int:
+        try:
+            return max(int(headers.get(RECEIVE_COUNT_HEADER, "1")), 1)
+        except ValueError:
+            return 1
 
     def delay_seconds(self, scheduled_time: datetime | None, /) -> int:
         if scheduled_time is None:

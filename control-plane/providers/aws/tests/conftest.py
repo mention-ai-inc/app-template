@@ -20,6 +20,7 @@ from tests.application.ports.conformance.conftest import (
     operator_auth,  # noqa: F401
     operator_headers,  # noqa: F401
     provider,  # noqa: F401
+    read_delivered_messages,  # noqa: F401
     read_recorded_messages,  # noqa: F401
     read_recorded_tasks,  # noqa: F401
     runtime_context,  # noqa: F401
@@ -45,6 +46,7 @@ __all__ = [
     "operator_headers",
     "provider",
     "provider_under_test",
+    "read_delivered_messages",
     "read_recorded_messages",
     "read_recorded_tasks",
     "runtime_context",

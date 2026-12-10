@@ -16,7 +16,11 @@ from tests.application.ports.conformance.test_document_store import (
     TestRoundTrip,
     TestSubcollections,
 )
-from tests.application.ports.conformance.test_event_bus import TestPublishing, TestWhatReachesTheTopic
+from tests.application.ports.conformance.test_event_bus import (
+    TestDeliveredAttributes,
+    TestPublishing,
+    TestWhatReachesTheTopic,
+)
 from tests.application.ports.conformance.test_idempotency_keys import TestIdempotencyKeys, keys, records
 from tests.application.ports.conformance.test_identity import TestServiceIdentity, TestSignedTokens, TestVerifyingKeys
 from tests.application.ports.conformance.test_job_runner import (
@@ -65,6 +69,7 @@ __all__ = [
     "TestCollectionNaming",
     "TestContent",
     "TestCreateIfAbsent",
+    "TestDeliveredAttributes",
     "TestDocumentIdentifiers",
     "TestEnqueueing",
     "TestExpiry",

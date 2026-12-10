@@ -1,9 +1,13 @@
 import base64
 import json
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from control_plane_provider_aws.clients import client, get_account_id, get_region, scope_resource_name
+
+TRACE_ID_HEADER = "x-amzn-trace-id"
+TRACE_ROOT_FIELD = "Root"
 
 SIGNING_ALGORITHM = "RSASSA_PKCS1_V1_5_SHA_256"
 JWT_ALGORITHM = "RS256"
@@ -70,6 +74,13 @@ class AwsRuntimeContext:
 
     def scope_resource_name(self, resource_name: str, /) -> str:
         return os.getenv("FEATURE_ENVIRONMENT", "") + resource_name
+
+    def request_trace_id(self, headers: Mapping[str, str], /) -> str | None:
+        for field in headers.get(TRACE_ID_HEADER, "").split(";"):
+            name, _, value = field.strip().partition("=")
+            if name == TRACE_ROOT_FIELD and value:
+                return value
+        return None
 
 
 def reset_verifying_keys() -> None:

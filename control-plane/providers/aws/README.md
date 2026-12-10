@@ -137,11 +137,20 @@ for the routes the pool serves, and dispatches each message into the same FastAP
 over `httpx.ASGITransport`, at the path the cloud would have called.
 
 - A command message is an envelope from `SqsTaskQueue.add_task`, so the driver unwraps it and
-  restores the body, query parameters, and headers the executor route expects. A command whose
-  `scheduled_time` has not arrived goes back on its queue delayed instead (see Named tasks).
+  restores the body, query parameters, and headers the executor route expects, and adds the
+  message's `ApproximateReceiveCount` as `x-sqs-approximate-receive-count`, which
+  `SqsTaskQueue.delivery_attempt` reads as the command's attempt. A command whose `scheduled_time`
+  has not arrived goes back on its queue delayed instead (see Named tasks), which starts its count
+  again.
 - A listener message is the SNS notification, posted through unchanged for `SnsMessageParser`.
+  `SnsEventBus.delivered_attributes` reads the same notification with `SnsNotification` for the
+  shared error handler, `Binary` attributes decoded by `SnsMessageAttribute.text()` as the parser
+  decodes them (`docs/ports-and-adapters.md`, section 12).
 - A trigger message is an EventBridge Pipes batch of DynamoDB stream records, so the driver posts
   each record separately and keeps the message until every one of them is accepted.
+
+A request through the ALB carries `X-Amzn-Trace-Id`; `AwsRuntimeContext.request_trace_id` answers its
+`Root`.
 
 A message is deleted only after the route answers 2xx; anything else leaves it for redrive to the
 dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS can drain a task, and

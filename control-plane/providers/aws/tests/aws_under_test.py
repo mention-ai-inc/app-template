@@ -79,6 +79,9 @@ class AwsEstate:
             )
         return recorded
 
+    def delivered_messages(self) -> list[bytes]:
+        return [body.encode() for body in self.__drain(self._recorder_queue_url)]
+
     def recorded_tasks(self) -> list[RecordedTask]:
         recorded: list[RecordedTask] = []
         bodies = [body for task_queue_url in self._task_queue_urls for body in self.__drain(task_queue_url)]
@@ -275,6 +278,7 @@ AWS = ProviderUnderTest(
     factory=lambda: AWS_PROVIDER,
     reset=lambda: get_estate().reset(),
     recorded_messages=lambda: get_estate().recorded_messages(),
+    delivered_messages=lambda: get_estate().delivered_messages(),
     recorded_tasks=lambda: get_estate().recorded_tasks(),
     operator_headers=operator_headers,
     install_conformance_job=None,
