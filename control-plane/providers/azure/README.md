@@ -82,7 +82,7 @@ operations join the earlier patch (a later `set` of a field wins, and the compos
 first etag either carried) or are applied to an earlier upsert's body. A patch cannot create an item,
 so `update_fields` of a document that is absent, or that the block itself deleted, raises
 `RESOURCE_NOT_FOUND` and the block writes nothing, as a Firestore commit that updates a deleted
-document fails (the `local` and AWS adapters instead recreate it holding only the updated fields). A filter, sort or cursor on `ttl` is translated to
+document fails; every provider does the same. A filter, sort or cursor on `ttl` is translated to
 `expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
 is converted to the native form the next time it is written; until then Cosmos does not expire it.
 
