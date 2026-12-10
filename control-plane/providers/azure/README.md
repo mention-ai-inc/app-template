@@ -145,6 +145,11 @@ the pool checks that it still holds the lease and that it is not stopping; a rep
 lease, or is stopping, delivers nothing after the item in flight and records nothing for the
 unfinished page.
 
+A handler that raises rather than answering counts as a failed post. Any other error reading the
+feed or the lease (a Cosmos DB refusal other than the 412 and 404 that mean the lease was lost, a
+dropped connection) is logged with its count of consecutive errors and retried with the same backoff;
+none of them ends the pool, which stops only when it is told to.
+
 **A delivery's context is read back by the provider** (`docs/ports-and-adapters.md`, section 12).
 A listener's post is the flat `data`/`attributes`/`message_id`/`publish_time` body the driver builds;
 `ServiceBusEventBus.delivered_attributes` reads it with `ServiceBusMessageBody`, the model

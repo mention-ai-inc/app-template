@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from azure.cosmos.exceptions import CosmosHttpResponseError
 from fastapi import FastAPI, Request, Response
 from mocks import FakeChangeFeedContainer, LeaseContainer
 from pytest_mock import MockerFixture
@@ -245,3 +246,74 @@ class TestTheLeaseDuringABatch:
         assert received == ["a"]
         assert pool.continuation is None
         assert pool.leases.items[TRIGGER]["owner"] is None
+
+
+def unavailable() -> CosmosHttpResponseError:
+    return CosmosHttpResponseError(status_code=503, message="Service Unavailable")
+
+
+class TestTheTriggerPoolSurvives:
+    async def test_a_change_feed_read_cosmos_refuses(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        feed = FakeChangeFeedContainer(pages=[[change("a")]])
+        pool = Pool(mocker, monkeypatch, feed)
+        queries: list[None] = []
+
+        def unavailable_once() -> None:
+            queries.append(None)
+            if len(queries) == 1:
+                raise unavailable()
+
+        feed.before_query = unavailable_once
+
+        async def respond(_: str, __: list[str]) -> int:
+            terminate_this_process()
+            return 200
+
+        received: list[str] = []
+        await pool.run(a_trigger(received, respond))
+
+        assert received == ["a"]
+        assert pool.pauses[0] == POLL_SECONDS
+
+    async def test_a_lease_read_cosmos_refuses(self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[change("a")]]))
+        read_item = pool.leases.read_item
+        reads: list[None] = []
+
+        async def unavailable_once(*, item: str, partition_key: str) -> dict[str, Any]:
+            reads.append(None)
+            if len(reads) == 1:
+                raise unavailable()
+            return await read_item(item=item, partition_key=partition_key)
+
+        monkeypatch.setattr(pool.leases, "read_item", unavailable_once)
+
+        async def respond(_: str, __: list[str]) -> int:
+            terminate_this_process()
+            return 200
+
+        received: list[str] = []
+        await pool.run(a_trigger(received, respond))
+
+        assert received == ["a"]
+
+    async def test_a_handler_that_raises_rather_than_answering(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        pool = Pool(mocker, monkeypatch, FakeChangeFeedContainer(pages=[[change("a")]]))
+
+        async def respond(_: str, received: list[str]) -> int:
+            if len(received) == 1:
+                raise RuntimeError("the handler blew up")
+            terminate_this_process()
+            return 200
+
+        received: list[str] = []
+        with caplog.at_level(logging.ERROR, logger=SIMPLE_LOGGER_NAME):
+            await pool.run(a_trigger(received, respond))
+
+        assert received == ["a", "a"]
+        assert pool.continuation == "1"
+        assert any("item a" in record.message and "RuntimeError" in record.message for record in caplog.records)

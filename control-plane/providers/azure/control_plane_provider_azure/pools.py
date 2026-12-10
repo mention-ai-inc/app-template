@@ -362,13 +362,14 @@ class AzurePoolDriver:
         )
         failing_item_id: str | None = None
         consecutive_failures = 0
+        consecutive_errors = 0
 
         try:
             while not stopping.is_set():
-                if not lease.held and not await lease.acquire():
-                    await pause(stopping, CHANGE_FEED_POLL_SECONDS)
-                    continue
                 try:
+                    if not lease.held and not await lease.acquire():
+                        await pause(stopping, CHANGE_FEED_POLL_SECONDS)
+                        continue
                     delivered = await self.__deliver_changes(
                         client=client, container=container, source=source, lease=lease, stopping=stopping
                     )
@@ -385,11 +386,22 @@ class AzurePoolDriver:
                     )
                     await pause(stopping, change_feed_backoff_seconds(consecutive_failures))
                     continue
-                failing_item_id, consecutive_failures = None, 0
+                except Exception as error:
+                    consecutive_errors += 1
+                    logger.error(
+                        f"{source.route_name} could not read its change feed or lease ({error}); "
+                        f"{consecutive_errors} consecutive errors. The trigger tries again."
+                    )
+                    await pause(stopping, change_feed_backoff_seconds(consecutive_errors))
+                    continue
+                failing_item_id, consecutive_failures, consecutive_errors = None, 0, 0
                 if delivered == 0:
                     await pause(stopping, CHANGE_FEED_POLL_SECONDS)
         finally:
-            await lease.release()
+            try:
+                await lease.release()
+            except Exception as error:
+                logger.warning(f"{source.route_name} could not release its change feed lease: {error}")
 
     async def __deliver_changes(
         self,
@@ -446,7 +458,12 @@ class AzurePoolDriver:
                     raise LeaseLostError(source.route_name)
                 if item.get(DOCUMENT_TYPE_FIELD) != source.document_type:
                     continue
-                response = await client.post(source.path, json=item)
+                try:
+                    response = await client.post(source.path, json=item)
+                except Exception as error:
+                    raise ChangeDeliveryError(
+                        item_id=str(item.get("id")), reason=f"the trigger raised {type(error).__name__}: {error}"
+                    ) from error
                 if not response.is_success:
                     raise ChangeDeliveryError(
                         item_id=str(item.get("id")), reason=f"the trigger returned {response.status_code}"
