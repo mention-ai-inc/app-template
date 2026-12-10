@@ -27,7 +27,7 @@ jobs:
         uses: pnpm/action-setup@v6
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Test project setup
         run: ./infrastructure/cli/_bin/m test-project-setup
@@ -51,7 +51,7 @@ jobs:
         run: ./infrastructure/cli/_bin/m check-api-contract
 
       - name: Run code checks
-        run: make -f infrastructure/cli/Makefile run-checks
+        run: ./infrastructure/cli/_bin/m run-checks
 
   launcher:
     runs-on: ${{ matrix.os }}

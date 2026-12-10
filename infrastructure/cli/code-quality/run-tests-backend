@@ -1,7 +1,11 @@
 #!/bin/bash
 
 unset VIRTUAL_ENV
-CHANGED=$(.venv/bin/python infrastructure/cli/_helpers/get_changed.py --compare-to=main --include-uncommitted)
+if ! CHANGED=$(.venv/bin/python infrastructure/cli/_helpers/get_changed.py --compare-to=main --include-uncommitted)
+then
+    echo "Could not work out which backend packages changed; no tests were run."
+    exit 1
+fi
 export CHANGED
 
 TESTS_FAILED=0
@@ -20,6 +24,28 @@ run_tests() {
         TESTS_FAILED=1
     fi
     cd "$CURRENT_DIR"
+}
+
+run_package_tests() {
+    local kind=$1
+    local parent=$2
+    local package
+    local tested=0
+    echo "Running tests for $kind with changes..."
+    for package in $(echo "$CHANGED" | jq -r ".$3[]")
+    do
+        echo "Running tests for $parent/$package..."
+        if [ ! -d "$parent/$package/.venv" ]
+        then
+            infrastructure/cli/env-setup/create-virtual-environment "$parent/$package"
+        fi
+        run_tests "$parent/$package"
+        tested=1
+    done
+    if [ $tested -eq 0 ]
+    then
+        echo "No $kind changes detected, skipping tests."
+    fi
 }
 
 echo "Running tests for control-plane..."
@@ -41,17 +67,8 @@ do
     run_tests "$(dirname "$manifest")"
 done
 
-echo "Running tests for admin..."
-if changed admin || changed control_plane
-then
-    if [ ! -d admin/.venv ]
-    then
-        infrastructure/cli/env-setup/create-virtual-environment admin
-    fi
-    run_tests admin
-else
-    echo "No admin changes detected, skipping tests."
-fi
+run_package_tests "internal deployables" internal internal
+run_package_tests "Python apps" apps python_apps
 
 if [ -x infrastructure/cli/language/run-tests-backend ]
 then

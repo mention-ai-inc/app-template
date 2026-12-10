@@ -28,10 +28,12 @@ uvx --from mention-template==0.1.0b2 mention-template resume ./my-product --agen
 The language decides what the product backend is written in: `library/`, `services/*` and
 `backfills/` come in that language, with its own test runner, image recipes and OpenAPI generator.
 Python is the only backend language today; a TypeScript backend is planned. The `m` CLI and the
-`admin` control plane are Python on every leaf, because they are tooling rather than product, and
+`internal/admin` control plane are Python on every leaf, because they are tooling rather than product, and
 the web, mobile and MCP apps are TypeScript on every leaf. The cloud decides the Terraform estate,
 the deployment targets and the provider package behind the control plane's ports; the application
 code is the same on every cloud.
+
+The destination's directory name becomes the product's slug (`project.json` `slug`, the `packages/<slug>-*` names and every renamed identifier), so it must use lowercase letters, digits and single hyphens, starting with a letter: `north-star-2` is accepted; `north-star 2`, `North-Star-2` and `north_star2` are refused, and the error names the directory. The display name is set separately in `project.json` and may be anything.
 
 Resume preserves configuration and can switch agents. It starts a new conversation that
 inspects actual progress. Missing agent installations produce guidance before any project
@@ -49,7 +51,7 @@ Clone this template with its leaf branches available, then run from the template
 ./infrastructure/cli/_bin/m new-project -- --language python --cloud aws --directory ../my-product
 ```
 
-Choose `python` and one of `gcp`, `aws`, or `azure`; the export comes from the leaf branch `<language>/<cloud>`. The destination must be absent or empty and outside the template checkout. If the leaf branch is unavailable, fetch it from the template remote first. The command exports the selected committed revision, creates a fresh Git repository on `main`, and records its origin, language and cloud in `project.json`. Uncommitted template edits are not included. No remote is configured and nothing is published or deployed.
+Choose `python` and one of `gcp`, `aws`, or `azure`; the export comes from the leaf branch `<language>/<cloud>`. The destination must be absent or empty and outside the template checkout. The leaf must exist in the checkout as a local branch `<language>/<cloud>` or as the remote-tracking branch `origin/<language>/<cloud>`; a single-branch clone has neither, so fetch it first with `git fetch origin <language>/<cloud>:<language>/<cloud>`. The same naming rule applies to the destination's directory name. The command exports the selected committed revision, creates a fresh Git repository on `main`, and records its origin, language and cloud in `project.json`. Uncommitted template edits are not included. No remote is configured and nothing is published or deployed.
 
 Continue all subsequent steps inside the new repository. Its `main` contains the selected backend and provider. Edit application and infrastructure files normally; this template's rules for maintaining its language and cloud branches do not apply to your product. Future template changes are adopted selectively, without a promised upstream merge workflow.
 
@@ -109,7 +111,7 @@ m doctor -- --stage demo
 
 Creation deploys services and the configured surfaces. Health polling stops after ten minutes with an error; inspect the deployment logs and retry after fixing the cause. Terraform or build failures must stop the sequence.
 
-Open the web URL reported by deployment. Sign in, select an organization, create a note, and wait for a nonempty summary. Reload to verify persistence. Record the revision and actual results in `docs/setup-verification.md`; health checks alone are not a successful walkthrough.
+Open the web URL reported by deployment. Sign in, select an organization, create a note, and wait for a nonempty summary. Reload to verify persistence. Record the revision and actual results in `docs/setup-verification.md`; health checks alone are not a successful walkthrough. Once walk users exist in the development Clerk instance, `FEATURE_ENVIRONMENT=demo m run-walk` repeats the sign-in and note path (`W-001`) in a browser; `apps/web/README.md` lists the variables it needs. It does not wait for the summary.
 
 For a failed deployment, retain the environment while diagnosing. To remove demo when you are ready:
 
@@ -121,6 +123,6 @@ This deletes that environment's data. Shared operations resources and manually c
 
 ## 6. Continue building
 
-Fill in the product overview and requirements, use `define-design` for your brand and application design, and build the first real service before removing notes. Optional surfaces and monitoring are enabled in project.json, followed by configure-project and their documented account/secret setup. Disabling a previously deployed surface does not delete its resources; destroy that surface before disabling it.
+Fill in the product overview and requirements, use `define-design` for your brand and application design, and build the first real service (`docs/add-service.md`; a deployable that owns no aggregates is an app, `docs/add-app.md`) before removing notes (`docs/remove-sample.md`). Optional surfaces and monitoring are enabled in project.json, followed by configure-project and their documented account/secret setup. Disabling a previously deployed surface does not delete its resources; destroy that surface before disabling it.
 
-PR merges deploy configured surfaces to demo by default. Set `deployment.auto_demo` to `false` in project.json to pause automatic demo deployment; omitted settings preserve the default. The Deployment workflow also accepts an explicit `environment=demo` dispatch while paused. Manual dispatch defaults to production for compatibility. A partial manual demo deployment does not advance the full demo deployment baseline. Production is an explicit workflow dispatch: first configure `clerk.production`, the production secrets and DNS, and any enabled integrations. `EXPO_TOKEN` and store accounts are only needed when enabling mobile distribution.
+PR merges deploy configured surfaces to demo by default. Set `deployment.auto_demo` to `false` in project.json to pause automatic demo deployment; omitted settings preserve the default. The Deployment workflow also accepts an explicit `environment=demo` dispatch while paused. Manual dispatch defaults to production for compatibility. A partial manual demo deployment does not advance the full demo deployment baseline. Production is an explicit workflow dispatch: first configure `clerk.production`, the production secrets and DNS, and any enabled integrations. `EXPO_TOKEN` and store accounts are only needed when enabling mobile distribution. `docs/mobile.md` covers the `mobile` pull-request label, the app version rule, and mobile Sentry.

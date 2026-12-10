@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI, Response
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.presentation.api import error_handling
 from control_plane.presentation.api.app import (
     Entrypoint,
@@ -18,12 +19,14 @@ from control_plane.presentation.api.app import (
 )
 from control_plane.providers.local.messaging import LocalEventBus
 
+A_SERVICE = a_service()
+
 
 async def test_executor_pool_routes_each_command_to_its_own_handler() -> None:
     app = executor_pool({"first_command": __executor(b"first"), "second_command": __executor(b"second")})
 
-    first = await __post(app=app, path="/commands/first_command", headers={"x-invoking-service": "notes"})
-    second = await __post(app=app, path="/commands/second_command", headers={"x-invoking-service": "notes"})
+    first = await __post(app=app, path="/commands/first_command", headers={"x-invoking-service": A_SERVICE})
+    second = await __post(app=app, path="/commands/second_command", headers={"x-invoking-service": A_SERVICE})
 
     assert first.content == b"first"
     assert second.content == b"second"
@@ -32,7 +35,7 @@ async def test_executor_pool_routes_each_command_to_its_own_handler() -> None:
 async def test_executor_pool_does_not_answer_for_a_command_it_does_not_host() -> None:
     app = executor_pool({"first_command": __executor(b"first")})
 
-    response = await __post(app=app, path="/commands/absent_command", headers={"x-invoking-service": "notes"})
+    response = await __post(app=app, path="/commands/absent_command", headers={"x-invoking-service": A_SERVICE})
 
     assert response.status_code == 404
 
@@ -80,7 +83,7 @@ async def test_a_pooled_request_is_logged_against_the_entrypoint_that_served_it(
     info = mocker.patch.object(error_handling.logger, "info")
     app = executor_pool({"first_command": __executor(b"first"), "second_command": __executor(b"second")})
 
-    await __post(app=app, path="/commands/second_command", headers={"x-invoking-service": "notes"})
+    await __post(app=app, path="/commands/second_command", headers={"x-invoking-service": A_SERVICE})
 
     assert json.loads(info.call_args.args[0])["component_name"] == "second_command"
 
@@ -97,7 +100,7 @@ async def test_a_pool_refuses_to_start_with_nothing_to_serve() -> None:
 
 @pytest.fixture(autouse=True)
 def _component_environment(mocker: MockerFixture) -> None:  # pyright: ignore[reportUnusedFunction]
-    mocker.patch.dict(os.environ, {"SERVICE": "notes", "COMPONENT_TYPE": "executor"})
+    mocker.patch.dict(os.environ, {"SERVICE": A_SERVICE, "COMPONENT_TYPE": "executor"})
     os.environ.pop("COMPONENT_NAME", None)
 
 

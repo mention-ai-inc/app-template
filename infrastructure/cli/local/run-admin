@@ -6,4 +6,4 @@ if [ -z "$BACKFILL_COMMAND" ] && [ -x backfills/.venv/bin/backfill ]; then
     export BACKFILL_COMMAND="$PWD/backfills/.venv/bin/backfill"
 fi
 
-uv --project admin run python -m admin "$@"
+uv --project internal/admin run python -m admin "$@"

@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+
+AGENT_WORKTREE_LOCATIONS=(
+    "*/.claude/worktrees/*"
+)
+BASE_BRANCHES=(main origin/main)
+IDLE_SECONDS=3600
+
+CURRENT_WORKTREE=$(git rev-parse --show-toplevel)
+MAIN_WORKTREE=$(git worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
+
+BASES=()
+for ref in "${BASE_BRANCHES[@]}"; do
+    if git rev-parse --verify --quiet "$ref" >/dev/null; then
+        BASES+=("$ref")
+    fi
+done
+
+is_agent_worktree() {
+    local location
+    for location in "${AGENT_WORKTREE_LOCATIONS[@]}"; do
+        case "$1" in
+            $location) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+is_merged() {
+    local base
+    for base in ${BASES[@]+"${BASES[@]}"}; do
+        if git -C "$1" merge-base --is-ancestor HEAD "$base"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+is_recently_active() {
+    local last_move
+    last_move=$(git -C "$1" reflog -1 --date=unix --format=%gd HEAD 2>/dev/null | sed -n 's/.*@{\([0-9]*\)}$/\1/p')
+    [ -z "$last_move" ] || [ $(( $(date +%s) - last_move )) -lt "$IDLE_SECONDS" ]
+}
+
+git worktree prune
+
+git worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | while read -r worktree; do
+    if [ "$worktree" = "$MAIN_WORKTREE" ] || [ "$worktree" = "$CURRENT_WORKTREE" ] || ! is_agent_worktree "$worktree"; then
+        continue
+    fi
+    if [ -n "$(git -C "$worktree" status --porcelain)" ]; then
+        echo "Keeping $worktree: uncommitted changes."
+        continue
+    fi
+    if is_recently_active "$worktree"; then
+        echo "Keeping $worktree: active in the last hour."
+        continue
+    fi
+    if ! is_merged "$worktree"; then
+        echo "Keeping $worktree: not merged."
+        continue
+    fi
+    branch=$(git -C "$worktree" symbolic-ref --quiet --short HEAD || true)
+    git worktree remove "$worktree"
+    echo "Removed $worktree."
+    if [ -n "$branch" ] && [[ " ${BASE_BRANCHES[*]} " != *" $branch "* ]]; then
+        git branch -D "$branch" >/dev/null
+        echo "Deleted branch $branch."
+    fi
+done

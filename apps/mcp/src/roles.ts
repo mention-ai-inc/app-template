@@ -1,10 +1,6 @@
-export type ToolAccess = {
-  isOrgAdmin: boolean;
-};
+import type { Role } from "@packages/acme-tools";
 
-export const MEMBER_ACCESS: ToolAccess = {
-  isOrgAdmin: false,
-};
+const ADMIN_ORG_ROLE = "org:admin";
 
 export function decodeOrgRole(token: string): string | null {
   const segments = token.split(".");
@@ -25,10 +21,10 @@ export function decodeOrgRole(token: string): string | null {
   }
 }
 
-export function toolAccessFrom(orgRole: string | null): ToolAccess {
-  return { isOrgAdmin: orgRole === "org:admin" };
+export function roleFrom(orgRole: string | null): Role {
+  return orgRole === ADMIN_ORG_ROLE ? "admin" : "member";
 }
 
-export function canUseOrgAdminTools(access: ToolAccess): boolean {
-  return access.isOrgAdmin;
+export function roleOf(token: string): Role {
+  return roleFrom(decodeOrgRole(token));
 }

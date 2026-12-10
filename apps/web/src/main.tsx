@@ -4,8 +4,10 @@ import {
   ApiProvider,
   getApiClient,
   getApiQueryOptions,
+  QUERY_DEFAULTS,
   type ApiContextValue,
 } from "@packages/acme-api-client";
+import * as Sentry from "@sentry/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode, useEffect, useMemo, useState } from "react";
@@ -20,22 +22,14 @@ import type { AppUser } from "@/routes/__root";
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const API_BASE_PATH = `https://${import.meta.env.VITE_FEATURE_ENVIRONMENT ?? ""}api.acme.example.com`;
 const CLERK_TEMPLATE = "main";
+const ENVIRONMENT = import.meta.env.VITE_FEATURE_ENVIRONMENT || "production";
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 10000,
       refetchOnWindowFocus: false,
-      retry: (failureCount, error) => {
-        if (
-          (error as any)?.apiError?.status_code >= 400 &&
-          (error as any)?.apiError?.status_code < 500
-        ) {
-          return false;
-        }
-
-        return failureCount < 3;
-      },
+      ...QUERY_DEFAULTS,
     },
     mutations: {
       onError: (error) => {
@@ -62,8 +56,21 @@ declare module "@tanstack/react-router" {
   }
 }
 
+Sentry.init({
+  dsn: import.meta.env.VITE_SENTRY_DSN,
+  environment: ENVIRONMENT,
+  enabled: import.meta.env.PROD,
+  integrations: [Sentry.tanstackRouterBrowserTracingIntegration(router)],
+  tracesSampleRate: 1,
+});
+
 function App() {
   const auth = useAuth();
+
+  useEffect(() => {
+    Sentry.setUser(auth.userId ? { id: auth.userId } : null);
+    Sentry.setTag("organization_id", auth.orgId ?? undefined);
+  }, [auth.userId, auth.orgId]);
 
   const apiContext: ApiContextValue = useMemo(() => {
     const client = getApiClient({
@@ -144,7 +151,11 @@ function ClerkWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, {
+  onUncaughtError: Sentry.reactErrorHandler(),
+  onCaughtError: Sentry.reactErrorHandler(),
+  onRecoverableError: Sentry.reactErrorHandler(),
+}).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider defaultTheme="system" storageKey="ui-theme">

@@ -20,6 +20,7 @@ SLOT_READMES = (
     "infrastructure/cli/language/README.md",
     "infrastructure/cli/provider/README.md",
     "infrastructure/docker/services/README.md",
+    "infrastructure/docker/apps/README.md",
     "infrastructure/docker/backfills/README.md",
     "infrastructure/docker/provider/README.md",
 )
@@ -29,6 +30,7 @@ LANGUAGE_OWNED = (
     "backfills/",
     "infrastructure/cli/language/",
     "infrastructure/docker/services/",
+    "infrastructure/docker/apps/",
     "infrastructure/docker/backfills/",
     ".agents/rules.language.json",
     ".agents/rules/",

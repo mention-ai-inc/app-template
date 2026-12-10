@@ -2,6 +2,7 @@ import { useAuth } from "@clerk/clerk-expo";
 import {
   getApiClient,
   getApiQueryOptions,
+  QUERY_DEFAULTS,
   type ApiContextValue,
 } from "@packages/acme-api-client";
 import { focusManager, QueryClient } from "@tanstack/react-query";
@@ -19,13 +20,8 @@ AppState.addEventListener("change", (status) => {
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      ...QUERY_DEFAULTS,
       staleTime: 10000,
-      retry: (failureCount, error) => {
-        const status = (error as { apiError?: { status_code?: number } })
-          ?.apiError?.status_code;
-        if (status !== undefined && status >= 400 && status < 500) return false;
-        return failureCount < 3;
-      },
     },
   },
 });

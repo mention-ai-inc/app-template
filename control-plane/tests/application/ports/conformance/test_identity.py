@@ -1,11 +1,17 @@
 import base64
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.identity import IIdentity
+from control_plane.presentation.auth.tokens import verified_identity_claims
 
-SERVICE = "notes"
+A_SERVICE = a_service()
+
+SERVICE = A_SERVICE
 PAYLOAD: dict[str, Any] = {"sub": "conformance", "scope": "read"}
+AUDIENCE = "https://conformance.invalid"
 
 
 def _decode_segment(segment: str, /) -> dict[str, Any]:
@@ -49,3 +55,22 @@ class TestVerifyingKeys:
 
         assert len(keys) > 0
         assert all(isinstance(key, str) and isinstance(value, str) for key, value in keys.items())
+
+    async def test_a_signed_jwt_verifies_against_the_signer_s_verifying_keys(self, identity: IIdentity) -> None:
+        signer = identity.service_identity(service=SERVICE)
+        issued_at = datetime.now(UTC)
+        token = await identity.sign_jwt(
+            identity=signer,
+            payload={
+                **PAYLOAD,
+                "iss": signer,
+                "aud": AUDIENCE,
+                "iat": int(issued_at.timestamp()),
+                "exp": int((issued_at + timedelta(minutes=5)).timestamp()),
+            },
+        )
+
+        claims = await verified_identity_claims(token, issuers=[signer], audience=AUDIENCE)
+
+        assert {key: claims[key] for key in PAYLOAD} == PAYLOAD
+        assert claims["iss"] == signer

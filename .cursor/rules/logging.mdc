@@ -1,11 +1,17 @@
 ---
-globs: "admin/**/*.py","services/**/*.py"
+globs: "internal/admin/**/*.py","services/**/*.py"
 alwaysApply: false
 ---
 
 ## Request-scoped logging
 
 Use the request-scoped log context in use cases and services to attach structured fields to the per-request log envelope. Context is flushed once per HTTP/executor request (nested under `context`) or per job execution.
+
+The flush also records every field on the current request span as `context.<key>`, so the same fields are queryable in tracing without a second log record. The log context is the one way a use case or service reports a field about a request: never write a field to the tracing backend directly from a service or app. If a field does not arrive where it is needed, fix the control plane's logging module.
+
+### Withheld words
+
+A route, executor, listener or trigger that handles words no log may keep (a secret, a person's content) declares it once, at the entrypoint. While it runs, its request body is logged as `[withheld]`, its validation errors keep only the failing fields, its exceptions keep their type and frames but not their message, its span records no arguments, and error reports carry no exception message, frame locals, breadcrumbs or extras. The URL is still logged, so such a route takes its words in the body, never the query. Never put those words in the log context either.
 
 ### Always log (high signal)
 

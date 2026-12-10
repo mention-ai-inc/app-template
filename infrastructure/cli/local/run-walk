@@ -1,0 +1,31 @@
+#!/bin/bash
+source infrastructure/cli/_helpers/set-feature-environment
+set -euo pipefail
+
+WEB_APP=apps/web
+WALK_SCRIPT=walk
+
+if [ -z "${FEATURE_ENVIRONMENT}" ] || [ "${FEATURE_ENVIRONMENT}" = production ]; then
+    echo "run-walk never targets production: set FEATURE_ENVIRONMENT to a feature environment." >&2
+    exit 1
+fi
+
+if [[ ! "${FEATURE_ENVIRONMENT}" =~ ^[a-z][a-z0-9]*$ ]]; then
+    echo "run-walk resolved FEATURE_ENVIRONMENT to '${FEATURE_ENVIRONMENT}', which is not an environment name (lowercase letters and digits, starting with a letter; dashes are dropped). Set FEATURE_ENVIRONMENT to the feature environment to walk." >&2
+    exit 1
+fi
+
+if ! node -e "process.exit(require('./$WEB_APP/package.json').scripts?.['$WALK_SCRIPT'] ? 0 : 1)"; then
+    echo "$WEB_APP has no '$WALK_SCRIPT' script in its package.json, so there is no walk suite to run." >&2
+    exit 1
+fi
+
+if [ ! -x "$WEB_APP/node_modules/.bin/playwright" ]; then
+    echo "Playwright is not installed in $WEB_APP: add @playwright/test to its devDependencies and run pnpm install." >&2
+    exit 1
+fi
+
+export CLERK_PUBLISHABLE_KEY="${CLERK_PUBLISHABLE_KEY:-${VITE_CLERK_PUBLISHABLE_KEY:-}}"
+
+cd "$WEB_APP"
+pnpm run "$WALK_SCRIPT" "$@"

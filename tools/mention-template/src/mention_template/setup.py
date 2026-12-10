@@ -27,11 +27,18 @@ PROVIDER = "infrastructure/cli/provider/project.json"
 LANGUAGE = "infrastructure/cli/language/project.json"
 DEFAULT_LANGUAGE = "python"
 TYPESCRIPT_PROVIDER = "library/providers/{cloud}/package.json"
+BACKEND_APP_MANIFEST = "pyproject.toml"
+DECLARED_DEPLOYABLES = "infrastructure/cli/provider/declared-deployables"
+TEMPLATE_ONLY = (".github/workflows/template-release.yaml", "docs/template-releases.md")
+PRODUCT_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+PRODUCT_NAME_RULE = "lowercase letters, digits and single hyphens, starting with a letter (my-product, north-star-2)"
 SCOPES = [
     "AGENTS.md",
     "README.md",
     "package.json",
     "pyproject.toml",
+    "eslint.config.mjs",
+    ".gcloudignore",
     "pnpm-workspace.yaml",
     ".env.example",
     ".agents/**",
@@ -40,7 +47,7 @@ SCOPES = [
     "control-plane/**",
     "library/**",
     "services/**",
-    "admin/**",
+    "internal/**",
     "backfills/**",
     "infrastructure/**",
     ".github/**",
@@ -51,7 +58,8 @@ EXCLUDED = [
     "**/.venv/**",
     "**/uv.lock",
     "**/routeTree.gen.ts",
-    "infrastructure/cli/tests/**",
+    "infrastructure/cli/tests/test_project_setup.py",
+    "infrastructure/cli/tests/test_project_exports.py",
     "infrastructure/cli/_helpers/project_setup.py",
     PROVIDER,
     LANGUAGE,
@@ -80,6 +88,23 @@ def save(path: Path, value: dict[str, Any]) -> None:
 
 def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def services(root: Path) -> list[str]:
+    if not (root / "services").is_dir():
+        return []
+    listed = run(root, "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "services")
+    return sorted(
+        {
+            parts[1]
+            for path in listed.split("\0")
+            if len(parts := path.split("/")) >= 3 and not parts[1].startswith(".") and (root / path).is_file()
+        }
+    )
+
+
+def product_package(relative: str, slug: str) -> str:
+    return re.sub(r"^packages/acme-(?=[^/]+/)", f"packages/{slug}-", relative)
 
 
 def provider(root: Path) -> dict[str, Any]:
@@ -126,8 +151,8 @@ def configuration(root: Path) -> dict[str, Any]:
         raise ValueError("The configured language does not match the installed backend")
     if config["cloud"] != provider(root)["cloud"]:
         raise ValueError("The configured cloud does not match the installed provider")
-    if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", config["slug"]):
-        raise ValueError("slug must use lowercase letters, digits, and single hyphens, starting with a letter")
+    if not PRODUCT_NAME.fullmatch(config["slug"]):
+        raise ValueError(f"project.json slug {config['slug']!r} must use {PRODUCT_NAME_RULE}")
     if not isinstance(config["display_name"], str) or not config["display_name"].strip():
         raise ValueError("display_name is required")
     for key in ("display_name", "domain", "github_repository"):
@@ -165,10 +190,18 @@ def configuration(root: Path) -> dict[str, Any]:
     return config
 
 
+def check_directory_name(destination: Path) -> None:
+    if not PRODUCT_NAME.fullmatch(destination.name):
+        raise ValueError(
+            f"The directory name {destination.name!r} becomes the product's slug, so it must use {PRODUCT_NAME_RULE}"
+        )
+
+
 def new_project(root: Path, language: str, cloud: str, destination: Path) -> None:
     destination = destination.absolute()
     if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
         raise ValueError("Destination must be absent or empty")
+    check_directory_name(destination)
     if root.resolve() == destination.resolve() or root.resolve() in destination.resolve().parents:
         raise ValueError("Create the product outside the template checkout")
     leaf = f"{language}/{cloud}"
@@ -192,12 +225,19 @@ def new_project(root: Path, language: str, cloud: str, destination: Path) -> Non
     initialize_project(archive, source, revision, language, cloud, destination)
 
 
+def published_source(source: str) -> str:
+    if re.match(r"[a-z][a-z0-9+.-]*://", source) or re.fullmatch(r"[^/\s]+@[^:\s]+:\S+", source):
+        return source
+    return "a local template checkout"
+
+
 def initialize_project(
     archive: bytes, source: str, revision: str, language: str, cloud: str, destination: Path
 ) -> None:
     destination = destination.absolute()
     if destination.is_symlink() or (destination.exists() and (not destination.is_dir() or any(destination.iterdir()))):
         raise ValueError("Destination must be absent or empty, and not a symlink")
+    check_directory_name(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="project-", dir=destination.parent) as temporary:
         staging = Path(temporary) / "project"
@@ -218,7 +258,7 @@ def initialize_project(
                 seen.add(member.name)
                 if not member.isdir() and not member.isfile():
                     raise ValueError(f"Unsupported archive entry: {member.name}")
-                if member.name in (".github/workflows/template-release.yaml",):
+                if member.name in TEMPLATE_ONLY:
                     continue
                 if any(
                     part in (".git", ".env", ".adc.json", ".netrc", ".venv", "node_modules", ".terraform")
@@ -253,7 +293,7 @@ def initialize_project(
         verification.parent.mkdir(parents=True, exist_ok=True)
         verification.write_text(
             "# Setup verification\n\n"
-            f"Generated from {source} at `{revision}` using {language} on {cloud}.\n\n"
+            f"Generated from {published_source(source)} at `{revision}` using {language} on {cloud}.\n\n"
             "Update this checkpoint in place as setup progresses. Never record credentials or note content.\n\n"
             "- Deployed revision, date, and enabled surfaces: unverified.\n"
             "- Public web/API health and unauthenticated request rejection: unverified.\n"
@@ -360,8 +400,14 @@ def render(root: Path, config: dict[str, Any], files: dict[str, str]) -> dict[st
                 app["expo"]["ios"]["bundleIdentifier"] = identifier
             if "android" in app["expo"]:
                 app["expo"]["android"]["package"] = identifier
+            if not config["monitoring"]["sentry"] and "plugins" in app["expo"]:
+                app["expo"]["plugins"] = [
+                    plugin
+                    for plugin in app["expo"]["plugins"]
+                    if (plugin[0] if isinstance(plugin, list) else plugin) != "@sentry/react-native"
+                ]
             content = json.dumps(app, indent=2) + "\n"
-        target = relative.replace("packages/acme-api", f"packages/{config['slug']}-api")
+        target = product_package(relative, config["slug"])
         if content != original or target != relative:
             outputs[target] = content.encode()
     settings = {
@@ -372,7 +418,16 @@ def render(root: Path, config: dict[str, Any], files: dict[str, str]) -> dict[st
         outputs[f"infrastructure/terraform/configurations/{component}/project.auto.tfvars.json"] = (
             json.dumps(settings, indent=2) + "\n"
         ).encode()
+    outputs["infrastructure/terraform/configurations/web/project.auto.tfvars.json"] = (
+        json.dumps({"enable_sentry": settings["enable_sentry"]}, indent=2) + "\n"
+    ).encode()
     return outputs
+
+
+def remove_empty_directories(root: Path, directory: Path) -> None:
+    while directory != root and directory.is_dir() and not any(directory.iterdir()):
+        directory.rmdir()
+        directory = directory.parent
 
 
 def recover(root: Path) -> None:
@@ -424,7 +479,7 @@ def configure(root: Path, apply: bool) -> None:
             )
         changes[relative] = expected
     for relative in files:
-        if relative.startswith("packages/acme-api") and config["slug"] != "acme" and (root / relative).exists():
+        if product_package(relative, config["slug"]) != relative and (root / relative).exists():
             if (root / relative).read_bytes() != files[relative].encode():
                 raise ValueError(f"Manual edits conflict with package rename: {relative}")
             changes[relative] = None
@@ -447,6 +502,7 @@ def configure(root: Path, apply: bool) -> None:
                 path = root / relative
                 if content is None:
                     path.unlink(missing_ok=True)
+                    remove_empty_directories(root, path.parent)
                 else:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(content)
@@ -507,6 +563,55 @@ def provider_diagnostics(root: Path, stage: str) -> list[dict[str, str]]:
         ]
 
 
+def backend_apps(root: Path) -> list[str]:
+    directory = root / "apps"
+    if not directory.is_dir():
+        return []
+    return sorted(manifest.parent.name for manifest in directory.glob(f"*/{BACKEND_APP_MANIFEST}"))
+
+
+def deployables(root: Path) -> list[str]:
+    service_names = services(root)
+    app_names = backend_apps(root)
+    both = sorted(set(service_names) & set(app_names))
+    if both:
+        raise ValueError(f"Both a service and an app: {', '.join(both)}")
+    return sorted(service_names + app_names)
+
+
+def deployment_declarations(root: Path) -> list[dict[str, str]]:
+    hook = root / DECLARED_DEPLOYABLES
+    if not hook.exists():
+        return []
+    try:
+        declared = set(run(root, str(hook), timeout=30).split())
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        return [
+            {
+                "check": "deployment-declarations",
+                "status": "blocked",
+                "detail": f"{DECLARED_DEPLOYABLES} failed; run it to see why.",
+            }
+        ]
+    present = set(deployables(root))
+    undeclared = sorted(present - declared)
+    stale = sorted(declared - present)
+    problems = [
+        *([f"not declared for deployment: {', '.join(undeclared)}"] if undeclared else []),
+        *([f"declared but no such service or backend app: {', '.join(stale)}"] if stale else []),
+    ]
+    return [
+        {
+            "check": "deployment-declarations",
+            "status": "blocked" if problems else "pass",
+            "detail": "; ".join(problems)
+            + " (the services Terraform configuration; docs/add-service.md section 4, docs/add-app.md section 6)"
+            if problems
+            else "Every service and backend app is declared for deployment",
+        }
+    ]
+
+
 def doctor(root: Path, stage: str, as_json: bool) -> int:
     checks: list[dict[str, str]] = []
     for executable in ("git", "python3", "node", "uv", "pnpm"):
@@ -553,6 +658,7 @@ def doctor(root: Path, stage: str, as_json: bool) -> int:
             }
         )
         checks.extend(provider_diagnostics(root, stage))
+        checks.extend(deployment_declarations(root))
         if stage in ("cloud", "demo"):
             metadata = provider(root)
             values = {
@@ -605,13 +711,14 @@ def doctor(root: Path, stage: str, as_json: bool) -> int:
                     }
                 )
         if stage == "demo" and config["domain"]:
-            url = f"https://demoapi.{config['domain']}/rest/notes/health"
-            try:
-                with urllib.request.urlopen(url, timeout=15) as response:
-                    healthy = response.status == 200
-            except (OSError, urllib.error.URLError):
-                healthy = False
-            checks.append({"check": "notes-health", "status": "pass" if healthy else "blocked", "detail": url})
+            for service in services(root):
+                url = f"https://demoapi.{config['domain']}/rest/{service}/health"
+                try:
+                    with urllib.request.urlopen(url, timeout=15) as response:
+                        healthy = response.status == 200
+                except (OSError, urllib.error.URLError):
+                    healthy = False
+                checks.append({"check": f"{service}-health", "status": "pass" if healthy else "blocked", "detail": url})
             checks.append(
                 {
                     "check": "authenticated-walkthrough",

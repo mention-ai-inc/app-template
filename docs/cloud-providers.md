@@ -17,7 +17,7 @@ main                               the base: apps, control plane, admin, m CLI, 
 ```
 
 Python is the only backend language today; a TypeScript backend (`lang/ts`, leaves `ts/<cloud>`)
-is the second one planned. The `m` CLI, `admin` and `control-plane` are Python on every branch
+is the second one planned. The `m` CLI, `internal/admin` and `control-plane` are Python on every branch
 because they are tooling and operations, not product: a product developer on a non-Python leaf
 never edits them.
 
@@ -53,7 +53,7 @@ What each branch may add is checked, not just documented:
 
 | Branch | May add |
 | --- | --- |
-| `lang/<l>` | `library/`, `services/`, `backfills/`, `infrastructure/cli/language/`, `infrastructure/docker/services/`, `infrastructure/docker/backfills/`, `.agents/rules.language.json`, rules under `.agents/rules/`, `.agents/skills/<skill>/LANGUAGE.md`, `docs/*.language.md`, and the generated `.claude/` and `.cursor/` mirrors of its guidance. |
+| `lang/<l>` | `library/`, `services/`, `backfills/`, `infrastructure/cli/language/`, `infrastructure/docker/services/`, `infrastructure/docker/apps/`, `infrastructure/docker/backfills/`, `.agents/rules.language.json`, rules under `.agents/rules/`, `.agents/skills/<skill>/LANGUAGE.md`, `docs/*.language.md`, and the generated `.claude/` and `.cursor/` mirrors of its guidance. |
 | `cloud/<c>` | `infrastructure/terraform/`, `infrastructure/cli/provider/`, `infrastructure/docker/provider/`, `control-plane/providers/`, `.github/workflows/`, `.agents/rules.provider.json`, rules and skills under `.agents/`, anything under `docs/`, a root `PROVIDER.md`, a root ignore file, and the mirrors. |
 | `<l>/<c>` | Nothing, except the language-and-cloud-specific package named in rule 3. |
 
@@ -104,10 +104,11 @@ else under a slot comes from the language branch.
 | Slot | Language branch provides |
 | --- | --- |
 | `library/` | The product kernel in that language: cross-service commands and events, shared building blocks, shared infrastructure, on top of `control-plane`. `library/providers/` inside it is the slot for TypeScript provider packages on `ts/<cloud>` leaves. |
-| `services/<name>/` | One deployable service per directory, `notes` being the sample. Each puts `run-server-rest`, `run-pool-<name>`, `run-job-<name>` and `run-worker-<name>` on `PATH` in its image. |
+| `services/<name>/` | One deployable service per directory, `notes` being the sample. Each puts `run-server-rest`, `run-pool-<type>s` (`executors`, `listeners`, `triggers`) and `run-job-<name>` on `PATH` in its image. |
 | `backfills/` | The schema-change migrations and the `backfill` executable (`list --json`, `run <name> [--apply] [--organization-id <id>]`) that admin's backfill job runs. |
 | `infrastructure/docker/services/Dockerfile`, `infrastructure/docker/backfills/Dockerfile` | The image recipes, each with its sibling `Dockerfile.dockerignore`. Build-arg `SERVICE` and the executables above are the contract the cloud branches build and deploy against. |
-| `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `update-local-dependencies`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
+| `infrastructure/docker/apps/Dockerfile` | The image recipe for a backend app a product adds at `apps/<name>`, with its sibling `Dockerfile.dockerignore`; build-arg `APP` names the directory. The template ships no backend app; `apps/web`, `apps/mobile` and `apps/mcp` are base files. |
+| `infrastructure/cli/language/` | `project.json` (`{"language": "<l>"}`), `targets.mk`, `envrc`, `init`, `create-virtual-environment`, `run-checks`, `run-tests-backend`, `generate-openapi`, `service-components`, `validate-data`, `helpers/`, and for Python `pyright.json`. Each is a hook a base script calls when present. |
 | `.agents/rules.language.json` and the rules it names | Language-specific agent rules, including a `<rule>-python` companion for each mixed rule whose prose on `main` is language-neutral. `m sync-agent-parity` merges this manifest with `.agents/rules.json`; a rule named by two manifests is an error. |
 | `.agents/skills/<skill>/LANGUAGE.md` | The language-specific supplement a skill reads first when it exists. |
 | `docs/add-service.language.md`, `docs/remove-sample.language.md` | The language-specific sections of `docs/add-service.md` and `docs/remove-sample.md`. |
@@ -129,14 +130,16 @@ the API contract described below.
 | `infrastructure/cli/provider/helpers/` | Provider-specific helpers used only by those scripts. |
 | `infrastructure/cli/provider/envrc` | Credentials, SDK on `PATH`, and any `PROVIDER_REQUIRED_PACKAGES`. Sourced by `.envrc`. |
 | `infrastructure/cli/provider/feature-environment` | Maps `$FEATURE_ENVIRONMENT` onto a provider account or project. Sourced by `infrastructure/cli/_helpers/set-feature-environment`. |
+| `infrastructure/cli/provider/declared-deployables` | Prints the name of every service and backend app the cloud's Terraform declares for deployment (the `services` and `apps` maps of the services configuration), one per line, read from the committed configuration without calling the cloud. `m doctor` blocks on a service or backend app it does not name, and on a name with no such directory. |
 | `infrastructure/cli/provider/project.json` | `{"cloud": "<c>", ...}`: nonsecret field mappings and read-only onboarding checks. |
 | `infrastructure/cli/provider/pyright.json` | A partial pyright configuration for the provider package, merged like the language one. |
-| `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |
-| `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml` and `template-release.yaml`. |
+| `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `apps`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |
+| `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml`, `mobile-version.yaml` and `template-release.yaml`. `deployment.yaml` plans with `m deployment-settings`, whose `services` output is the space-separated names to deploy (empty when there are none): every service (a directory under `services/` holding a file git tracks or would track, `services/README.md`) and every backend app, a directory under `apps/` with a `pyproject.toml`. A name that is both is refused. The workflow offers a `services` text input that takes those names on a manual run, refuses any other name, and runs `m deploy-<name>` for each, so the cloud's `targets.mk` defines `deploy-<app>` for a backend app as it does `deploy-<service>`. |
 | `.agents/rules.provider.json` and the rules it names | Provider-specific agent rules, `deployment-plan.md` among them, merged by `m sync-agent-parity` like the language manifest. |
 | `.agents/skills/` | `deploy-branch/` and `investigate-systems/`. Skills are discovered by directory, so no manifest edit is needed. |
 | `docs/bootstrap.md` | Taking an empty account to a first deploy. |
 | `docs/rename.provider.md` | The account, project or subscription ids this cloud names, and where they live. |
+| `docs/remove-sample.provider.md` | The cloud's sections of `docs/remove-sample.md`, under its section numbers: 3, every place the cloud's Terraform, onboarding targets and helpers name `notes`; 4, the provider tests that use `notes` as their service; 7, the stored collections or tables the sample leaves behind. |
 | `PROVIDER.md` | The branch's own checklist of what it adds and what is shaped differently. |
 | Root ignore file | `.gcloudignore` or the provider's equivalent, when a build uploads a source context. |
 
@@ -145,7 +148,7 @@ the API contract described below.
 A cloud branch's `targets.mk` must define every target `AGENTS.md` and the `deployment-plan` rule
 name, because the rest of the repository and the agent guidance assume they exist:
 
-`deploy-<service>`, `deploy-admin`, `deploy-changes`, `deploy-web`, `deploy-mcp`,
+`deploy-<service>`, `deploy-<app>` (a backend app under `apps/`), `deploy-admin`, `deploy-changes`, `deploy-web`, `deploy-mcp`,
 `terraform-operations`, `terraform-services`, `terraform-mcp`, `terraform-admin`,
 `create-feature-environment`, `destroy-feature-environment`, `clear-feature-environment`,
 `list-feature-environments`, `ensure-feature-environment`, `build-service-<service>`, `build-admin`,
@@ -169,36 +172,64 @@ Some base files cannot take additions by directory, so they compose from the slo
 | `.gitignore`, `.dockerignore`, `osv-scanner.toml` | Nested beside the files they govern instead of edited at the root: per-Dockerfile `Dockerfile.dockerignore`, per-lockfile `osv-scanner.toml`. |
 | `.agents/rules.json` | `rules.language.json` and `rules.provider.json` are merged in; overlap is an error. |
 | `.agents/skills/*/SKILL.md` | Reads `LANGUAGE.md` beside it first, when it exists. |
-| `docs/add-service.md`, `docs/remove-sample.md` | Their language-specific sections point at `docs/<doc>.language.md`. |
+| `docs/add-service.md`, `docs/remove-sample.md` | Their language-specific sections point at `docs/<doc>.language.md`, and `docs/remove-sample.md`'s cloud-specific ones at `docs/remove-sample.provider.md`. |
 
 Adding a service still needs one `main` edit: the `Service` enum in
 `control-plane/control_plane/domain/value_objects/common.py` (`docs/add-service.md` section 2).
 
 ## The API contract
 
-`packages/acme-api/openapi.json` is the canonical API contract and `packages/acme-api/src/api.d.ts`
-is the client compiled from it. Both are base files, committed on `main`, because every surface and
-every backend language builds against the same contract. The generator that produces the contract
-lives in the language slot (`infrastructure/cli/language/generate-openapi`), so `main` cannot
-regenerate it on its own.
+`packages/acme-api/openapi.json` is the canonical API contract, `packages/acme-api/src/api.d.ts`
+is the client compiled from it, and `packages/acme-tools/manifest.json` lists the routes an agent
+may call as tools. All three are base files, committed on `main`, because every surface and every
+backend language builds against the same contract. The generator that produces the contract lives
+in the language slot (`infrastructure/cli/language/generate-openapi`), so `main` cannot regenerate
+it on its own.
 
-`m compile-api` runs the slot generator when it is installed and canonicalizes its output with
-`infrastructure/cli/_helpers/canonicalize_openapi.py` into `openapi.json`; with or without a
-language installed it then compiles `api.d.ts` from that file. `m check-api-contract` compiles both
-into a temporary directory and fails on any difference: on `main` it proves `api.d.ts` matches
-`openapi.json`, and on a language branch or leaf it also proves the backend matches the contract.
-`pull-request-checks.yaml` runs it on every pull request.
+`m compile-api` runs the slot generator once when it is installed and feeds its raw output to two
+helpers: `infrastructure/cli/_helpers/canonicalize_openapi.py` writes `openapi.json`, and
+`infrastructure/cli/_helpers/generate_tool_manifest.py` writes `manifest.json`. The manifest is
+read from the raw output because canonicalizing drops the field descriptions a tool's input schema
+needs. With or without a language installed it then compiles `api.d.ts` from `openapi.json`;
+without one it keeps the committed `openapi.json` and `manifest.json`. `m check-api-contract`
+compiles all three into a temporary directory (`API_CONTRACT_OUTPUT`) and fails on any difference:
+on `main` it proves `api.d.ts` matches `openapi.json`, and on a language branch or leaf it also
+proves the backend matches the contract and the manifest. `pull-request-checks.yaml` runs it on
+every pull request.
+
+A route becomes a tool by declaring it: `openapi_extra=tool(name=..., description=...,
+who_may_call=(...), asks_first=...)` from `control_plane.presentation.tools` puts an `x-tool`
+object on the operation, and `withheld_words()` merged into the same mapping adds
+`x-withheld-words`. The next `m compile-api` writes one manifest entry for it: the tool fields,
+`withheld_words`, the service named by its `/rest/<service>/` path, its method and path, and one
+input schema built from its path and query parameters and its JSON body with every `$ref` inlined,
+with `path_params`, `query_params` and `body_fields` saying where each input goes. The generator
+refuses a duplicate tool name, a malformed `x-tool`, a header or cookie parameter, a non-JSON body
+and a schema that refers to itself. `@packages/acme-tools` validates the manifest when it loads
+and gives its readers `tools()`, `toolsFor(role)`, `findTool(name)`, `buildRequest(tool, input)`,
+`refusal(text)` and `isPreview(data)`.
+
+The MCP server (`apps/mcp`) has no tools of its own: it lists `toolsFor(role)` with each entry's
+input schema, the role read from the token's `org_role` claim (`org:admin` is `admin`, anything else
+`member`). A call to a tool the role may not call is refused without reaching the API. Otherwise
+`buildRequest` makes the request, sent with the caller's bearer token and, on anything but a GET, a
+fresh `Idempotency-Key`. A refusal comes back as the route's `detail`. An `asks_first` route's first
+answer is a preview and a confirmation token; the server returns the preview and tells the agent to
+call again with the same input and that token as `confirmation`. A web or mobile surface that calls
+a tool uses `createToolCaller` from `@packages/acme-api-client`, which reads the same manifest and
+sends the `Idempotency-Key` its caller gives.
 
 To change the contract in this template:
 
 1. Change the routes on the language branch (`lang/python`) and commit there.
 2. Check out a leaf of that language (`python/gcp`), run `m init` and `m compile-api`.
-3. Copy the regenerated `packages/acme-api/openapi.json` and `packages/acme-api/src/api.d.ts` to
-   `main` and commit them there; discard the leaf's working-tree copy.
+3. Copy the regenerated `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts` and
+   `packages/acme-tools/manifest.json` to `main` and commit them there; discard the leaf's
+   working-tree copy.
 4. Run `m sync-branches`.
 
-In a generated product `main` carries the backend, so `m compile-api` just regenerates the two files
-in place and the product's pull-request checks keep them honest.
+In a generated product `main` carries the backend, so `m compile-api` just regenerates the three
+files in place and the product's pull-request checks keep them honest.
 
 ## Standalone releases
 
@@ -206,8 +237,10 @@ Standalone launcher releases are built on `main` after `m sync-branches`, and
 `m check-branches -- --strict` is the gate: every branch must contain the release commit and differ
 from it by additions only. `m test-template-launcher` tests the package and
 `m build-template-release` produces the wheel, source distribution, and one pinned archive per leaf.
-See `docs/template-releases.md`. The shared `.github/workflows/template-release.yaml` is excluded
-from generated products.
+See `docs/template-releases.md`. That page and the shared `.github/workflows/template-release.yaml`
+are maintainer material and are left out of generated products; `tools/mention-template` ships into
+them because `m configure-project`, `m doctor`, `m project-settings` and `m deployment-settings` run
+from it.
 
 ## The ports
 
@@ -268,10 +301,23 @@ The web app deploys to Vercel from every branch.
 that one, with no configuration. More than one is an error rather than a guess, and `CLOUD_PROVIDER`
 says which to use — set it in CI, where a branch may install a second provider to test against.
 
+`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in the process, over
+an installed one. It is how to run without a cloud: `m validate-data`, a backend app's image, or a
+server on your machine. Name a feature environment at the same time, because an `m` target that is
+not given one takes it from the branch, and on `main` that is production:
+`CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Against the local provider
+`m validate-data` reads an empty store, so it proves the hook and the schemas load, not that stored
+data parses.
+
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops
 over `control-plane/providers/*/pyproject.toml` and installs what it finds, which is nothing on
 `main` and exactly one provider on a cloud branch or leaf.
+
+Local environments install `control-plane`, `library` and the providers as editable path
+dependencies, so an edit to their sources is live in every dependant's `.venv` with no sync step;
+the images stub them, run `uv sync --frozen --no-editable`, and copy the real sources into
+`site-packages` afterwards so the dependency layer stays cached.
 
 ## The control plane
 

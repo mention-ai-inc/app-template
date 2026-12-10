@@ -9,8 +9,9 @@
     "format": "prettier --write .",
     "format-check": "prettier --check .",
     "lint": "eslint .",
-    "type-check": "tsc --noEmit",
-    "preview": "vite preview"
+    "type-check": "tsc --noEmit && tsc --noEmit -p e2e",
+    "preview": "vite preview",
+    "walk": "playwright test"
   },
   "dependencies": {
     "@clerk/react": "^6.6.0",
@@ -19,6 +20,7 @@
     "@packages/acme-api-client": "workspace:*",
     "@radix-ui/react-label": "^2.1.8",
     "@radix-ui/react-slot": "^1.2.4",
+    "@sentry/react": "^11.25.0",
     "@tailwindcss/vite": "^4.2.4",
     "@tanstack/react-query": "^5.100.9",
     "@tanstack/react-router": "^1.169.2",
@@ -35,13 +37,17 @@
     "tailwindcss-animate": "^1.0.7"
   },
   "devDependencies": {
+    "@clerk/testing": "^2.3.16",
+    "@playwright/test": "^1.65.2",
+    "@sentry/vite-plugin": "^11.25.0",
     "@tanstack/router-plugin": "^1.167.34",
+    "@types/node": "^25.9.12",
     "@types/react": "~19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.7.0",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "~6.0.3",
-    "vite": "^6.4.3"
+    "vite": "^6.4.5"
   }
 }
