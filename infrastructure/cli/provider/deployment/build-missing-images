@@ -1,0 +1,31 @@
+#!/bin/bash
+set -e
+source infrastructure/cli/_helpers/load-project-settings
+source infrastructure/cli/_helpers/set-feature-environment
+source infrastructure/cli/provider/helpers/acr-login
+
+image_exists() {
+    az acr repository show --name "$CONTAINER_REGISTRY_NAME" --image "$1:main" >/dev/null 2>&1
+}
+
+for service_directory in services/*/; do
+    [ -d "$service_directory" ] || continue
+    service=$(basename "$service_directory")
+    image_exists "${FEATURE_ENVIRONMENT}services/${service}" || infrastructure/cli/provider/deployment/build-service "$service"
+done
+
+for app_manifest in apps/*/pyproject.toml; do
+    [ -f "$app_manifest" ] || continue
+    app=$(basename "$(dirname "$app_manifest")")
+    image_exists "${FEATURE_ENVIRONMENT}apps/${app}" || infrastructure/cli/provider/deployment/build-app "$app"
+done
+
+if [ "$PROJECT_ENABLE_MCP" = true ] && ! image_exists "${FEATURE_ENVIRONMENT}mcp"; then
+    acr_login
+    infrastructure/docker/provider/mcp/build "${CONTAINER_REGISTRY}/${FEATURE_ENVIRONMENT}mcp:main"
+fi
+
+if [ "$PROJECT_ENABLE_ADMIN" = true ]; then
+    image_exists "${FEATURE_ENVIRONMENT}admin" || infrastructure/cli/provider/deployment/build-admin
+    image_exists "${FEATURE_ENVIRONMENT}admin/backfills" || infrastructure/cli/provider/deployment/build-backfills
+fi

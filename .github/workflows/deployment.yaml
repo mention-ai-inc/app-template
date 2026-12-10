@@ -157,6 +157,9 @@ jobs:
       - name: Initialize environment
         run: ./infrastructure/cli/_bin/m init
 
+      - name: Build images no deployable has yet
+        run: ./infrastructure/cli/_bin/m build-missing-images
+
       - name: Deploy service infrastructure
         run: ./infrastructure/cli/_bin/m terraform-services
 

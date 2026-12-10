@@ -327,3 +327,98 @@ class TestDeployServices:
 
         assert result.returncode != 0
         assert image_arguments(services.recorded()) == []
+
+
+def fake_registry(*present: str) -> str:
+    cases = "".join(f'    *"--image {image}:main"*) exit 0 ;;\n' for image in present)
+    return f'case "$*" in\n{cases}    "acr repository show"*) exit 1 ;;\nesac\n'
+
+
+@pytest.fixture
+def images(repository: Repository) -> Repository:
+    repository.copy(f"{DEPLOYMENT}/build-missing-images")
+    repository.write(
+        "infrastructure/cli/_helpers/load-project-settings",
+        "export PROJECT_ENABLE_MCP=true PROJECT_ENABLE_ADMIN=true\n",
+    )
+    repository.write("infrastructure/cli/_helpers/set-feature-environment", ":\n")
+    repository.write(f"{HELPERS}/acr-login", "acr_login() { :; }\n")
+    for script in ("build-service", "build-app", "build-admin", "build-backfills"):
+        repository.write(f"{DEPLOYMENT}/{script}", f'echo "built {script} $*" >> "{repository.calls}"\n')
+    repository.write("infrastructure/docker/provider/mcp/build", f'echo "built mcp $*" >> "{repository.calls}"\n')
+    (repository.root / "services/notes").mkdir(parents=True)
+    (repository.root / "services/ledger").mkdir(parents=True)
+    repository.write("apps/channels/pyproject.toml", "")
+    return repository
+
+
+IMAGES_ENVIRONMENT = {
+    "FEATURE_ENVIRONMENT": "demo",
+    "CONTAINER_REGISTRY_NAME": "operations0000",
+    "CONTAINER_REGISTRY": "operations0000.azurecr.io",
+}
+
+
+def builds(calls: list[str]) -> list[str]:
+    return [call for call in calls if call.startswith("built ")]
+
+
+class TestBuildMissingImages:
+    def test_every_deployable_without_an_image_is_built(self, images: Repository) -> None:
+        images.fake("az", fake_registry())
+
+        result = images.run(f"{DEPLOYMENT}/build-missing-images", **IMAGES_ENVIRONMENT)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert sorted(builds(images.recorded())) == sorted(
+            [
+                "built build-service ledger",
+                "built build-service notes",
+                "built build-app channels",
+                "built mcp operations0000.azurecr.io/demomcp:main",
+                "built build-admin ",
+                "built build-backfills ",
+            ]
+        )
+
+    def test_a_deployable_whose_image_exists_is_not_rebuilt(self, images: Repository) -> None:
+        images.fake(
+            "az",
+            fake_registry(
+                "demoservices/notes", "demoservices/ledger", "demoapps/channels", "demomcp", "demoadmin"
+            ),
+        )
+
+        result = images.run(f"{DEPLOYMENT}/build-missing-images", **IMAGES_ENVIRONMENT)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert builds(images.recorded()) == ["built build-backfills "]
+
+    def test_a_failed_build_fails_the_step(self, images: Repository) -> None:
+        images.fake("az", fake_registry())
+        images.write(f"{DEPLOYMENT}/build-service", "exit 1\n")
+
+        result = images.run(f"{DEPLOYMENT}/build-missing-images", **IMAGES_ENVIRONMENT)
+
+        assert result.returncode != 0
+
+
+def step_names(workflow: str, /) -> list[str]:
+    return [line.split("- name:", 1)[1].strip() for line in workflow.splitlines() if "- name:" in line]
+
+
+class TestImagesBeforeInfrastructure:
+    def test_a_deployment_builds_missing_images_before_any_terraform_creates_an_app(self) -> None:
+        steps = step_names((ROOT / ".github/workflows/deployment.yaml").read_text())
+        build = steps.index("Build images no deployable has yet")
+
+        assert build < steps.index("Deploy service infrastructure")
+        assert build < steps.index("Deploy MCP infrastructure")
+        assert build < steps.index("Deploy admin infrastructure")
+
+    def test_a_new_feature_environment_builds_missing_images_before_its_first_apply(self) -> None:
+        lines = (ROOT / DEPLOYMENT / "create-feature-environment").read_text().splitlines()
+        build = lines.index("infrastructure/cli/provider/deployment/build-missing-images")
+        applies = [number for number, line in enumerate(lines) if "run-terraform" in line]
+
+        assert applies and build < min(applies)

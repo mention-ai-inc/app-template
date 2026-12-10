@@ -41,6 +41,8 @@ deploy-%:
 		echo "Invalid invocation $*"
 		exit 1
 	fi
+build-missing-images:
+	@infrastructure/cli/provider/deployment/build-missing-images
 terraform-operations:
 	@infrastructure/cli/provider/deployment/run-terraform -f operations -o apply
 terraform-services:
