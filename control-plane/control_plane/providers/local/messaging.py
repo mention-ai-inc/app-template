@@ -1,12 +1,16 @@
 import base64
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from pydantic import ValidationError
+
 from control_plane.application.ports.eventbus import OutboundMessage
 from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from control_plane.providers.local.events import LocalMessage
 
 
 @dataclass
@@ -45,6 +49,12 @@ class LocalEventBus:
             )
             message_ids.append(message_id)
         return message_ids
+
+    def delivered_attributes(self, body: bytes, /) -> dict[str, str]:
+        try:
+            return LocalMessage.model_validate_json(body).attributes
+        except ValidationError:
+            return {}
 
     @classmethod
     def clear(cls) -> None:
@@ -91,6 +101,13 @@ class LocalTaskQueue:
                 name=name,
             )
         )
+
+    def delivery_attempt(
+        self,
+        headers: Mapping[str, str],  # noqa: ARG002
+        /,
+    ) -> int:
+        return 1
 
     def clear(self) -> None:
         self.enqueued.clear()
