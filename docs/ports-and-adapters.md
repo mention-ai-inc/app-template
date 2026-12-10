@@ -380,8 +380,16 @@ conflicted contenders, as the request-level retry does, settles on exactly one w
 `update_fields` calls on one document inside one unit of work compose in call order: a field a later
 call names takes its value, and the fields only an earlier call names are kept. An adapter whose
 transactional batch allows one operation per item merges them. `mutate_fields` applies each
-`Increment` atomically at the store, so concurrent increments lose no update. `TestUpdateFields` and
-`TestFieldWrites`.
+`Increment` atomically at the store, so concurrent increments lose no update.
+
+`ArrayUnion` and `ArrayRemove` lose no concurrent update either. Outside a unit of work,
+`mutate_fields` lands every member it adds and every removal it makes however many writers race it;
+an adapter that cannot transform an array at the store reads, computes and writes under a version
+condition and retries, and a `mutate_fields` that still cannot land raises
+`ApplicationError(TRANSACTION_CONFLICT)`. Inside a unit of work, `update_fields` either applies the
+array change at commit or pins the version it computed it from, so a concurrent change to the
+document aborts the commit with `TRANSACTION_CONFLICT` and a rerun of the block lands it.
+`TestUpdateFields` and `TestFieldWrites`.
 
 ### Field queries
 
