@@ -157,6 +157,9 @@ def test_minimal_deployment_and_failures(cloud: str, failure: str, tmp_path: Pat
     deploy = provider_directory / "deploy"
     deploy.write_text('#!/bin/bash\necho "deploy $*" >> "$RUN_TRACE"\n[ "$FAIL_DEPLOY" != yes ]\n')
     deploy.chmod(0o755)
+    for build in provider_directory.glob("build*"):
+        build.write_text('#!/bin/bash\necho "build $*" >> "$RUN_TRACE"\n')
+        build.chmod(0o755)
     fakebin = tmp_path / "bin"
     fakebin.mkdir()
     curl = fakebin / "curl"
