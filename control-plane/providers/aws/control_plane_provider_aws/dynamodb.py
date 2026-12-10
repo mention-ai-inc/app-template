@@ -60,9 +60,10 @@ from control_plane_provider_aws.transactions import (
     update_expression,
     version_condition,
 )
+from control_plane_provider_aws.unit_of_work import CONFLICT_PUBLIC_MESSAGE
 
 BATCH_GET_LIMIT = 100
-MUTATE_ATTEMPTS = 5
+MUTATE_ATTEMPTS = 10
 INTERNAL_ATTRIBUTES = frozenset(
     {
         PARTITION_KEY_ATTRIBUTE,
@@ -247,10 +248,13 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
             ):
                 return
 
-        raise InfrastructureError(
-            error_type=InfrastructureErrorType.CLOUD_ERROR,
-            message=f"{self._collection_id}/{document_id} kept changing while its array fields were being mutated",
-            public_message="Error connecting to the database. Probably temporary! Please try again.",
+        raise ApplicationError(
+            error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+            message=(
+                f"{self._collection_id}/{document_id} changed during each of {MUTATE_ATTEMPTS} attempts "
+                "to mutate its array fields"
+            ),
+            public_message=CONFLICT_PUBLIC_MESSAGE,
         )
 
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:

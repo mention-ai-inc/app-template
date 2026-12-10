@@ -1,4 +1,4 @@
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
 from typing import Any
 
 import boto3
@@ -9,7 +9,7 @@ from conftest import REGION
 from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayUnion, DocumentID, Increment
-from control_plane_provider_aws.dynamodb import DynamoDbDocumentStore
+from control_plane_provider_aws.dynamodb import MUTATE_ATTEMPTS, DynamoDbDocumentStore
 from control_plane_provider_aws.serialization import from_item
 from control_plane_provider_aws.transactions import (
     PARTITION_KEY_ATTRIBUTE,
@@ -149,3 +149,32 @@ class TestWritesToOneDocumentCompose:
 
         assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
         assert (await store.get(document_id=document_id)).name == "elsewhere"
+
+
+class TestArrayMutationsOutsideAUnitOfWork:
+    async def test_a_document_that_changes_after_every_read_gives_up_with_a_transaction_conflict(
+        self, monkeypatch: pytest.MonkeyPatch, dynamodb: Any, store: SimpleDynamoDbStore
+    ) -> None:
+        document_id = await _stored_entity(store, name="before")
+        read_root: Callable[[DocumentID], Awaitable[dict[str, Any] | None]] = getattr(
+            store, "_DynamoDbDocumentStore__read_root"
+        )
+        reads: list[DocumentID] = []
+
+        async def read_then_change_elsewhere(read_id: DocumentID, /) -> dict[str, Any] | None:
+            committed = await read_root(read_id)
+            reads.append(read_id)
+            await store.field_set(document_id=read_id, field="name", value=f"elsewhere {len(reads)}")
+            return committed
+
+        monkeypatch.setattr(store, "_DynamoDbDocumentStore__read_root", read_then_change_elsewhere)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            await store.mutate_fields(document_id=document_id, field_updates={"tags": ArrayUnion(["x"])})
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert reads == [document_id] * MUTATE_ATTEMPTS
+        stored = _stored(dynamodb, store, document_id)
+        assert stored is not None
+        assert stored["name"] == f"elsewhere {MUTATE_ATTEMPTS}"
+        assert "tags" not in stored
