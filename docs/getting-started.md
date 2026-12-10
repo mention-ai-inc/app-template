@@ -67,7 +67,7 @@ Install GNU Make and Python 3.9 or newer for repository commands, Node 22 or new
 ./infrastructure/cli/_bin/m doctor -- --stage local
 ```
 
-Preview performs no writes. Apply renames packages and configured references, regenerates dependencies and API clients, and synchronizes agent guidance. Review its diff. Repeat after changing project.json; unchanged inputs are a no-op. If an existing file conflicts, reconcile it rather than discarding product work. An interrupted apply can be retried. The committed `.project-template.json` stores original template text and managed-file hashes for this purpose; it contains no credentials.
+Preview performs no writes. Apply renames packages and configured references, regenerates dependencies and API clients, formats the Python files it rewrote, and synchronizes agent guidance. Review its diff. Repeat after changing project.json; unchanged inputs are a no-op. If an existing file conflicts, reconcile it rather than discarding product work. An interrupted apply can be retried. The committed `.project-template.json` stores original template text and managed-file hashes for this purpose; it contains no credentials.
 
 Without direnv, keep using the checked-in executable or add `infrastructure/cli/_bin` to PATH. With direnv installed and its shell hook configured, run `direnv allow`. Copy `.env.example` to ignored `.env` only if you need local application credentials. Do not commit `.env`.
 
