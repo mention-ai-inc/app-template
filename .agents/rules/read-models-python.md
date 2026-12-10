@@ -24,6 +24,7 @@ class NoteRead(BaseModel):
     created_at: datetime
 ```
 
-- A pipeline status enum collapses to a boolean or a small user-facing enum in the DTO; the query service does the mapping.
+- The DTO's `of` classmethod maps the aggregate to the read model, so the query service and a use case that returns the read model (a create, an asks-first preview) build it the same way.
+- A pipeline status enum collapses to a boolean or a small user-facing enum in `of`.
 - A `State` value object never appears as a DTO field type; project the fields a screen needs.
 - The docstring says what was withheld and why, so the next reader does not add it back.

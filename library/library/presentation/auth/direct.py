@@ -17,7 +17,7 @@ from control_plane.application.ports.users import IUsersClient, User
 from control_plane.domain.value_objects.users import OrganizationID, OrganizationPublicMetadata, UserID, UserRole
 from control_plane.infrastructure.users import ClerkRole
 from control_plane.logs import SIMPLE_LOGGER_NAME
-from control_plane.presentation.auth.types import AuthenticatedUser
+from control_plane.presentation.auth.types import AuthenticatedUser, SignedInPerson
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
 from library.application.auth import get_organization_membership_role
 
@@ -43,6 +43,17 @@ async def get_user_from_token(token: str, /, *, users_client: IUsersClient, cach
             return await __authenticated_user_from_oauth_token(
                 decoded_token, token=token, users_client=users_client, cache=cache
             )
+    except PresentationError:
+        raise
+    except Exception as error:
+        raise PresentationError(
+            error_type=PresentationErrorType.AUTHENTICATION_ERROR, message=str(error), public_message="Invalid token"
+        )
+
+
+def get_person_from_token(token: str, /) -> SignedInPerson:
+    try:
+        return SignedInPerson(person_id=UserID(__decode_token(token)["uid"]))
     except PresentationError:
         raise
     except Exception as error:

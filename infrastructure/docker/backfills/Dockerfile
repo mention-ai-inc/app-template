@@ -20,12 +20,12 @@ COPY backfills/uv.lock /home/engineer/backfills/uv.lock
 RUN \
     cd /home/engineer/backfills && \
     touch README.md && mkdir backfills && touch backfills/__init__.py && \
-    /root/.local/bin/uv sync --frozen
+    /root/.local/bin/uv sync --frozen --no-editable
 
 COPY control-plane/providers /home/engineer/control-plane/providers
 RUN for manifest in /home/engineer/control-plane/providers/*/pyproject.toml; do \
         [ -e "$manifest" ] || continue; \
-        /root/.local/bin/uv pip install --python /home/engineer/backfills/.venv "$(dirname "$manifest")"; \
+        /root/.local/bin/uv pip install --no-editable --python /home/engineer/backfills/.venv "$(dirname "$manifest")"; \
     done
 
 ENV PATH=/home/engineer/.local/bin:/home/engineer/backfills/.venv/bin:${PATH}
@@ -36,6 +36,7 @@ ENV PYTHONWARNINGS="ignore::DeprecationWarning"
 COPY --chown=engineer:engineer control-plane/control_plane /home/engineer/backfills/.venv/lib/python3.13/site-packages/control_plane
 COPY --chown=engineer:engineer backfills/README.md /home/engineer/backfills/README.md
 COPY --chown=engineer:engineer backfills/backfills /home/engineer/backfills/backfills
+COPY --chown=engineer:engineer backfills/backfills /home/engineer/backfills/.venv/lib/python3.13/site-packages/backfills
 WORKDIR /home/engineer/backfills
 
 ARG FEATURE_ENVIRONMENT=

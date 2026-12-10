@@ -7,21 +7,30 @@ requires-python = "==3.13.*"
 dependencies = [
     "control-plane",
     "cryptography>=50.0.0",
-    "fastapi>=0.134.0",
+    "fastapi==0.143.0",
     "google-genai>=1.68.0",
     "httpx>=0.28.1",
+    "httpx2>=2.12.0",
     "logfire>=4.32.1",
     "pydantic>=2.12.5",
-    "pydantic-ai>=2.0.0,<3.0.0",
+    "pydantic-ai>=2.54.0,<3.0.0",
     "pyjwt>=2.13.0",
+    "pyyaml>=6.0.3",
+    "starlette==1.7.0",
     "svix>=1.86.0",
 ]
 
+[project.optional-dependencies]
+documents = [
+    "markitdown[docx,pdf,pptx,xlsx]>=0.1.9",
+]
+
 [tool.uv.sources]
-control-plane = { path = "../control-plane" }
+control-plane = { path = "../control-plane", editable = true }
 
 [dependency-groups]
 dev = [
+    "library[documents]",
     "pytest>=9.0.2",
     "pytest-asyncio>=0.25.3",
     "pytest-mock>=3.14.0",

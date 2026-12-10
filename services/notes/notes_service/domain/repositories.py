@@ -7,6 +7,6 @@ from notes_service.domain.aggregates.note.aggregate import Note, NoteCommand, No
 
 
 class INoteRepository(IRepository[Note, NoteID, NoteEvent, NoteCommand]):
-    async def list_created_before(
+    async def list_ids_created_before(
         self, *, organization_id: OrganizationID, cutoff: datetime, limit: int
-    ) -> list[Note]: ...
+    ) -> list[NoteID]: ...

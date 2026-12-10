@@ -3,7 +3,7 @@ paths:
   - "backfills/backfills/**/*.py"
   - "control-plane/control_plane/domain/**/*.py"
   - "library/library/domain/**/*.py"
-  - "services/*/*/domain/**/*.py"
+  - "services/*/*/**/domain/**/*.py"
 ---
 
 ## No schema defaults in Python models

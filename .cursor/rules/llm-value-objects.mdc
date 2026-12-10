@@ -1,5 +1,5 @@
 ---
-globs: "services/*/*/infrastructure/services/**/models.py","services/*/*/infrastructure/services/**/service.py","services/*/*/infrastructure/services/**/validators.py"
+globs: "services/*/*/**/infrastructure/services/**/models.py","services/*/*/**/infrastructure/services/**/service.py","services/*/*/**/infrastructure/services/**/validators.py"
 alwaysApply: false
 ---
 

@@ -10,7 +10,6 @@ class ServiceComponents(TypedDict):
     server: list[str]
     pool: list[str]
     job: list[str]
-    worker: list[str]
 
 
 def get_service_components(*, manifest: Path) -> ServiceComponents:
@@ -18,7 +17,6 @@ def get_service_components(*, manifest: Path) -> ServiceComponents:
         "server": [],
         "pool": [],
         "job": [],
-        "worker": [],
     }
 
     with manifest.open("rb") as handle:
@@ -28,6 +26,10 @@ def get_service_components(*, manifest: Path) -> ServiceComponents:
     for entrypoint in entrypoints:
         _, component_type, *component_name_parts = entrypoint.split("-")
         component_name = "-".join(component_name_parts)
+        if component_type not in service_components:
+            raise SystemExit(
+                f"{manifest}: {entrypoint} is not a server, pool or job; the image contract has no {component_type}."
+            )
         service_components[component_type].append(component_name)
 
     return service_components

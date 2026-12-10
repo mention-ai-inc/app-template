@@ -26,10 +26,4 @@ class CreateNoteUseCase:
         async with self._unit_of_work():
             await self._note_repository.save(note)
 
-        return NoteRead(
-            id=note.id,
-            title=note.title,
-            status=note.status,
-            summary=note.summary,
-            created_at=note.created_at,
-        )
+        return NoteRead.of(note)

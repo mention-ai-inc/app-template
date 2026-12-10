@@ -72,6 +72,7 @@ def __patch_agent(
     run_mock = AsyncMock(return_value=SimpleNamespace(output=output))
     agent = MagicMock()
     agent.run = run_mock
+    mocker.patch("notes_service.infrastructure.services.summarizer.service.llm_model")
     mocker.patch("notes_service.infrastructure.services.summarizer.service.Agent", return_value=agent)
     run_llm_mock = mocker.patch(
         "notes_service.infrastructure.services.summarizer.service.run_llm",

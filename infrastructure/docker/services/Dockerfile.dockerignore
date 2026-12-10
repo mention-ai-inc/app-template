@@ -8,7 +8,7 @@
 .claude/
 .cursor/
 .vscode/
-admin/
+internal/
 apps/
 backfills/
 docs/

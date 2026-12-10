@@ -28,12 +28,12 @@ class PurgeNotesUseCase:
         organizations = await self._users_client.list_organizations()
         for organization in organizations:
             async with self._unit_of_work():
-                expired_notes = await self._note_repository.list_created_before(
+                expired_note_ids = await self._note_repository.list_ids_created_before(
                     organization_id=organization.id, cutoff=cutoff, limit=self.SWEEP_LIMIT
                 )
-                for note in expired_notes:
-                    await self._note_repository.delete(note.id, organization_id=organization.id)
+                for note_id in expired_note_ids:
+                    await self._note_repository.delete(note_id, organization_id=organization.id)
 
-            num_purged_notes += len(expired_notes)
+            num_purged_notes += len(expired_note_ids)
 
         add_log_context(num_purged_notes=num_purged_notes)

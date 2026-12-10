@@ -24,6 +24,16 @@ class ICommandDispatcher:
         delay_seconds: int = 0,
     ) -> CommandID: ...
 
+    async def save_if_absent(
+        self,
+        payload: CommandPayload,
+        /,
+        *,
+        organization_id: OrganizationID,
+        command_id: CommandID,
+        delay_seconds: int,
+    ) -> bool: ...
+
 
 class IEventPublisher:
     async def save(
@@ -43,3 +53,7 @@ class IEventPublisher:
         organization_id: OrganizationID,
         event_id: EventID | None = None,
     ) -> EventID: ...
+
+    async def save_if_absent(
+        self, payload: EventPayload, /, *, organization_id: OrganizationID, event_id: EventID
+    ) -> bool: ...

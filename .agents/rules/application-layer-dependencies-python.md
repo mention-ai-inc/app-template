@@ -1,6 +1,6 @@
 ## Application-layer dependencies in Python services
 
-Use cases live at `services/<svc>/<svc>_service/application/<feature>/use_cases/<verb>.py`; application services at `services/<svc>/<svc>_service/application/<feature>/services/<name>.py`.
+Use cases live at `services/<svc>/<svc>_service/application/<feature>/use_cases/<verb>.py`; application services at `services/<svc>/<svc>_service/application/<feature>/services/<name>.py`. In a module-first service both sit under the module, `services/<svc>/<svc>_service/<module>/application/<feature>/…`, and a use case that needs another module's orchestration takes that module's application service, never its use case.
 
 The red flag is a constructor parameter typed as another use case:
 
