@@ -1,4 +1,7 @@
+import json
 import os
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import httpx
@@ -9,9 +12,12 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from pytest_mock import MockerFixture
 
 from control_plane._testutils.deployables import a_service
+from control_plane.application.audit.context import AuditContext, get_audit_context
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
+from control_plane.domain.audit.actor import AuditActor, AuditActorType
 from control_plane.domain.errors import DomainError, DomainErrorType
 from control_plane.domain.value_objects.users import OrganizationID, UserID
+from control_plane.presentation.api import error_handling
 from control_plane.presentation.api.error_handling import (
     ExceptionHandlingRoute,
     ExceptionTranslation,
@@ -19,6 +25,8 @@ from control_plane.presentation.api.error_handling import (
 )
 from control_plane.presentation.auth.caller import remember_caller
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
+from control_plane.providers.local.events import LocalMessage
+from control_plane.providers.local.storage import LocalRuntimeContext
 
 A_SERVICE = a_service()
 
@@ -137,6 +145,80 @@ async def test_a_listener_answers_a_body_that_carries_no_attributes(mocker: Mock
         response = await client.post("/events/summarize_note", content=body)
 
     assert response.status_code == 200
+
+
+async def test_a_failing_listener_keeps_the_context_its_message_was_published_with(mocker: MockerFixture) -> None:
+    mocker.patch.dict(os.environ, {"COMPONENT_TYPE": "listener", "COMPONENT_NAME": f"listener-{A_SERVICE}"})
+    logged_errors = mocker.patch.object(error_handling.logger, "error")
+    actor = AuditActor(
+        actor_type=AuditActorType.USER,
+        actor_id="user_ada",
+        actor_email="ada@example.com",
+        actor_role="member",
+        impersonated_by=None,
+    )
+    body = LocalMessage(
+        data="eyJub3RlX2lkIjogIm5vdGVfMSJ9",
+        attributes={
+            "service": A_SERVICE,
+            "event": "NoteCreated",
+            "organization_id": "org_published",
+            "actor": actor.model_dump_json(),
+            "correlation_id": "correlation_published",
+            "causation_id": "event_published",
+        },
+        message_id="message_1",
+        publish_time=datetime.now(UTC),
+    ).model_dump_json()
+    seen: list[AuditContext] = []
+
+    async def endpoint() -> None:
+        context = get_audit_context()
+        assert context is not None
+        seen.append(AuditContext(**vars(context)))
+        raise RuntimeError("the listener failed")
+
+    router = APIRouter(route_class=ExceptionHandlingRoute)
+    router.add_api_route("/events/summarize_note", endpoint, methods=["POST"])
+    app = FastAPI()
+    app.include_router(router)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/events/summarize_note", content=body)
+
+    assert response.status_code == 500
+    assert [(context.actor, context.correlation_id, context.causation_id) for context in seen] == [
+        (actor, "correlation_published", "event_published")
+    ]
+    assert [json.loads(call.args[0])["organization_id"] for call in logged_errors.call_args_list] == ["org_published"]
+
+
+async def test_a_request_is_correlated_by_the_trace_id_the_provider_reads_from_it(mocker: MockerFixture) -> None:
+    def trace_id_of(
+        _: LocalRuntimeContext,
+        headers: Mapping[str, str],
+        /,
+    ) -> str | None:
+        return headers.get("x-test-trace")
+
+    mocker.patch.object(LocalRuntimeContext, "request_trace_id", trace_id_of)
+    seen: list[AuditContext] = []
+
+    async def endpoint() -> dict[str, str]:
+        context = get_audit_context()
+        assert context is not None
+        seen.append(AuditContext(**vars(context)))
+        return {}
+
+    router = APIRouter(route_class=ExceptionHandlingRoute)
+    router.add_api_route("/traced", endpoint, methods=["GET"])
+    app = FastAPI()
+    app.include_router(router)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        await client.get("/traced", headers={"x-test-trace": "trace_1", "X-Cloud-Trace-Context": "gcp_trace/1"})
+
+    assert [(context.correlation_id, context.request_id) for context in seen] == [("trace_1", "trace_1")]
 
 
 __TOKEN_ORGANIZATION = OrganizationID("org_token")

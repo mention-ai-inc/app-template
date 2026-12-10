@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from control_plane._testutils.deployables import a_service
@@ -10,6 +10,7 @@ from control_plane.application.ports.provider import ICloudProvider
 from control_plane.infrastructure.persistence.storage import BucketName
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.providers.local.database import LocalDatabase
+from control_plane.providers.local.events import LocalMessage
 from control_plane.providers.local.messaging import LocalEventBus
 from control_plane.providers.local.operators import LOCAL_OPERATOR_HEADER
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
@@ -58,6 +59,7 @@ class ProviderUnderTest:
     supports_presigned_urls: bool = True
     presigned_urls_create_missing_objects: bool = True
     recorded_messages: Callable[[], list[RecordedMessage]] | None = None
+    delivered_messages: Callable[[], list[bytes]] | None = None
     recorded_tasks: Callable[[], list[RecordedTask]] | None = None
     install_conformance_job: Callable[[], str] | None = None
     operator_headers: Callable[[], dict[str, str]] | None = None
@@ -80,6 +82,20 @@ def local_recorded_messages() -> list[RecordedMessage]:
             attributes=published.attributes,
             message_id=published.message_id,
         )
+        for published in LocalEventBus.published
+    ]
+
+
+def local_delivered_messages() -> list[bytes]:
+    return [
+        LocalMessage(
+            data=published.data,
+            attributes=published.attributes,
+            message_id=published.message_id,
+            publish_time=datetime.now(UTC),
+        )
+        .model_dump_json()
+        .encode()
         for published in LocalEventBus.published
     ]
 
@@ -126,6 +142,7 @@ LOCAL = ProviderUnderTest(
     factory=lambda: LOCAL_PROVIDER,
     reset=reset_local,
     recorded_messages=local_recorded_messages,
+    delivered_messages=local_delivered_messages,
     recorded_tasks=local_recorded_tasks,
     install_conformance_job=install_local_conformance_job,
     operator_headers=local_operator_headers,

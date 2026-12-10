@@ -162,7 +162,7 @@ already provider-neutral and do not change.
 | --- | --- | --- |
 | `IDocumentStore` | `Firestore` | The widest. `ArrayUnion`, `ArrayRemove`, and `Increment` become neutral field mutations. The `in` filter's 30-item validator is a Firestore limit currently leaking into `QueryFilter`. |
 | `ITransaction` and the unit-of-work factory | `UOW = NewType(firestore.AsyncTransaction)` | Optimistic, per section 2. The `Aborted` / `ServiceUnavailable` / `DeadlineExceeded` mapping to `TRANSACTION_CONFLICT` moves into the adapter; the contract that contention raises `ApplicationError(TRANSACTION_CONFLICT)` stays on `main`. |
-| `IEventBus` | `Pubsub` | Publish side, plus the inbound push envelope in `application/events.py`. |
+| `IEventBus` | `Pubsub` | Publish side, plus the inbound push envelope in `application/events.py`. `delivered_attributes` reads a delivery's attributes for the error handler (section 12). |
 | `ITaskQueue` | `Tasks` | Queue naming splits: the conventions stay on `main`, the resolution to a queue path moves to the adapter. |
 | `IDocumentChangeFeed` | `FirestoreDocument` in `application/triggers.py` | Parses the after-image out of whatever the provider delivers, and hosts the pump. |
 | `IBlobStore` | `Storage` | `ServiceBucket` in `persistence/storage.py` is already close to the port. Presigned URLs go through `IIdentity`. |
@@ -610,3 +610,48 @@ absent even before the backend purges it.
    purged, though they stop counting after a week. `TestIdempotencyKeys` runs the implementation
    against every provider, its expiry probe included.
 3. Room for a record of about 380 KB (a 280 000-byte answer in base64 plus the rest).
+
+## 12. What a delivery carries into the shared code
+
+`presentation/api/error_handling.py` used to read three things straight off a cloud's wire, so on
+every cloud but GCP a request lost the context it carried:
+
+| What | Read from | Lost on |
+| --- | --- | --- |
+| A failing listener's actor, correlation id, causation id and organization id | `body.message.attributes`, the Pub/Sub push envelope | AWS (an SNS notification, `MessageAttributes` of `Type`/`Value`, some `Binary`), Azure and local (a flat `data`/`attributes` body) |
+| A command's attempt, published on its command result | `x-cloudtasks-taskretrycount`, a Cloud Tasks header (`presentation/api/commands.py`) | AWS (always attempt 1); Azure sent the Cloud Tasks header itself to keep it |
+| A request's trace id, its correlation and request id | `X-Cloud-Trace-Context`, the Google front end's header | AWS and Azure |
+
+Each is now asked of the provider, on the port that already owns that transport, and `main` names no
+cloud's wire shape:
+
+- `IEventBus.delivered_attributes(body)` answers the attributes of a message as the bus delivers it
+  to a listener: what the listener's own `IMessageParser` reads, parsed by the same model, and `{}`
+  for any body that is not one (empty, not JSON, the wrong shape, not UTF-8). It never raises. The
+  error handler reads the actor, correlation id and causation id from it, and the organization id
+  from its `organization_id`.
+- `ITaskQueue.delivery_attempt(headers)` answers which delivery of a task this request is, from 1.
+  `publish_command_result` publishes it as the command result's `attempt`.
+- `IRuntimeContext.request_trace_id(headers)` answers the trace id the platform in front of the
+  deployable put on the request, or `None`. The error handler uses it as the request's correlation
+  id and request id; a listener's or executor's own correlation id still wins.
+
+Executors already carried their context portably: `submit_command` puts `x-organization-id`,
+`x-audit-actor`, `x-audit-correlation-id` and `x-audit-causation-id` on the task as headers, and
+every cloud delivers a task's headers as request headers. Triggers carry no organization, and their
+body is already read through `IDocumentChangeFeed`.
+
+### Adapter checklist
+
+1. `IEventBus.delivered_attributes`: parse the body with the model the provider's message parser
+   takes, and turn its attributes into the same `dict[str, str]` the parser hands `MessageParser`
+   (on AWS, `SnsMessageAttribute.text()`, so `Binary` values come back decoded). The provider's
+   `ProviderUnderTest` supplies `delivered_messages`: the request bodies its listeners receive for
+   what the suite published. A provider without it fails, it does not skip. `TestDeliveredAttributes`
+   publishes a message through the provider's bus, reads it back on the error handler's path, and
+   checks the actor, correlation id, causation id and organization id it was published with.
+2. `ITaskQueue.delivery_attempt`: Cloud Tasks' `X-CloudTasks-TaskRetryCount` plus one; on SQS the
+   message's `ApproximateReceiveCount`, and on Service Bus its `delivery_count`, which the pool
+   driver passes to the route as a header of the provider's own.
+3. `IRuntimeContext.request_trace_id`: the trace part of `X-Cloud-Trace-Context` (GCP's front end),
+   the `Root` of `X-Amzn-Trace-Id` (the ALB), `X-Azure-Ref` (Front Door); `local` answers `None`.
