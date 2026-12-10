@@ -54,7 +54,7 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | --- | --- |
 | `services/<name>/**` | that service deploys |
 | `apps/<name>/**` with a `pyproject.toml` | that backend app deploys; demo deploys it on merge, and production names it in the `services` input beside the services |
-| `library/**` | **every** service deploys (demo does this automatically; in production name every service in the `services` input) |
+| `library/**`, `control-plane/**` | **every** service and backend app deploys (after the merge `m deploy-changes` does this on demo; in production name every one in the `services` input) |
 | `control-plane/providers/azure/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
@@ -121,9 +121,11 @@ forgotten.
 
 `gh pr checks <number> --watch --fail-fast`.
 
-Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `validate-schemas`, and
-`update-feature-environment` — the last reports as `skipping` unless the PR carries the
-`needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
+The checks that report are `run-checks`, `vulnerability-scan`, one `launcher` per operating system
+and Python version in its matrix, `run-backend-tests`, `validate-schemas`, `update-feature-environment`
+and `Mobile Version`; read the list from `gh pr checks` rather than counting. `update-feature-environment`
+reports as `skipping` unless the PR carries the `needs-feature-environment` label, and `Mobile Version`
+unless it carries `mobile`; a skip is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
@@ -141,8 +143,8 @@ settings, not data.
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
 migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
 merge. `main` carries no branch protection, so `gh pr merge --squash` goes through with that single
-check red. Say so explicitly to the user, get their go-ahead, and record the reasoning in the PR
-body. Every other check must be green first.
+check red. Invoking this skill is the go-ahead for that too: say so explicitly to the user and
+record the reasoning in the PR body, then merge. Every other check must be green first.
 
 For other failures: report the failing job with its log excerpt, fix if the fix is clearly in scope,
 push, and re-watch. Do not merge red for any other reason.
@@ -184,8 +186,10 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services and MCP terraform, deploys changed services (all of them if `library/`
-changed), and deploys web. Report what actually deployed from the run log rather than from the plan.
+The demo leg applies services terraform (and MCP and admin terraform for the surfaces project.json
+enables), then runs `m deploy-changes`: only the services and backend apps changed since the last
+complete demo deploy, every one when `library/` or `control-plane/` changed. It deploys web and MCP
+when they are enabled, and admin when it is. Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
 demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
@@ -260,8 +264,8 @@ gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → services → web → admin
-terraform → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: every Terraform step first (operations when ticked,
+services, MCP, admin), then the services → web → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
