@@ -18,7 +18,7 @@ async def test_a_resolved_user_is_remembered_as_the_caller_of_the_request(mocker
         {
             "token": "token",
             "uid": "user_ada",
-            "organization_id": "org_acme",
+            "organization_id": "org_example",
             "clerk_role": ClerkRole.MEMBER,
             "organization_public_metadata": {},
         }
@@ -34,5 +34,5 @@ async def test_a_resolved_user_is_remembered_as_the_caller_of_the_request(mocker
     )
 
     assert caller_of(request) == AuthenticatedCaller(
-        user_id=UserID("user_ada"), organization_id=OrganizationID("org_acme")
+        user_id=UserID("user_ada"), organization_id=OrganizationID("org_example")
     )

@@ -49,7 +49,7 @@ def test_a_person_is_read_from_a_session_token_without_an_active_organization() 
 
 
 def test_a_person_is_read_from_a_session_token_with_an_active_organization() -> None:
-    token = signed({"uid": USER_ID, "organization_id": "org_acme", "organization_public_metadata": {}})
+    token = signed({"uid": USER_ID, "organization_id": "org_example", "organization_public_metadata": {}})
 
     assert get_person_from_token(token).person_id == USER_ID
 
