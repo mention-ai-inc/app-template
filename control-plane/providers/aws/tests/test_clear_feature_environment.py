@@ -16,7 +16,6 @@ from control_plane_provider_aws.transactions import (
 )
 
 HELPERS = Path(__file__).resolve().parents[4] / "infrastructure" / "cli" / "provider" / "helpers"
-TABLES = ("issue1acme", "issue12acme")
 
 
 def _load(name: str, /) -> ModuleType:
@@ -32,6 +31,11 @@ def _load(name: str, /) -> ModuleType:
 delete_feature_database = _load("delete_feature_database")
 list_feature_database_collections = _load("list_feature_database_collections")
 purge_feature_tasks = _load("purge_feature_tasks")
+feature_resources = _load("feature_resources")
+
+OWN_TABLE = f"issue1{feature_resources.TABLE_BASE_NAME}"
+OTHER_TABLE = f"issue12{feature_resources.TABLE_BASE_NAME}"
+TABLES = (OWN_TABLE, OTHER_TABLE)
 
 
 @pytest.fixture
@@ -52,9 +56,9 @@ def dynamodb(moto_endpoint: str) -> Generator[Any]:
         )
         resource.Table(table_name).put_item(
             Item={
-                PARTITION_KEY_ATTRIBUTE: f"{table_name.removesuffix('acme')}notes_things#1",
+                PARTITION_KEY_ATTRIBUTE: f"{table_name.removesuffix(feature_resources.TABLE_BASE_NAME)}notes_things#1",
                 SORT_KEY_ATTRIBUTE: "root",
-                COLLECTION_ATTRIBUTE: f"{table_name.removesuffix('acme')}notes_things",
+                COLLECTION_ATTRIBUTE: f"{table_name.removesuffix(feature_resources.TABLE_BASE_NAME)}notes_things",
             }
         )
     yield resource
@@ -88,15 +92,15 @@ class TestDeletingTheDatabase:
             feature_environment="issue1", configured_table_name=None, dynamodb=dynamodb
         )
 
-        assert (_count(dynamodb, "issue1acme"), _count(dynamodb, "issue12acme")) == (0, 1)
+        assert (_count(dynamodb, OWN_TABLE), _count(dynamodb, OTHER_TABLE)) == (0, 1)
 
     def test_it_refuses_a_table_another_environment_s_settings_name(self, dynamodb: Any) -> None:
         with pytest.raises(SystemExit):
             delete_feature_database.delete_feature_environment(
-                feature_environment="issue1", configured_table_name="issue12acme", dynamodb=dynamodb
+                feature_environment="issue1", configured_table_name=OTHER_TABLE, dynamodb=dynamodb
             )
 
-        assert (_count(dynamodb, "issue1acme"), _count(dynamodb, "issue12acme")) == (1, 1)
+        assert (_count(dynamodb, OWN_TABLE), _count(dynamodb, OTHER_TABLE)) == (1, 1)
 
     def test_it_refuses_production(self, dynamodb: Any) -> None:
         with pytest.raises(SystemExit):
