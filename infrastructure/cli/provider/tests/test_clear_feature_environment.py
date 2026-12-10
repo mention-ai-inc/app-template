@@ -14,7 +14,12 @@ COPIED = (
     "infrastructure/cli/provider/feature-environment",
     "infrastructure/cli/provider/helpers/load-secret",
     f"{CLEAR}/clerk",
+    f"{CLEAR}/database",
+    f"{CLEAR}/cache",
+    f"{CLEAR}/tasks",
+    f"{CLEAR}/storage",
 )
+PROVIDER_ENVIRONMENT = "control-plane/providers/gcp/.venv"
 FAKE_GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_CALLS"
 echo sk_test_from_secret_manager
@@ -31,13 +36,12 @@ def repository(tmp_path: Path) -> Path:
         destination = repository / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, destination)
-    for environment in ("library/.venv", "control-plane/providers/gcp/.venv"):
-        binary = repository / environment / "bin"
-        binary.mkdir(parents=True)
-        (binary / "activate").write_text(f'export VIRTUAL_ENV_NAME={environment}\nexport PATH="{binary}:$PATH"\n')
-        python = binary / "python"
-        python.write_text(FAKE_PYTHON)
-        python.chmod(0o755)
+    binary = repository / PROVIDER_ENVIRONMENT / "bin"
+    binary.mkdir(parents=True)
+    (binary / "activate").write_text(f'export VIRTUAL_ENV_NAME={PROVIDER_ENVIRONMENT}\nexport PATH="{binary}:$PATH"\n')
+    python = binary / "python"
+    python.write_text(FAKE_PYTHON)
+    python.chmod(0o755)
     fakes = tmp_path / "bin"
     fakes.mkdir()
     gcloud = fakes / "gcloud"
@@ -92,3 +96,22 @@ def test_clearing_clerk_stops_when_the_secret_cannot_be_read(repository: Path) -
 
     assert result.returncode != 0
     assert not (repository.parent / "python-calls").exists()
+
+
+@pytest.mark.parametrize("script", ["clerk", "database", "cache", "tasks", "storage"])
+def test_each_clear_step_runs_in_the_provider_environment(repository: Path, script: str) -> None:
+    result = clear(repository, script, CLERK_SECRET_KEY="sk_test_from_env")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = (repository.parent / "python-calls").read_text().splitlines()
+    assert calls
+    assert all(call.startswith(f"{PROVIDER_ENVIRONMENT} ") for call in calls)
+
+
+def test_no_provider_script_activates_an_environment_but_the_providers() -> None:
+    for script in (ROOT / "infrastructure/cli/provider").rglob("*"):
+        if not script.is_file() or "tests" in script.relative_to(ROOT).parts:
+            continue
+        for line in script.read_text(errors="ignore").splitlines():
+            if line.strip().startswith("source") and ".venv/bin/activate" in line:
+                assert f"source {PROVIDER_ENVIRONMENT}/bin/activate" == line.strip(), script
