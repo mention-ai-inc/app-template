@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -19,3 +20,5 @@ class ITaskQueue(Protocol):
         scheduled_time: datetime | None = None,
         name: str | None = None,
     ) -> None: ...
+
+    def delivery_attempt(self, headers: Mapping[str, str], /) -> int: ...

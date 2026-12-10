@@ -1,5 +1,6 @@
 import hashlib
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -137,3 +138,10 @@ class LocalRuntimeContext:
 
     def scope_resource_name(self, resource_name: str, /) -> str:
         return os.getenv("FEATURE_ENVIRONMENT", "") + resource_name
+
+    def request_trace_id(
+        self,
+        headers: Mapping[str, str],  # noqa: ARG002
+        /,
+    ) -> str | None:
+        return None
