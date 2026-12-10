@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from control_plane._testutils.deployables import deployables
+
 REPOSITORY = Path(__file__).resolve().parents[4]
 HOOK = "infrastructure/cli/provider/declared-deployables"
 SERVICES_VARIABLES = "infrastructure/terraform/configurations/services/terraform.tfvars"
@@ -27,6 +29,13 @@ def run(root: Path, /) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+def test_the_committed_configuration_declares_every_deployable_the_kernel_names() -> None:
+    result = subprocess.run([str(REPOSITORY / HOOK)], cwd=REPOSITORY, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == sorted(deployable.value for deployable in deployables())
 
 
 def test_services_and_apps_are_printed_one_per_line_without_their_components(tmp_path: Path) -> None:

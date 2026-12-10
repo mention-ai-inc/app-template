@@ -2,6 +2,7 @@ import pytest
 from azure.cosmos.exceptions import CosmosHttpResponseError
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_azure.transactions import (
@@ -12,7 +13,8 @@ from control_plane_provider_azure.transactions import (
 )
 from control_plane_provider_azure.unit_of_work import azure_unit_of_work, commit, get_current_azure_transaction
 
-CONTAINER = "notes"
+SERVICE = a_service().value
+CONTAINER = SERVICE
 PARTITION = "org_1"
 
 

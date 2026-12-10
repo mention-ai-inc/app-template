@@ -8,12 +8,14 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane_provider_azure.identity import AzureIdentity, AzureRuntimeContext
 from control_plane_provider_azure.settings import REGION, RESOURCE_GROUP, SUBSCRIPTION_ID
 
-IDENTITY = "notes-s"
-SIGNING_KEY_NAME = "notes-s-signing"
+SERVICE = a_service().value
+IDENTITY = f"{SERVICE}-s"
+SIGNING_KEY_NAME = f"{SERVICE}-s-signing"
 APP_IDENTITY = "channels-s"
 APP_SIGNING_KEY_NAME = "channels-s-signing"
 
@@ -99,12 +101,12 @@ def key_client(mocker: MockerFixture) -> FakeKeyClient:
 
 class TestServiceIdentity:
     def test_the_identity_is_the_managed_identity_the_estate_creates(self) -> None:
-        assert AzureIdentity().service_identity(service="notes") == IDENTITY
+        assert AzureIdentity().service_identity(service=SERVICE) == IDENTITY
 
     def test_the_feature_environment_scopes_the_identity(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("FEATURE_ENVIRONMENT", "pr7")
 
-        assert AzureIdentity().service_identity(service="notes") == "pr7notes-s"
+        assert AzureIdentity().service_identity(service=SERVICE) == f"pr7{SERVICE}-s"
 
     def test_an_app_s_identity_is_named_as_a_service_s_is(self) -> None:
         assert AzureIdentity().service_identity(service="channels") == APP_IDENTITY
@@ -212,8 +214,8 @@ class TestRuntimeContext:
     def test_scoping_reads_the_feature_environment_on_every_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
         runtime_context = AzureRuntimeContext()
         monkeypatch.setenv("FEATURE_ENVIRONMENT", "")
-        assert runtime_context.scope_resource_name("notes-commands") == "notes-commands"
+        assert runtime_context.scope_resource_name(f"{SERVICE}-commands") == f"{SERVICE}-commands"
 
         monkeypatch.setenv("FEATURE_ENVIRONMENT", "pr7")
 
-        assert runtime_context.scope_resource_name("notes-commands") == "pr7notes-commands"
+        assert runtime_context.scope_resource_name(f"{SERVICE}-commands") == f"pr7{SERVICE}-commands"

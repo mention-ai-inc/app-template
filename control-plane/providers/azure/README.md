@@ -156,8 +156,9 @@ Service Bus has an emulator (`mcr.microsoft.com/azure-messaging/servicebus-emula
 SQL container beside it and acceptance of Microsoft's licence), but the suite is not wired to it.
 `test_event_bus.py`, `test_task_queue.py` and `test_secret_store.py` skip unless
 `SERVICE_BUS_NAMESPACE` and `AZURE_KEY_VAULT_URI` point at a real namespace and vault. The task-queue
-module routes `notes:reindex`, `notes:summarize` and `other:reindex` to queues `notes-reindex`,
-`notes-summarize` and `other-reindex`, which that namespace must hold with duplicate detection on;
+module routes `<service>:reindex`, `<service>:summarize` and `other:reindex` to queues `<service>-reindex`,
+`<service>-summarize` and `other-reindex`, `<service>` being the first `Service` member, which that
+namespace must hold with duplicate detection on;
 the delivery half of `TestNamedTasks` skips even then, because the provider cannot read back what a
 queue delivered, and `test_messaging.py` covers the message the adapter builds. The job-runner and
 log-reader modules need a Container Apps job and a Log Analytics workspace; `tests/test_conformance.py`

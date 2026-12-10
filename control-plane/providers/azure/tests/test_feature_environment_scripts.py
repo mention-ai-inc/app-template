@@ -7,9 +7,12 @@ from types import ModuleType
 
 import pytest
 
+from control_plane._testutils.deployables import a_service
+
 REPOSITORY = Path(__file__).resolve().parents[4]
 HELPERS = REPOSITORY / "infrastructure/cli/provider/helpers"
 CLEAR = REPOSITORY / "infrastructure/cli/provider/deployment/clear-feature-environment"
+SERVICE = a_service().value
 PRODUCTION_RESOURCE_GROUP = "production-0000"
 FEATURE_RESOURCE_GROUP = "feature-0000"
 
@@ -38,9 +41,9 @@ def load_helper(name: str, /) -> ModuleType:
 class TestRestDeployables:
     def test_only_deployables_with_a_server_are_waited_for(self) -> None:
         components = {
-            "notes-server-rest": {"kind": "service"},
-            "notes-pool-executors": {"kind": "service"},
-            "notes-job-purge-notes": {"kind": "job"},
+            f"{SERVICE}-server-rest": {"kind": "service"},
+            f"{SERVICE}-pool-executors": {"kind": "service"},
+            f"{SERVICE}-job-purge": {"kind": "job"},
             "billing-pool-listeners": {"kind": "service"},
             "channels-server-rest": {"kind": "service"},
             "channels-pool-executors": {"kind": "service"},
@@ -52,17 +55,17 @@ class TestRestDeployables:
         )
 
         assert result.returncode == 0
-        assert result.stdout.split() == ["channels", "notes"]
+        assert result.stdout.split() == sorted(["channels", SERVICE])
 
     def test_a_deployable_with_two_servers_is_waited_for_once(self) -> None:
-        components = {"notes-server-rest": {}, "notes-server-webhooks": {}}
+        components = {f"{SERVICE}-server-rest": {}, f"{SERVICE}-server-webhooks": {}}
 
         result = bash(
             'source infrastructure/cli/provider/helpers/rest-deployables && rest_deployables "$1"',
             json.dumps(components),
         )
 
-        assert result.stdout.split() == ["notes"]
+        assert result.stdout.split() == [SERVICE]
 
 
 class TestRefuseProduction:
@@ -108,8 +111,8 @@ class TestRefuseProduction:
 class TestTaskPurge:
     def test_the_purge_names_exactly_the_entities_terraform_recorded(self) -> None:
         entities = {
-            "queues": ["issue1notes-reindex", "issue1channels-deliver-push"],
-            "subscriptions": [{"topic_name": "issue1events", "subscription_name": "issue1notes-on-note-0"}],
+            "queues": [f"issue1{SERVICE}-reindex", "issue1channels-deliver-push"],
+            "subscriptions": [{"topic_name": "issue1events", "subscription_name": f"issue1{SERVICE}-on-entry-0"}],
         }
 
         result = bash(
@@ -119,8 +122,8 @@ class TestTaskPurge:
         )
 
         assert result.stdout.splitlines() == [
-            "issue1notes-reindex,issue1channels-deliver-push",
-            "issue1events:issue1notes-on-note-0",
+            f"issue1{SERVICE}-reindex,issue1channels-deliver-push",
+            f"issue1events:issue1{SERVICE}-on-entry-0",
         ]
 
     def test_production_is_refused_before_anything_is_listed(self, tmp_path: Path) -> None:

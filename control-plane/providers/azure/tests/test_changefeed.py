@@ -3,12 +3,15 @@ from typing import Any
 
 from fastapi import Request
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.documents import DocumentID
 from control_plane_provider_azure.changefeed import CosmosChangeFeedItem
 from control_plane_provider_azure.documents import to_cosmos_item
 from control_plane_provider_azure.events import ServiceBusMessageBody
 from control_plane_provider_azure.provider import AzureProvider
 from tests.infrastructure.persistence.mocks import MainId, SimpleEntity
+
+SERVICE = a_service().value
 
 
 def to_request(body: dict[str, Any], /) -> Request:
@@ -28,7 +31,7 @@ class TestTheChangeFeed:
         entity = SimpleEntity(id=MainId(), name="hammer")
         record: dict[str, Any] = entity.model_dump(mode="json")
         item = to_cosmos_item(
-            document_type="notes_simple",
+            document_type=f"{SERVICE}_simple",
             document_id=DocumentID(entity.id),
             partition_value="org_1",
             record=record,
@@ -50,11 +53,11 @@ class TestTheMessageParser:
         body = ServiceBusMessageBody.model_validate(
             {
                 "data": "cGF5bG9hZA==",
-                "attributes": {"event": "NoteCreated", "service": "notes"},
+                "attributes": {"event": "EntryPosted", "service": SERVICE},
                 "message_id": "message-1",
                 "publish_time": "2026-01-01T00:00:00+00:00",
             }
         )
 
-        assert body.attributes["event"] == "NoteCreated"
+        assert body.attributes["event"] == "EntryPosted"
         assert body.message_id == "message-1"

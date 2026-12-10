@@ -2,9 +2,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.documents import ArrayRemove, ArrayUnion, DocumentID, Increment, QueryFilter
 from control_plane.domain.entities import Entity
-from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane_provider_azure.documents import (
     DOCUMENT_ID_FIELD,
@@ -31,6 +31,8 @@ from control_plane_provider_azure.documents import (
 from control_plane_provider_azure.provider import AzureProvider
 from tests.infrastructure.persistence.mocks import CompositeSubId, IntSubId, MainEntity, MainId, MockPartitionKey
 
+SERVICE = a_service().value
+
 
 class StampedEntity(Entity[MainId]):
     name: str
@@ -46,13 +48,13 @@ EXPIRES_AT = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
 
 def store(*, collection: str = "simple") -> CosmosDocumentStore[MainEntity, MockPartitionKey]:
     return CosmosDocumentStore(
-        collection=collection, model=MainEntity, partition_key_type=MockPartitionKey, service=Service.NOTES
+        collection=collection, model=MainEntity, partition_key_type=MockPartitionKey, service=a_service()
     )
 
 
 class TestTheContainer:
     def test_every_document_type_of_a_service_shares_the_service_container(self) -> None:
-        assert store(collection="simple").container_name == store(collection="main").container_name == "notes"
+        assert store(collection="simple").container_name == store(collection="main").container_name == SERVICE
 
     def test_a_store_without_a_service_has_no_container_to_reach(self) -> None:
         with pytest.raises(InfrastructureError, match="one container per service"):
@@ -64,25 +66,28 @@ class TestTheContainer:
 class TestTheItem:
     def test_the_collection_id_becomes_the_document_type_discriminator(self) -> None:
         item = to_cosmos_item(
-            document_type="notes_simple", document_id=DOCUMENT_ID, partition_value=ORGANIZATION_ID, record={}
+            document_type=f"{SERVICE}_simple", document_id=DOCUMENT_ID, partition_value=ORGANIZATION_ID, record={}
         )
 
-        assert item[DOCUMENT_TYPE_FIELD] == "notes_simple"
+        assert item[DOCUMENT_TYPE_FIELD] == f"{SERVICE}_simple"
 
     def test_the_item_id_carries_the_document_type_so_two_collections_cannot_collide(self) -> None:
-        simple = to_cosmos_id(document_type="notes_simple", document_id=DOCUMENT_ID)
-        main = to_cosmos_id(document_type="notes_main", document_id=DOCUMENT_ID)
+        simple = to_cosmos_id(document_type=f"{SERVICE}_simple", document_id=DOCUMENT_ID)
+        main = to_cosmos_id(document_type=f"{SERVICE}_main", document_id=DOCUMENT_ID)
 
-        assert simple == "notes_simple:main_1"
+        assert simple == f"{SERVICE}_simple:main_1"
         assert simple != main
 
     def test_an_item_id_that_cosmos_cannot_hold_is_refused(self) -> None:
         with pytest.raises(InfrastructureError, match="cannot contain"):
-            to_cosmos_id(document_type="notes_simple", document_id=DocumentID("a/b"))
+            to_cosmos_id(document_type=f"{SERVICE}_simple", document_id=DocumentID("a/b"))
 
     def test_the_entity_identity_is_kept_beside_the_item_id_in_its_own_json_shape(self) -> None:
         item = to_cosmos_item(
-            document_type="notes_simple", document_id=DocumentID("7"), partition_value=ORGANIZATION_ID, record={"id": 7}
+            document_type=f"{SERVICE}_simple",
+            document_id=DocumentID("7"),
+            partition_value=ORGANIZATION_ID,
+            record={"id": 7},
         )
 
         assert item[ENTITY_ID_FIELD] == 7
@@ -90,7 +95,7 @@ class TestTheItem:
 
     def test_the_partition_value_is_a_field_rather_than_a_path(self) -> None:
         item = to_cosmos_item(
-            document_type="notes_simple", document_id=DOCUMENT_ID, partition_value=ORGANIZATION_ID, record={}
+            document_type=f"{SERVICE}_simple", document_id=DOCUMENT_ID, partition_value=ORGANIZATION_ID, record={}
         )
 
         assert item[PARTITION_KEY_FIELD] == ORGANIZATION_ID
@@ -99,7 +104,7 @@ class TestTheItem:
         record = {"id": "main_1", "name": "hammer"}
 
         item = to_cosmos_item(
-            document_type="notes_simple",
+            document_type=f"{SERVICE}_simple",
             document_id=DOCUMENT_ID,
             partition_value=ORGANIZATION_ID,
             record=record,
@@ -109,10 +114,10 @@ class TestTheItem:
 
     def test_a_subcollection_is_a_document_type_of_its_own_inside_the_same_container(self) -> None:
         subcollection_type = to_subcollection_type(
-            collection_id="notes_main", document_id=DOCUMENT_ID, subentity_name="int_subs"
+            collection_id=f"{SERVICE}_main", document_id=DOCUMENT_ID, subentity_name="int_subs"
         )
 
-        assert subcollection_type == "notes_main|main_1|int_subs"
+        assert subcollection_type == f"{SERVICE}_main|main_1|int_subs"
         assert "/" not in to_cosmos_id(document_type=subcollection_type, document_id=DocumentID("1"))
 
 
@@ -124,12 +129,12 @@ class TestPartitioning:
             assert scoped.active_partition_key == partition_key
 
     def test_an_unpartitioned_collection_takes_the_organization_off_the_document(self) -> None:
-        value = to_partition_value(collection_id="notes_commands", record={"organization_id": ORGANIZATION_ID})
+        value = to_partition_value(collection_id=f"{SERVICE}_commands", record={"organization_id": ORGANIZATION_ID})
 
         assert value == ORGANIZATION_ID
 
     def test_a_document_that_names_no_organization_shares_the_partition_of_its_collection(self) -> None:
-        assert to_partition_value(collection_id="notes_simple", record={}) == "notes_simple"
+        assert to_partition_value(collection_id=f"{SERVICE}_simple", record={}) == f"{SERVICE}_simple"
 
 
 class TestIdentities:
@@ -174,7 +179,7 @@ class TestExpiry:
 
     def test_an_item_reads_back_the_absolute_instant_rather_than_the_seconds(self) -> None:
         item = to_cosmos_item(
-            document_type="notes_expiring",
+            document_type=f"{SERVICE}_expiring",
             document_id=DOCUMENT_ID,
             partition_value=ORGANIZATION_ID,
             record={"id": "main_1", "ttl": "2026-01-02T12:00:00Z"},
@@ -299,7 +304,7 @@ class TestQueryTranslation:
 def test_the_provider_hands_back_a_cosmos_document_store() -> None:
     assert isinstance(
         AzureProvider().document_store(
-            collection="simple", model=MainEntity, partition_key_type=MockPartitionKey, service=Service.NOTES
+            collection="simple", model=MainEntity, partition_key_type=MockPartitionKey, service=a_service()
         ),
         CosmosDocumentStore,
     )
