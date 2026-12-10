@@ -8,6 +8,10 @@ pnpm dev
 
 Environment: `VITE_CLERK_PUBLISHABLE_KEY`, `VITE_FEATURE_ENVIRONMENT` (empty in production).
 
+## Workspace packages
+
+The packages under `packages/` ship source, and what they import at runtime is a `peerDependency` the app installs. Each package also installs its peers in its own `node_modules` for its type checks and tests; the app's bundler never takes them from there. `vite.config.ts` dedupes every peer of the workspace packages the app depends on, and `apps/mobile/metro.config.js` resolves the same peers from the mobile app, so the app, the API client and React Query share one copy and one `QueryClient` context. A build that would still take a module from a workspace package's own `node_modules` fails, and `m run-checks-frontend` bundles the web and mobile apps (`pnpm run check-bundle`) to check.
+
 ## Sentry
 
 Production builds report errors, React render errors and router traces to Sentry when `VITE_SENTRY_DSN` is set at build time; without it the SDK sends nothing, and development never sends. Events carry the environment (`VITE_FEATURE_ENVIRONMENT`, else `production`), the signed-in user's id and the active organization's id.

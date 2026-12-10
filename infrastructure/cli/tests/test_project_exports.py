@@ -15,6 +15,14 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+MAINTAINER_TARGETS = (
+    "test-template-launcher",
+    "test-template-release",
+    "build-template-release",
+    "test-project-exports",
+    "sync-branches",
+    "check-branches",
+)
 TERRAFORM_OUTPUTS = {
     "deployable_components": {"value": {"notes-server-rest": {"path_prefix": "/rest/notes/"}}},
     "api_fqdn": {"value": "demoapi.example.org"},
@@ -87,6 +95,9 @@ def __export_cloud(cloud: str, tmp_path: Path) -> Path:
         assert "pk_test_REPLACE_ME" not in text
         assert "pk_live_REPLACE_ME" not in text
         assert "acme.example.com" not in text
+    for path in (destination / ".github/workflows").iterdir():
+        text = path.read_text()
+        assert not [target for target in MAINTAINER_TARGETS if f"m {target}" in text], path.name
     workflow = (destination / ".github/workflows/deployment.yaml").read_text()
     assert "if: needs.plan.outputs.enabled == 'true'" in workflow
     assert "environment:" in workflow and "default: production" in workflow
