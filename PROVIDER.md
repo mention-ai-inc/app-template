@@ -19,6 +19,9 @@ never edit the shared file here.
       `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a Terraform
       workspace.
+- [x] `infrastructure/cli/provider/declared-deployables` — the keys of the `services` and `apps`
+      maps in `infrastructure/terraform/configurations/services/terraform.tfvars`, parsed from the
+      file by `helpers/declared_deployables.py` with no Terraform and no AWS call.
 - [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — build and push recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
