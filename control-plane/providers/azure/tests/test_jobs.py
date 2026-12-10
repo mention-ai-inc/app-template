@@ -109,6 +109,10 @@ JOB_DEFINITION = {
 }
 
 
+def _job_path(name: str, /) -> str:
+    return f"/jobs/{name}"
+
+
 class _Credential:
     async def get_token(self, *_scopes: str) -> SimpleNamespace:
         return SimpleNamespace(token="token")
@@ -129,7 +133,7 @@ def arm(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     monkeypatch.setattr(jobs.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     monkeypatch.setattr(jobs.AzureClients, "credential", lambda: _Credential())
     monkeypatch.setattr(jobs, "arm_endpoint", lambda: "https://management.example")
-    monkeypatch.setattr(jobs, "job_resource_path", lambda name: f"/jobs/{name}")
+    monkeypatch.setattr(jobs, "job_resource_path", _job_path)
     return requests
 
 

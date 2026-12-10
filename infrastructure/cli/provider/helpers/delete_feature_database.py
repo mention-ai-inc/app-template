@@ -44,7 +44,7 @@ def delete_feature_environment(*, feature_environment: str, database_name: str, 
     for container_properties in feature_database.list_containers():
         container_name = cast(str, container_properties["id"])
         container = feature_database.get_container_client(container_name)
-        field = partition_key_field(cast(dict[str, Any], container_properties))
+        field = partition_key_field(container_properties)
         query = f'SELECT c.id, c["{field}"] AS partition_value FROM c'
         items = list(cast(Any, container.query_items(query=query, enable_cross_partition_query=True)))
         for item in items:

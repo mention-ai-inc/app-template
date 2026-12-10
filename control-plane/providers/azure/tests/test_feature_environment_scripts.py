@@ -4,6 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -193,7 +194,7 @@ class TestDatabaseDeletion:
 
     def test_every_container_is_emptied_by_its_own_partition_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
         helper = load_helper("delete_feature_database")
-        containers = {
+        containers: dict[str, tuple[dict[str, Any], list[dict[str, str]]]] = {
             "acme": (
                 {"id": "acme", "partitionKey": {"paths": ["/partitionKey"]}},
                 [{"id": "a", "partition_value": "org1"}],
@@ -219,13 +220,16 @@ class TestDatabaseDeletion:
                 deleted.append((self.name, item, partition_key))
 
         class Database:
-            def list_containers(self) -> list[dict[str, object]]:
+            def list_containers(self) -> list[dict[str, Any]]:
                 return [properties for properties, _ in containers.values()]
 
             def get_container_client(self, name: str) -> Container:
                 return Container(name)
 
-        monkeypatch.setattr(helper, "database", lambda **_: Database())
+        def database(**_: str) -> Database:
+            return Database()
+
+        monkeypatch.setattr(helper, "database", database)
 
         helper.delete_feature_environment(
             feature_environment="issue1", database_name=f"issue1{helper.DATABASE_NAME_SUFFIX}", endpoint="https://x"
