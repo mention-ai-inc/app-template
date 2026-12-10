@@ -172,7 +172,8 @@ Then `m terraform-services` and `m deploy-<name>`.
 ## 10. Running admin from a laptop
 
 `m admin` launches admin's jobs with your own credentials, and needs the environment's cluster,
-subnets, security group, table and topics, which only Terraform knows:
+subnets, security group, table and topics, which only Terraform knows. A backfill job audits its own
+run, so `backfill run` needs no Clerk secret and no data access from you:
 
 ```sh
 eval "$(m environment-settings)"

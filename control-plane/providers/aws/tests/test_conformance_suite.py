@@ -27,6 +27,7 @@ from tests.application.ports.conformance.test_job_runner import (
     TestReadingAJob,
     TestReadingAnExecution,
     TestRunningAJob,
+    test_outside_a_job_there_is_no_current_execution,
 )
 from tests.application.ports.conformance.test_log_reader import (
     test_a_limit_caps_the_lines_returned,
@@ -63,6 +64,7 @@ from tests.application.ports.conformance.test_transactions import (
 )
 
 __all__ = [
+    "test_outside_a_job_there_is_no_current_execution",
     "TestAbsentReads",
     "TestAfterCommit",
     "TestAtomicity",

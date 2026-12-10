@@ -92,7 +92,12 @@ never edit the shared file here.
 - **The control plane launches raw tasks.** `IJobRunner` is `ecs:RunTask` against the job's task
   definition, not a scheduler, so admin must be told its cluster, subnets and security group, and
   must hold `iam:PassRole` on the two task roles. ECS task ids carry no job name, so the adapter
-  composes the `{job}-{task}` execution id the port promises. `ILogReader` reads the log group the
+  composes the `{job}-{task}` execution id the port promises; inside a task, `current_execution()`
+  composes the same id from the task metadata endpoint (`ECS_CONTAINER_METADATA_URI_V4`, `TaskARN`
+  and `Family`). ECS records no caller on a task (`startedBy` is whatever the caller wrote), so
+  `started_by` is always `None` and a backfill run is audited with its operator as claimed
+  (`requested_by_attested: false`); only CloudTrail's `RunTask` event attests the caller, minutes
+  later, and nothing reads it. `ILogReader` reads the log group the
   `ecs-job` module already creates; `IOperatorAuth` verifies the `x-amzn-oidc-data` header the ALB's
   Clerk OIDC action injects.
 - **Apps are services that own nothing.** A backend app under `apps/<name>` is an entry in the

@@ -1,10 +1,13 @@
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import pytest
 
+from control_plane.application.ports.jobs import JobExecution
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_aws.jobs import (
+    EcsJobRunner,
     _as_job_execution,  # pyright: ignore[reportPrivateUsage]
     task_id_from,
     task_id_of,
@@ -107,3 +110,46 @@ class TestLogAddressing:
 
     def test_a_task_writes_to_the_stream_the_awslogs_driver_names(self) -> None:
         assert log_stream_for(TASK_ID) == f"app/app/{TASK_ID}"
+
+
+class TestTheCurrentExecution:
+    async def test_inside_a_task_the_current_execution_is_named_from_the_task_metadata(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        requested: list[str] = []
+        read: list[tuple[str, str]] = []
+
+        async def get(self: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:  # noqa: ARG001
+            requested.append(url)
+            return httpx.Response(
+                200,
+                json={"TaskARN": f"arn:aws:ecs:us-east-1:123456789012:task/cluster/{TASK_ID}", "Family": JOB_NAME},
+                request=httpx.Request("GET", url),
+            )
+
+        async def get_execution(self: EcsJobRunner, *, job_name: str, execution_id: str) -> JobExecution:  # noqa: ARG001
+            read.append((job_name, execution_id))
+            return JobExecution(execution_id=execution_id, job_name=job_name, status="running", args=ARGS)
+
+        monkeypatch.setenv("ECS_CONTAINER_METADATA_URI_V4", "http://169.254.170.2/v4/container")
+        monkeypatch.setattr(httpx.AsyncClient, "get", get)
+        monkeypatch.setattr(EcsJobRunner, "get_execution", get_execution)
+
+        execution = await EcsJobRunner().current_execution()
+
+        assert requested == ["http://169.254.170.2/v4/container/task"]
+        assert read == [(JOB_NAME, EXECUTION_ID)]
+        assert execution is not None
+        assert execution.started_by is None
+
+    async def test_outside_a_task_there_is_no_current_execution(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ECS_CONTAINER_METADATA_URI_V4", raising=False)
+
+        assert await EcsJobRunner().current_execution() is None
+
+    def test_ecs_attests_no_one_so_an_execution_names_no_starter(self) -> None:
+        task = {**_task(last_status="RUNNING"), "startedBy": "anyone-can-write-this"}
+
+        execution = _as_job_execution(task, execution_id=EXECUTION_ID, job_name=JOB_NAME)
+
+        assert execution.started_by is None
