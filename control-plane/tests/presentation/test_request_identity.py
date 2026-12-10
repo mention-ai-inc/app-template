@@ -6,14 +6,19 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.presentation.api.app import create_server_app
 from control_plane.presentation.dependencies import get_request_identity
 
+A_SERVICE = a_service()
+
 
 @pytest.fixture(autouse=True)
 def _component_environment(mocker: MockerFixture) -> None:  # pyright: ignore[reportUnusedFunction]
-    mocker.patch.dict(os.environ, {"SERVICE": "notes", "COMPONENT_TYPE": "server", "COMPONENT_NAME": "server-notes"})
+    mocker.patch.dict(
+        os.environ, {"SERVICE": A_SERVICE, "COMPONENT_TYPE": "server", "COMPONENT_NAME": f"server-{A_SERVICE}"}
+    )
     mocker.patch("control_plane.presentation.api.error_handling.asyncio.sleep")
 
 
@@ -21,7 +26,7 @@ async def test_a_request_run_again_after_a_conflict_keeps_its_identity() -> None
     seen: list[str] = []
 
     async with __client(seen, conflicts=1) as client:
-        await client.post("/rest/notes/step")
+        await client.post(f"/rest/{A_SERVICE}/step")
 
     assert len(seen) == 2 and seen[0] == seen[1]
 
@@ -30,8 +35,8 @@ async def test_two_requests_without_a_key_have_different_identities() -> None:
     seen: list[str] = []
 
     async with __client(seen, conflicts=0) as client:
-        await client.post("/rest/notes/step")
-        await client.post("/rest/notes/step")
+        await client.post(f"/rest/{A_SERVICE}/step")
+        await client.post(f"/rest/{A_SERVICE}/step")
 
     assert len(seen) == 2 and seen[0] != seen[1]
 
@@ -40,7 +45,7 @@ async def test_a_request_with_an_idempotency_key_is_identified_by_it() -> None:
     seen: list[str] = []
 
     async with __client(seen, conflicts=0) as client:
-        await client.post("/rest/notes/step", headers={"Idempotency-Key": "turn-1"})
+        await client.post(f"/rest/{A_SERVICE}/step", headers={"Idempotency-Key": "turn-1"})
 
     assert seen == ["turn-1"]
 

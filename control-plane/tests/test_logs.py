@@ -25,19 +25,19 @@ UNSAMPLED_BY_THE_LOAD_BALANCER = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169
 def test_a_request_the_load_balancer_did_not_sample_is_still_traced() -> None:
     token = context.attach(propagate.extract({"traceparent": UNSAMPLED_BY_THE_LOAD_BALANCER}))
     try:
-        with logfire.span("POST /notes") as span:
+        with logfire.span("POST /widgets") as span:
             assert span.is_recording()
     finally:
         context.detach(token)
 
 
 def test_the_log_context_of_a_request_is_recorded_on_its_span(capfire: CaptureLogfire) -> None:
-    with logfire.span("POST /notes"):
+    with logfire.span("POST /widgets"):
         token = init_log_context()
         add_log_context(outcome="created", duration_seconds=4.2, note_id=None, tags=["a", "b"])
         flushed = flush_log_context(token=token)
 
-    [span] = [span for span in capfire.exporter.exported_spans_as_dict() if span["name"] == "POST /notes"]
+    [span] = [span for span in capfire.exporter.exported_spans_as_dict() if span["name"] == "POST /widgets"]
     assert span["attributes"]["context.outcome"] == "created"
     assert span["attributes"]["context.duration_seconds"] == 4.2
     assert span["attributes"]["context.tags"] == '["a", "b"]'
