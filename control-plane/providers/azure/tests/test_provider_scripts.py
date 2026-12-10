@@ -620,3 +620,8 @@ class TestCustomDomainBindingTools:
         assert (
             any(call.startswith("az extension add --name containerapp") for call in repository.recorded()) == installs
         )
+
+
+@pytest.mark.parametrize("workflow", sorted(path.name for path in (ROOT / ".github/workflows").glob("*.yaml")))
+def test_no_workflow_takes_the_gemini_key_from_a_repository_secret(workflow: str) -> None:
+    assert "secrets.GEMINI_API_KEY" not in (ROOT / ".github/workflows" / workflow).read_text()

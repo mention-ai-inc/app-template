@@ -216,8 +216,10 @@ with an identity of its own. Backfills do not run as the CI identity: see `backf
 `PROVIDER.md`.
 
 The feature-environment workflows read Clerk's secret key from the feature vault's `CLERK-SECRET-KEY`
-as the CI identity, so the repository holds no Clerk secret. `GEMINI_API_KEY` is needed by integration
-tests that call the model. `EXPO_TOKEN` is only needed for enabled
+as the CI identity, so the repository holds no Clerk secret. The repository holds no Gemini key either:
+deployables read `GEMINI-API-KEY` from their vault through Key Vault references, a laptop command
+loads it with `load_secret` (`infrastructure/cli/provider/helpers/load-secret`), and the backend
+tests set a placeholder key of their own. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 
 PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
