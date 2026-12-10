@@ -61,11 +61,19 @@ most 10 operations per patch, so a longer one is split into parts of 10 sent as 
 batch on the item (inside a unit of work they join its batch, and count towards its 100 operations);
 the Linux emulator does not enforce the 10. A patch that finds the item gone raises
 `RESOURCE_NOT_FOUND`, and any other refusal is translated as a commit's is. `Increment` is Cosmos's own `incr`
-operation, so concurrent increments all land; `ArrayUnion` and `ArrayRemove` are still computed from
-the item as read and set whole. Several writes to one document in one unit of work compose in order:
+operation, so concurrent increments all land. Cosmos has no patch that adds a value only when it is
+absent or removes one by value, so `ArrayUnion` and `ArrayRemove` are computed from the item as read
+and the array is set whole under the item's `_etag`. `mutate_fields` sends that patch with `if-match`
+and, on 412, reads the item again and recomputes, up to 10 attempts; a writer that fails one attempt
+lost it to another writer's success, so 10 writers racing on one item all land, and one that loses
+all 10 raises `TRANSACTION_CONFLICT` with nothing written. Inside a unit of work `update_fields`
+records the `_etag` it read as the block's read of the item (unless the block read it first, whose
+etag stands), so the batch carries it and a change underneath aborts the commit with
+`TRANSACTION_CONFLICT`, for the block to be run again, as any read the block writes back does. Several
+writes to one document in one unit of work compose in order:
 each `update_fields` is computed against the item as the earlier writes in the block leave it, and its
-operations join the earlier patch (a later `set` of a field wins) or are applied to an earlier
-upsert's body. A filter, sort or cursor on `ttl` is translated to
+operations join the earlier patch (a later `set` of a field wins, and the composed patch keeps the
+first etag either carried) or are applied to an earlier upsert's body. A filter, sort or cursor on `ttl` is translated to
 `expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
 is converted to the native form the next time it is written; until then Cosmos does not expire it.
 
@@ -132,13 +140,16 @@ Azurite, which covers `test_blob_store.py` apart from signing:
 
 ```
 docker run -d --name azurite -p 10000:10000 \
-  mcr.microsoft.com/azure-storage/azurite:latest azurite-blob --blobHost 0.0.0.0
+  mcr.microsoft.com/azure-storage/azurite:latest azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
 ```
 
-with `BLOB_ACCOUNT_URL=http://127.0.0.1:10000/devstoreaccount1` and `BLOB_ACCOUNT_KEY` set to the
-emulator's well-known key. `BLOB_ACCOUNT_KEY` and `COSMOS_KEY` exist for exactly this: the deployed
-estate disables local authentication, so in a real environment neither is set and both clients
-authenticate as the container's managed identity. A user-delegation SAS needs Entra ID, which
+`--skipApiVersionCheck` is needed because Azurite refuses a storage API version newer than its own,
+and the Azure SDK the adapter pins sends one. Set `BLOB_ACCOUNT_URL=http://127.0.0.1:10000/devstoreaccount1`
+and `BLOB_ACCOUNT_KEY` to the emulator's well-known key. With `BLOB_ACCOUNT_KEY` set the tests create
+the blob container of every service bucket in `SERVICE_BUCKETS` when it is missing; in a real
+environment the estate's Terraform creates them and the tests create nothing. `BLOB_ACCOUNT_KEY` and
+`COSMOS_KEY` exist for exactly this: the deployed estate disables local authentication, so in a real
+environment neither is set and both clients authenticate as the container's managed identity. A user-delegation SAS needs Entra ID, which
 Azurite does not have, so the presigned-URL tests declare themselves unsupported and skip.
 
 The vNext Cosmos emulator expires an item for point reads once its `ttl` has passed, but its

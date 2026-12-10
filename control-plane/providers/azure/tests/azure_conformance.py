@@ -7,13 +7,13 @@ from datetime import datetime
 from typing import Any
 
 import pytest
-from azure.core.exceptions import ResourceNotFoundError
+from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from azure.cosmos import PartitionKey
 from local_key_vault import LocalCredential, LocalKeyVault
 
 from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
 from control_plane.domain.value_objects.common import Service
-from control_plane.infrastructure.persistence.storage import BucketName
+from control_plane.infrastructure.persistence.storage import SERVICE_BUCKETS, BucketName
 from control_plane.providers.registry import reset_cloud_provider, set_cloud_provider
 from control_plane_provider_azure import identity as identity_module
 from control_plane_provider_azure.clients import AzureClients
@@ -21,6 +21,7 @@ from control_plane_provider_azure.documents import PARTITION_KEY_FIELD, TIMESTAM
 from control_plane_provider_azure.operators import CLIENT_PRINCIPAL_HEADER
 from control_plane_provider_azure.provider import PROVIDER as AZURE_PROVIDER
 from control_plane_provider_azure.settings import (
+    BLOB_ACCOUNT_KEY,
     BLOB_ACCOUNT_URL,
     COSMOS_DATABASE,
     COSMOS_ENDPOINT,
@@ -157,7 +158,7 @@ def estate_entry() -> ProviderUnderTest:
 
 
 def user_delegation_signing_available() -> bool:
-    return not os.getenv("BLOB_ACCOUNT_KEY")
+    return not os.getenv(BLOB_ACCOUNT_KEY)
 
 
 async def cosmos_stored_expiry(collection_id: str, document_id: DocumentID, /) -> object:
@@ -217,7 +218,19 @@ async def _empty_container() -> None:
     await AzureClients.cosmos().close()
 
 
+async def _create_emulator_blob_containers() -> None:
+    for service, buckets in SERVICE_BUCKETS.items():
+        for bucket in buckets:
+            store = AZURE_PROVIDER.blob_store(service=service, bucket=bucket)
+            try:
+                await AzureClients.blobs().create_container(store.container_name)
+            except ResourceExistsError:
+                pass
+
+
 async def _empty_blob_container() -> None:
+    if os.getenv(BLOB_ACCOUNT_KEY):
+        await _create_emulator_blob_containers()
     store = AZURE_PROVIDER.blob_store(service=CONFORMANCE_SERVICE, bucket=BucketName(CONFORMANCE_BUCKET))
     try:
         for filepath in await store.list():

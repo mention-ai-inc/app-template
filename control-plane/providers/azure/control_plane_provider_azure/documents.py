@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any, Literal, Self, cast
 
+from azure.core import MatchConditions
 from azure.cosmos.aio import ContainerProxy
 from azure.cosmos.exceptions import (
     CosmosBatchOperationError,
@@ -34,7 +35,7 @@ from control_plane.domain.value_objects.core import IDValueObject, ModelValueObj
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.settings import feature_environment
-from control_plane_provider_azure.transactions import BufferedWrite, CosmosTransaction, to_patch_chunks
+from control_plane_provider_azure.transactions import BufferedWrite, CosmosTransaction
 from control_plane_provider_azure.unit_of_work import to_write_error
 
 DOCUMENT_TYPE_FIELD = "documentType"
@@ -59,6 +60,8 @@ RESERVED_FIELDS = COSMOS_SYSTEM_FIELDS | {
     EXPIRES_AT_FIELD,
 }
 NOT_FOUND_STATUS_CODE = 404
+PRECONDITION_FAILED_STATUS_CODE = 412
+ARRAY_UPDATE_ATTEMPTS = 10
 ILLEGAL_ID_CHARACTERS = ("/", "\\", "?", "#")
 SQL_COMPARISONS = {"==": "=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<="}
 
@@ -229,6 +232,10 @@ def to_expiry_patch_operations(
     recomputed = to_expiry_fields(stored, now=now)
     fields = [EXPIRY_FIELD] if EXPIRES_AT_FIELD in item else [EXPIRY_FIELD, EXPIRES_AT_FIELD]
     return [{"op": "set", "path": f"/{field}", "value": recomputed[field]} for field in fields]
+
+
+def holds_array_updates(field_updates: dict[str, FieldUpdate], /) -> bool:
+    return any(isinstance(update, (ArrayUnion, ArrayRemove)) for update in field_updates.values())
 
 
 def to_patch_operation(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> dict[str, Any]:
@@ -426,7 +433,10 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: CosmosTransaction
     ) -> None:
         cosmos_id = to_cosmos_id(document_type=self._collection_id, document_id=document_id)
-        item = uow.pending_item(cosmos_id, stored=await self.__read(document_id=document_id))
+        stored = await self.__read(document_id=document_id)
+        if holds_array_updates(field_updates):
+            uow.read_etags.setdefault((self.container_name, cosmos_id), None if stored is None else stored[ETAG_FIELD])
+        item = uow.pending_item(cosmos_id, stored=stored)
 
         if item is None and self._active_partition_key is None:
             raise ApplicationError(
@@ -452,30 +462,55 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         await self.mutate_fields(document_id=document_id, field_updates={field: value})
 
     async def mutate_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate]) -> None:
-        item = await self.__read(document_id=document_id)
-        if item is None:
-            raise ApplicationError(
-                error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
-                message=f"{self._collection_id} entity with ID {document_id} not found",
-                public_message="The requested resource was not found",
+        conditional = holds_array_updates(field_updates)
+        for _ in range(ARRAY_UPDATE_ATTEMPTS):
+            item = await self.__read(document_id=document_id)
+            if item is None:
+                raise ApplicationError(
+                    error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+                    message=f"{self._collection_id} entity with ID {document_id} not found",
+                    public_message="The requested resource was not found",
+                )
+
+            patch = BufferedWrite(
+                container_name=self.container_name,
+                cosmos_id=item["id"],
+                partition_value=item[PARTITION_KEY_FIELD],
+                operation="patch",
+                item=None,
+                patch_operations=to_patch_operations(field_updates, item=item, now=datetime.now(UTC)),
+                etag=item[ETAG_FIELD] if conditional else None,
             )
+            if not patch.patch_operations or await self.__patch(patch, document_id=document_id):
+                return
 
-        patch_operations = to_patch_operations(field_updates, item=item, now=datetime.now(UTC))
-        if len(patch_operations) == 0:
-            return
+        raise ApplicationError(
+            error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+            message=(
+                f"{self._collection_id} entity with ID {document_id} changed under each of "
+                f"{ARRAY_UPDATE_ATTEMPTS} attempts to update its array fields"
+            ),
+            public_message="Error connecting to the database. Probably temporary! Please try again.",
+        )
 
-        chunks = to_patch_chunks(patch_operations)
+    async def __patch(self, patch: BufferedWrite, /, *, document_id: DocumentID) -> bool:
+        operations = patch.to_batch_operations()
         try:
-            if len(chunks) == 1:
+            if len(operations) == 1:
                 await self.__container().patch_item(
-                    item=item["id"], partition_key=item[PARTITION_KEY_FIELD], patch_operations=chunks[0]
+                    item=patch.cosmos_id,
+                    partition_key=patch.partition_value,
+                    patch_operations=patch.patch_operations or [],
+                    etag=patch.etag,
+                    match_condition=None if patch.etag is None else MatchConditions.IfNotModified,
                 )
             else:
                 await self.__container().execute_item_batch(
-                    batch_operations=[("patch", (item["id"], chunk), {}) for chunk in chunks],
-                    partition_key=item[PARTITION_KEY_FIELD],
+                    batch_operations=operations, partition_key=patch.partition_value
                 )
         except (CosmosBatchOperationError, CosmosHttpResponseError) as error:
+            if error.status_code == PRECONDITION_FAILED_STATUS_CODE and patch.etag is not None:
+                return False
             if error.status_code == NOT_FOUND_STATUS_CODE:
                 raise ApplicationError(
                     error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
@@ -483,6 +518,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
                     public_message="The requested resource was not found",
                 ) from error
             raise to_write_error(error, write="patch") from error
+        return True
 
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:
         item = await self.__read(document_id=document_id)
