@@ -3,7 +3,8 @@
 Every `services/<name>` directory is one deployable domain service. Most of the tooling discovers
 services by listing that directory, but a handful of places enumerate them by hand. Work through
 this file top to bottom when creating a service; each section names the file, what to add, and how
-to check it. Read `services/notes` first: it is the reference layout every section below assumes.
+to check it. Every step stands on its own; while the `notes` sample is still in the repository it
+shows each one done.
 
 Sections 1 and 2 are written per backend language. The language branch supplies
 `docs/add-service.language.md` with the same section numbers, and a generated product always has
@@ -20,6 +21,11 @@ declares, a `README.md` the image copies, and exactly three pools — `executors
 `triggers` — where the listener pool includes the shared `acknowledge_command_result` listener and
 the trigger pool is the kernel's, run unchanged.
 
+The service's lock must hold the web framework (FastAPI and Starlette) at exactly the versions the
+kernel is tested with: the language's dependency parity test fails on any other, and section 1 of
+`docs/add-service.language.md` says how to lock to them. The control plane's own bounds are in
+`control-plane/pyproject.toml`; widening them is a change to the control plane, not to the service.
+
 The package starts layer-first, as `notes` is. A service expected to grow past about ten
 aggregates, or whose use cases fall into subdomains that rarely touch, is laid out module-first
 instead, with import contracts that keep its modules a DAG; `.agents/rules/service-modules.md` says
@@ -33,7 +39,7 @@ service's stored aggregates can miss one.
 
 | File | What |
 | --- | --- |
-| `control-plane/control_plane/domain/value_objects/common.py` | Add the service to the `Service` enum. Aggregates and commands resolve their owning service from the `SERVICE` environment variable through this enum, and the test runner sets it from the directory name, so the value must equal the directory name. In the template this is a `main` edit. |
+| `control-plane/control_plane/domain/value_objects/common.py` | Add the service to the `Service` enum. Aggregates and commands resolve their owning service from the `SERVICE` environment variable through this enum, and the test runner sets it from the directory name, so the value must equal the directory name. |
 | `control-plane/control_plane/infrastructure/persistence/storage.py` | Add a `SERVICE_BUCKETS` entry only if the service reads or writes a bucket. |
 
 A deployable that owns no aggregates is an app under `apps/<name>`, not a service. It goes in the `App`
@@ -49,7 +55,7 @@ backend's kernel.
 
 | File | What |
 | --- | --- |
-| `pyproject.toml` (root) | Nothing: the ruff `src` globs already cover `services/*`. The type-checker environment for the new package is section 3 of `docs/add-service.language.md`. |
+| `pyproject.toml` (root) | Nothing: the ruff `src` globs already cover `services/*`. A service is a backend-language package, so its type-checker environment goes in the language slot's configuration, never the root `pyproject.toml`: section 3 of `docs/add-service.language.md`. |
 | `packages/acme-api/openapi.json`, `packages/acme-api/src/api.d.ts`, `packages/acme-tools/manifest.json` | Nothing to edit: the language slot's generator discovers every `services/*` package, and `m compile-api` merges the service's REST routes into the contract and the client, and its tool routes into the manifest. Regenerate and commit the three files as `docs/cloud-providers.md` describes; `m check-api-contract` fails until they match. |
 
 The build, deploy, change-detection, and test scripts are generic. `m deploy-<name>` and
@@ -60,10 +66,21 @@ The build, deploy, change-detection, and test scripts are generic. `m deploy-<na
 ## 4. Terraform
 
 Add the service to the `services` map in
-`infrastructure/terraform/configurations/services/terraform.tfvars`. The map declares every
-component: `servers`, `executor_pools` and the `executors` that name them, `listeners` with their
-subscriptions, `jobs` with schedules, and the three `triggers` copied from the notes entry. Every
-resource the branch creates for a service — its document indexes, its deployed components, its
+`infrastructure/terraform/configurations/services/terraform.tfvars`. The entry declares every
+component, in the cloud's own syntax for each field:
+
+- `servers`: `rest = {}` for the REST server.
+- `executor_pools`, each with its `timeout_seconds` and `container_concurrency`, and `executors`, one
+  per command the service executes, each naming its pool.
+- `listeners`, one per event the service handles, each with its subscriptions (event name, source
+  service, topic). Every service has `acknowledge_command_result`, subscribed to
+  `AcknowledgeCommandResult` from itself on the `command_results` topic.
+- `jobs`, each with its schedule.
+- `triggers`: the three outbox triggers every service has, unchanged: `publish_event` on its `events`
+  collection, `submit_command` on `commands`, and `publish_audit_event` on `audit`.
+- The document indexes its queries need, in the field the cloud names.
+
+Every resource the branch creates for a service — its document indexes, its deployed components, its
 command queues and its event subscriptions — is keyed on this map.
 
 Components are created one per **pool**, not one per entrypoint. A service gets one deployed
@@ -74,16 +91,24 @@ routed to it, so give a command that needs a long timeout or a low concurrency i
 than widening a shared one. Each `executors` entry is still its own queue, so per-command rate
 limits, retries, and backoff stay per command.
 
-`m terraform-services` must apply before the first `m deploy-<name>`. The deploy script reads the
-deployable components from Terraform output and refuses to run without them.
+`m doctor` blocks while a service has no entry, or an entry names a service that no longer exists.
+`m check-cloud-onboarding` does not catch that: it runs `terraform validate`, which accepts a map
+with a service missing. `m terraform-services` must apply before the first `m deploy-<name>`. The
+deploy script reads the deployable components from Terraform output and refuses to run without them.
 
 ## 5. Production workflow
 
-Nothing to edit. `m deployment-settings` lists the services (`services/README.md`), with the backend
-apps under `apps/` (`docs/add-app.md`), and emits them as the `services` output of
-`.github/workflows/deployment.yaml`'s plan: every one after a merge, and on a manual run the names
-typed into its `services` input. The workflow runs `m deploy-<name>` for each one, so the new service
-is deployable as soon as its directory holds a file git sees.
+Nothing to edit. `m deployment-settings` lists the services (`services/README.md`) with the backend
+apps under `apps/` (`docs/add-app.md`); run it outside GitHub to see that list. In
+`.github/workflows/deployment.yaml` it plans the run:
+
+- After a merge the workflow runs `m deploy-changes`, which deploys the services and backend apps
+  changed since the commit tagged `demo-deployed` (the previous commit when there is no such tag), every one when the shared kernel changed, and every one
+  when there is no earlier commit to compare with.
+- On a manual run it deploys the names typed into its `services` input with `m deploy-<name>`.
+
+So the new service is deployable as soon as its directory holds a file git sees, and its first
+merge deploys it because its files are new.
 
 ## 6. Admin
 

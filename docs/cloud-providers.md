@@ -301,6 +301,14 @@ The web app deploys to Vercel from every branch.
 that one, with no configuration. More than one is an error rather than a guess, and `CLOUD_PROVIDER`
 says which to use — set it in CI, where a branch may install a second provider to test against.
 
+`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in the process, over
+an installed one. It is how to run without a cloud: `m validate-data`, a backend app's image, or a
+server on your machine. Name a feature environment at the same time, because an `m` target that is
+not given one takes it from the branch, and on `main` that is production:
+`CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Against the local provider
+`m validate-data` reads an empty store, so it proves the hook and the schemas load, not that stored
+data parses.
+
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops
 over `control-plane/providers/*/pyproject.toml` and installs what it finds, which is nothing on

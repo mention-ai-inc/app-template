@@ -14,7 +14,7 @@ Deployment targets (`m deploy-*`, `m terraform-*`, the feature-environment targe
 - A deployable that owns aggregates is a service under `services/<name>` (a `Service` enum member); one that owns none is an app under `apps/<name>` (an `App` enum member beside `Service`), never a service. `apps/web`, `apps/mobile` and `apps/mcp` are the TypeScript surfaces; a backend app is a directory under `apps/` with a `pyproject.toml` (`docs/add-app.md`). Staff-only deployables live under `internal/` (`internal/admin`, the operations API that launches backfills and seeds feature environments).
 - A service starts layer-first (`services/<svc>/<svc>_service/<layer>/`); a large one is split into modules whose imports form a DAG enforced by import contracts. Place new code and check every import by `.agents/rules/service-modules.md`.
 - Services talk to each other only through the commands and events in the shared kernel. Synchronous service-to-service calls and reads of another service's storage are banned (`.agents/rules/service-boundaries.md`).
-- Every Python package installs `control-plane`, the cloud provider and, on a Python backend, `library` as editable path dependencies, so an edit to their sources is live in its environment with no sync step. A Python package lists each path dependency, and its own `.venv/lib/python3.13/site-packages`, in its pyright execution environment in the root `pyproject.toml` (or the language slot's `pyright.json`); its image keeps `uv sync --frozen --no-editable`.
+- Every Python package installs `control-plane`, the cloud provider and, on a Python backend, `library` as editable path dependencies, so an edit to their sources is live in its environment with no sync step. A Python package lists each path dependency, and its own `.venv/lib/python3.13/site-packages`, in its pyright execution environment: the language's packages (`library`, `services/*`, `backfills`) in the language slot's `pyright.json`, every other package in the root `pyproject.toml`; its image keeps `uv sync --frozen --no-editable`.
 - MCP tools are never written by hand: a route declared with `openapi_extra=tool(...)` lands in `packages/acme-tools/manifest.json` on `m compile-api`, and `apps/mcp` offers exactly what the manifest lists.
 - Production holds real data: a schema change to a stored aggregate needs a backfill (`.agents/rules/no-schema-defaults.md`).
 
@@ -70,7 +70,7 @@ One suite at a time: `m test-control-plane`, `m test-admin`, `m test-internal-<n
 | Task | Target |
 | --- | --- |
 | Walk the web app's user paths against a feature environment (`walk-paths`) | `FEATURE_ENVIRONMENT=<env> m run-walk` |
-| Parse every stored document against the current schemas, read-only; the last stdout line's `outcome` is `valid`, `invalid` or `could_not_run` (`infrastructure/cli/language/README.md`) | `FEATURE_ENVIRONMENT=<env> m validate-data` |
+| Parse every stored document against the current schemas, read-only; the last stdout line's `outcome` is `valid`, `invalid` or `could_not_run` (`infrastructure/cli/language/README.md`). Without `FEATURE_ENVIRONMENT` it takes the branch's environment, which on `main` is production; `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local` runs it with no cloud (`docs/cloud-providers.md`, Choosing a provider) | `FEATURE_ENVIRONMENT=<env> m validate-data` |
 | Remove merged, idle agent worktrees | `m clean-worktrees` |
 
 When backend API contracts change, run `m compile-api` on a branch that has the backend language installed; never hand-edit `packages/acme-api/openapi.json`, `packages/acme-tools/manifest.json` or the generated clients. `m check-api-contract` fails when any of them is out of date; `docs/cloud-providers.md` describes how the regenerated files reach `main` in this template.
@@ -87,5 +87,5 @@ Other agents may be working in the same tree at the same time:
 - A file that also holds changes you did not make stays uncommitted; say so instead of committing someone else's work.
 - On a detached HEAD, do not commit.
 - When a push is rejected, `git pull --rebase` and push again. Never force-push.
-- A worktree's `.env` is a symlink to the main checkout's, made by the first `m` command there; change secrets in the main checkout's `.env`.
-- After merging a subagent's worktree branch, run `m clean-worktrees`. It removes agent worktrees that are clean, merged into `main` and idle for an hour, and never touches anything else.
+- A worktree's `.env` is a symlink to the main checkout's, made by the first `m` command there when the main checkout has a `.env` (none is made otherwise); change secrets in the main checkout's `.env`.
+- After merging a subagent's worktree branch, run `m clean-worktrees`. It removes agent worktrees under a `.claude/worktrees/` directory that are clean, merged into `main` (or `origin/main`) and idle for an hour, and never touches any other worktree, the main checkout or the one it runs in.
