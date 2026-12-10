@@ -54,3 +54,9 @@ variable "container_insights" {
   description = "Container Insights setting for the shared ECS cluster. The pools' backlog autoscaling reads the RunningTaskCount metric it publishes."
   default     = "enhanced"
 }
+
+variable "destroy_bucket_contents" {
+  type        = bool
+  description = "Whether destroying the static-assets and load-balancer-logs buckets deletes the objects in them too. Only m destroy-operations sets it."
+  default     = false
+}

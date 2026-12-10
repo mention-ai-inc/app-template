@@ -73,3 +73,91 @@ class TestGithubSubjectPrefix:
 
         assert result.returncode == 1
         assert repository.recorded() == []
+
+
+OPERATIONS_STATE = "\n".join(
+    [
+        "aws_iam_openid_connect_provider.github",
+        "module.load-balancer-logs.aws_s3_bucket.bucket",
+        "module.static-assets.aws_s3_bucket.bucket",
+        "module.terraform-role.aws_iam_role.role",
+        'module.terraform-role.aws_iam_role_policy_attachment.managed-policies["arn:aws:iam::aws:policy/AdministratorAccess"]',
+    ]
+)
+FAKE_TERRAFORM = """if [ "$1 $2" = "state list" ]; then
+    cat "$TERRAFORM_STATE"
+fi
+"""
+
+
+@pytest.fixture
+def operations(repository: Repository) -> Repository:
+    repository.copy(f"{DEPLOYMENT}/destroy-operations", f"{DEPLOYMENT}/run-terraform")
+    (repository.root / "infrastructure/terraform/configurations/operations").mkdir(parents=True)
+    (repository.root.parent / "state").write_text(OPERATIONS_STATE)
+    repository.fake("terraform", FAKE_TERRAFORM)
+    return repository
+
+
+def _destroy_operations(repository: Repository, *, confirmation: str) -> subprocess.CompletedProcess[str]:
+    return repository.run(
+        f"{DEPLOYMENT}/destroy-operations",
+        OPERATIONS_ACCOUNT_ID="123456789012",
+        CONFIRM_DESTROY_OPERATIONS=confirmation,
+        TERRAFORM_STATE=str(repository.root.parent / "state"),
+    )
+
+
+class TestOperationsTeardown:
+    def test_the_destroy_plan_is_only_a_plan(self, operations: Repository) -> None:
+        result = operations.run(f"{DEPLOYMENT}/run-terraform", "-f", "operations", "-o", "plan-destroy")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "terraform plan -destroy" in operations.recorded()
+        assert not any("auto-approve" in call or "terraform destroy" in call for call in operations.recorded())
+
+    def test_operations_is_never_destroyed_through_run_terraform(self, operations: Repository) -> None:
+        result = operations.run(f"{DEPLOYMENT}/run-terraform", "-f", "operations", "-o", "destroy")
+
+        assert result.returncode == 1
+        assert "m destroy-operations" in result.stderr
+        assert operations.recorded() == []
+
+    def test_destroying_operations_needs_the_account_id_typed(self, operations: Repository) -> None:
+        result = _destroy_operations(operations, confirmation="000000000000")
+
+        assert result.returncode == 1
+        assert "CONFIRM_DESTROY_OPERATIONS=123456789012 m destroy-operations" in result.stderr
+        assert operations.recorded() == []
+
+    def test_destroying_operations_keeps_the_role_it_runs_as(self, operations: Repository) -> None:
+        result = _destroy_operations(operations, confirmation="123456789012")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        calls = operations.recorded()
+        assert calls.index("terraform state rm module.terraform-role") < calls.index(
+            "terraform destroy -auto-approve -var=destroy_bucket_contents=true"
+        )
+        assert calls[-1] == "terraform destroy -auto-approve -var=destroy_bucket_contents=true"
+
+    def test_destroying_operations_lets_the_buckets_go_with_their_objects_first(self, operations: Repository) -> None:
+        _destroy_operations(operations, confirmation="123456789012")
+
+        calls = operations.recorded()
+        allow = calls.index(
+            "terraform apply -auto-approve -var=destroy_bucket_contents=true "
+            "-target=module.static-assets -target=module.load-balancer-logs"
+        )
+        assert allow < calls.index("terraform state rm module.terraform-role")
+
+    def test_a_rerun_after_a_partial_destroy_recreates_nothing_and_keeps_the_role(
+        self, operations: Repository
+    ) -> None:
+        (operations.root.parent / "state").write_text("aws_iam_openid_connect_provider.github\n")
+
+        result = _destroy_operations(operations, confirmation="123456789012")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        calls = operations.recorded()
+        assert not any(call.startswith(("terraform apply", "terraform state rm")) for call in calls)
+        assert calls[-1] == "terraform destroy -auto-approve -var=destroy_bucket_contents=true"

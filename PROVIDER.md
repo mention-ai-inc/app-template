@@ -84,6 +84,11 @@ never edit the shared file here.
 - **Engineer permissions are one policy.** IAM caps a group at ten managed policies, so
   `modules/permissions` builds a single customer-managed policy from a list of service actions
   rather than attaching AWS's.
+- **Operations is destroyed by its own target.** The `terraform` role every configuration assumes is
+  managed by operations (the hand-made one is adopted by an import block), so a plain destroy would
+  delete it mid-run and leave the state unwritable. `m destroy-operations` takes the role out of
+  state first and lets the operations buckets go with their objects; `run-terraform` refuses to
+  destroy operations. The role and the state bucket are deleted by hand, last.
 - **The control plane launches raw tasks.** `IJobRunner` is `ecs:RunTask` against the job's task
   definition, not a scheduler, so admin must be told its cluster, subnets and security group, and
   must hold `iam:PassRole` on the two task roles. ECS task ids carry no job name, so the adapter

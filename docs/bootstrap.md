@@ -170,7 +170,27 @@ mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabl
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
 resources. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
-storage are not removed by feature cleanup. Review the operations destroy plan separately, preserve any
-state needed for recovery, and remove the state bucket/container last through the cloud console.
+storage are not removed by feature cleanup.
+
+To take the whole product down, after production and every feature environment are destroyed:
+
+1. Remove the NS records that delegate `domain` to the operations hosted zone (section 3), at the
+   registrar or in the parent zone.
+2. `m terraform-plan-destroy-operations` shows the destroy plan. Review it. It lists the `terraform`
+   role and its policy attachment, which the next step keeps.
+3. `CONFIRM_DESTROY_OPERATIONS=<account id> m destroy-operations` lets Terraform delete the
+   static-assets and load-balancer-logs buckets with their objects, takes the `terraform` role it runs
+   as out of Terraform's state (the role stays in the account, with `AdministratorAccess`), then
+   destroys everything else operations created. Because the role survives, the run can always write
+   its state back; if it stops part way, run it again and it resumes. `m terraform-operations` would
+   adopt the role again through the import block in `operations/iam.tf`. A plain
+   `run-terraform -f operations -o destroy` is refused: it would delete the role mid-run and strand
+   the state.
+4. By hand, last: delete the secrets you created in section 6 (`aws secretsmanager delete-secret
+   --force-delete-without-recovery`); the ECS Container Insights log group
+   `/aws/ecs/containerinsights/acme/performance`, which AWS creates and Terraform never manages;
+   the `terraform` role (detach `AdministratorAccess`, then delete it); and finally the state bucket
+   `acme-operations-0000--terraform-state`, after deleting every object version in it. KMS signing
+   keys from destroyed environments wait out their deletion window on their own.
 
 Fresh-account deployment and cleanup on this cloud are unverified until a dated walkthrough is recorded.
