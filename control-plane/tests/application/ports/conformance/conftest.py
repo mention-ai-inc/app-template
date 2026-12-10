@@ -124,6 +124,16 @@ def read_recorded_messages(provider_under_test: ProviderUnderTest) -> Callable[[
 
 
 @pytest.fixture
+def read_delivered_messages(provider_under_test: ProviderUnderTest) -> Callable[[], list[bytes]]:
+    if provider_under_test.delivered_messages is None:
+        pytest.fail(
+            f"{provider_under_test.name} must supply delivered_messages: "
+            "the shared error handler reads a failing listener's attributes from the delivered body"
+        )
+    return provider_under_test.delivered_messages
+
+
+@pytest.fixture
 def read_recorded_tasks(provider_under_test: ProviderUnderTest) -> Callable[[], list[RecordedTask]]:
     if provider_under_test.recorded_tasks is None:
         pytest.skip(f"{provider_under_test.name} cannot inspect enqueued tasks")

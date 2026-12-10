@@ -37,6 +37,7 @@ Every test then runs a second time with the id `aws`.
 | `reset` | Puts the provider back to empty state. Called before and after every test. |
 | `skip_reason` | Set it to skip the whole suite for this provider, e.g. when credentials are absent. |
 | `recorded_messages` | Reads back what `IEventBus.publish` sent. Absent means the event-bus recording tests skip. |
+| `delivered_messages` | The request bodies the provider's listeners receive for what `IEventBus.publish` sent, as the pool driver or push subscription delivers them. Required: `TestDeliveredAttributes` fails without it. |
 | `recorded_tasks` | Reads back what `ITaskQueue.add_task` enqueued. Absent means the task-queue recording tests skip. |
 
 `reset` must clear everything the suite writes to: documents, published messages, enqueued tasks,
