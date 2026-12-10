@@ -80,6 +80,14 @@ never edit the shared file here.
   truncates and appends a digest. `infrastructure/cli/provider/helpers/container-app-name` mirrors
   that function for the scripts that have to name an app the `deployable_components` output does not
   cover.
+- **Front Door endpoints are named after their host.** An endpoint's name, and its
+  `<name>-<hash>.azurefd.net` host, is reserved across every tenant, so `<env>api` would collide with
+  any other product's. `modules/front-door` names the endpoint after the API's own host
+  (`demoapi-acme-example-com`, shortened with a digest past Front Door's 46 characters) and tags it
+  with its feature environment, which `m list-feature-environments` and
+  `m ensure-feature-environment` read. An environment whose endpoint was named `<env>api` before this
+  gets a new endpoint on its next services apply; Front Door takes up to twenty minutes to serve a new
+  endpoint's routes.
 - **The control plane needs its own role.** `IJobRunner` starts a `manual_trigger_config` job through
   the ARM jobs API, which `Reader` does not permit, so `admin-identity` carries a custom role with
   exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. Operations defines it once

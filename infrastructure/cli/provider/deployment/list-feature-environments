@@ -5,13 +5,12 @@ source infrastructure/cli/provider/helpers/environment-resources
 
 PROFILE=$(front_door_profile_name) || exit 1
 
-ENDPOINTS=$(az afd endpoint list \
+ENVIRONMENTS=$(az afd endpoint list \
     --profile-name "$PROFILE" \
     --resource-group "$AZURE_RESOURCE_GROUP" \
-    --query '[].name' \
+    --query '[].tags.feature_environment' \
     --output tsv)
 
-for ENDPOINT in $ENDPOINTS; do
-    [[ "$ENDPOINT" == *api ]] || continue
-    echo ${ENDPOINT%api}
+for ENVIRONMENT in $ENVIRONMENTS; do
+    echo "$ENVIRONMENT"
 done

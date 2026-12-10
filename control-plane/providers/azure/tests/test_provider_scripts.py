@@ -90,3 +90,39 @@ class TestGithubSubjectPrefix:
 
         assert result.returncode == 1
         assert repository.recorded() == []
+
+
+FAKE_FRONT_DOOR = """case "$*" in
+    "afd profile list"*) echo "feature-0000" ;;
+    "afd endpoint list"*) printf 'demo\\nissue12\\n' ;;
+esac
+"""
+
+
+@pytest.fixture
+def front_door(repository: Repository) -> Repository:
+    repository.copy(
+        f"{DEPLOYMENT}/list-feature-environments",
+        f"{DEPLOYMENT}/ensure-feature-environment",
+        f"{HELPERS}/environment-resources",
+    )
+    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.fake("az", FAKE_FRONT_DOOR)
+    return repository
+
+
+class TestFeatureEnvironmentsFromFrontDoor:
+    def test_every_environment_is_read_from_its_endpoints_tag(self, front_door: Repository) -> None:
+        result = front_door.run(f"{DEPLOYMENT}/list-feature-environments")
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.split() == ["demo", "issue12"]
+        assert any("--query [].tags.feature_environment" in call for call in front_door.recorded())
+
+    @pytest.mark.parametrize(("environment", "status"), [("demo", 0), ("issue9", 1)])
+    def test_an_environment_exists_when_an_endpoint_is_tagged_with_it(
+        self, front_door: Repository, environment: str, status: int
+    ) -> None:
+        result = front_door.run(f"{DEPLOYMENT}/ensure-feature-environment", FEATURE_ENVIRONMENT=environment)
+
+        assert result.returncode == status, result.stdout + result.stderr
