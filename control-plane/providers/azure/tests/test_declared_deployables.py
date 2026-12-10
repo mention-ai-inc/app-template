@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 import sys
@@ -104,10 +105,24 @@ def test_a_configuration_it_cannot_read_fails_instead_of_declaring_nothing(tmp_p
     assert result.stdout == ""
 
 
-def test_main_s_doctor_reads_the_hook_s_output(tmp_path: Path) -> None:
-    sys.path.insert(0, str(REPOSITORY / "tools/mention-template/src"))
-    from mention_template import setup
+def doctor_declaration_checks(root: Path, /) -> list[dict[str, str]]:
+    result = subprocess.run(
+        [
+            "python3",
+            "-c",
+            "import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+            "from mention_template import setup; print(json.dumps(setup.deployment_declarations(Path(sys.argv[2]))))",
+            str(REPOSITORY / "tools/mention-template/src"),
+            str(root),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
 
+
+def test_main_s_doctor_reads_the_hook_s_output(tmp_path: Path) -> None:
     root = product(tmp_path, "services = {\n  ledger = {}\n}\napps = {\n  channels = {}\n}\n")
     (root / "services/ledger").mkdir(parents=True)
     (root / "services/ledger/README.md").write_text("ledger\n")
@@ -115,11 +130,11 @@ def test_main_s_doctor_reads_the_hook_s_output(tmp_path: Path) -> None:
     (root / "apps/channels/pyproject.toml").write_text("[project]\n")
     subprocess.run(["git", "init", "--quiet", str(root)], check=True)
 
-    assert [check["status"] for check in setup.deployment_declarations(root)] == ["pass"]
+    assert [check["status"] for check in doctor_declaration_checks(root)] == ["pass"]
 
     (root / "services/billing").mkdir()
     (root / "services/billing/README.md").write_text("billing\n")
 
-    [check] = setup.deployment_declarations(root)
+    [check] = doctor_declaration_checks(root)
     assert check["status"] == "blocked"
     assert "not declared for deployment: billing" in check["detail"]
