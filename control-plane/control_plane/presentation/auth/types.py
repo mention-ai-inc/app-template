@@ -13,6 +13,10 @@ from control_plane.domain.value_objects.users import (
 from control_plane.infrastructure.users import ClerkRole
 
 
+class SignedInPerson(BaseModel):
+    person_id: UserID
+
+
 class AuthenticatedUser(BaseModel):
     token: str
     uid: UserID

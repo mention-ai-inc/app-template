@@ -1,7 +1,10 @@
+import asyncio
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from control_plane._testutils.concurrency import race
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
     ArrayRemove,
@@ -14,12 +17,13 @@ from control_plane.application.ports.documents import (
     SortBy,
 )
 from control_plane.application.ports.provider import ICloudProvider
-from control_plane.infrastructure.errors import InfrastructureError
-from tests.application.ports.conformance.providers import CONFORMANCE_SERVICE
-from tests.application.ports.conformance.stores import MainStore, SimpleStore
+from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from tests.application.ports.conformance.providers import CONFORMANCE_SERVICE, ExpiryProbe
+from tests.application.ports.conformance.stores import ExpiringStore, MainStore, SimpleStore
 from tests.infrastructure.persistence.mocks import (
     CompositeSub,
     CompositeSubId,
+    ExpiringEntity,
     IntSub,
     IntSubId,
     MainEntity,
@@ -36,6 +40,9 @@ async def _store_document(store: SimpleStore, *, name: str) -> DocumentID:
     document_id = store.to_document_id(entity.id)
     await store.set(document_id=document_id, document_data=entity)
     return document_id
+
+
+CONCURRENT_INCREMENTS = 10
 
 
 async def _seed(store: SimpleStore, names: Sequence[str]) -> dict[str, DocumentID]:
@@ -182,6 +189,18 @@ class TestFieldWrites:
         await simple_store.mutate_fields(document_id=seeded["counted"], field_updates={"counter": Increment(4)})
 
         assert await simple_store.count(filters=[QueryFilter(field="counter", operator="==", value=7)]) == 1
+
+    async def test_concurrent_increments_lose_no_update(self, simple_store: SimpleStore) -> None:
+        document_id = (await _seed(simple_store, ("counted",)))["counted"]
+
+        async def increment(barrier: asyncio.Barrier) -> None:
+            await barrier.wait()
+            await simple_store.mutate_fields(document_id=document_id, field_updates={"counter": Increment(1)})
+
+        outcomes = await race(*[increment] * CONCURRENT_INCREMENTS)
+
+        assert outcomes == [None] * CONCURRENT_INCREMENTS
+        assert await simple_store.query_fields(fields=["counter"]) == [{"counter": CONCURRENT_INCREMENTS}]
 
     async def test_array_union_does_not_duplicate_existing_members(self, simple_store: SimpleStore) -> None:
         seeded = await _seed(simple_store, ("tagged",))
@@ -369,3 +388,130 @@ class TestSubcollections:
         await main_store.set(document_id=document_id, document_data=entity)
 
         assert (await main_store.get(document_id=document_id)).int_subs == []
+
+
+class TestCreateIfAbsent:
+    async def test_creating_an_absent_document_stores_it_and_answers_true(self, simple_store: SimpleStore) -> None:
+        entity = SimpleEntity(id=MainId(), name="first")
+        document_id = simple_store.to_document_id(entity.id)
+
+        created = await simple_store.create(document_id=document_id, document_data=entity)
+
+        assert created is True
+        assert (await simple_store.get(document_id=document_id)).name == "first"
+
+    async def test_creating_a_present_document_answers_false_and_keeps_what_was_there(
+        self, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _store_document(simple_store, name="original")
+
+        created = await simple_store.create(
+            document_id=document_id, document_data=SimpleEntity(id=MainId(document_id), name="replacement")
+        )
+
+        assert created is False
+        assert (await simple_store.get(document_id=document_id)).name == "original"
+
+    async def test_exactly_one_of_several_concurrent_creators_wins(self, simple_store: SimpleStore) -> None:
+        entity_id = MainId()
+        document_id = simple_store.to_document_id(entity_id)
+
+        outcomes = await asyncio.gather(
+            *(
+                simple_store.create(document_id=document_id, document_data=SimpleEntity(id=entity_id, name=name))
+                for name in ("a", "b", "c", "d", "e")
+            )
+        )
+
+        assert sorted(outcomes) == [False, False, False, False, True]
+        assert await simple_store.count() == 1
+
+    async def test_a_model_with_subentities_is_never_created(self, main_store: MainStore) -> None:
+        entity = MainEntity(id=MainId())
+
+        with pytest.raises(InfrastructureError) as exc_info:
+            await main_store.create(document_id=main_store.to_document_id(entity.id), document_data=entity)
+
+        assert exc_info.value.error_type == InfrastructureErrorType.ENVIRONMENT_ERROR
+
+
+class TestFieldQuery:
+    async def test_only_the_selected_fields_come_back(self, simple_store: SimpleStore) -> None:
+        document_id = await _store_document(simple_store, name="selected")
+
+        records = await simple_store.query_fields(fields=["id", "name"])
+
+        assert [(str(record["id"]), record["name"]) for record in records] == [(document_id, "selected")]
+        assert set(records[0]) == {"id", "name"}
+
+    async def test_filters_narrow_the_records(self, simple_store: SimpleStore) -> None:
+        await _seed(simple_store, ["kept", "dropped"])
+
+        records = await simple_store.query_fields(
+            fields=["name"], filters=[QueryFilter(field="name", operator="==", value="kept")]
+        )
+
+        assert records == [{"name": "kept"}]
+
+    async def test_a_field_a_document_lacks_is_left_out_of_its_record(self, simple_store: SimpleStore) -> None:
+        await _store_document(simple_store, name="no counter")
+
+        records = await simple_store.query_fields(fields=["name", "counter"])
+
+        assert records == [{"name": "no counter"}]
+
+    async def test_every_matching_document_gives_one_record(self, simple_store: SimpleStore) -> None:
+        await _seed(simple_store, ["a", "b", "c"])
+
+        records = await simple_store.query_fields(fields=["name"])
+
+        assert sorted(record["name"] for record in records) == ["a", "b", "c"]
+
+
+class TestExpiry:
+    async def test_the_expiry_is_stored_in_the_form_the_backend_expires(
+        self, expiring_store: ExpiringStore, expiry_probe: ExpiryProbe
+    ) -> None:
+        expires_at = _a_day_from_now()
+        entity = ExpiringEntity(id=MainId(), ttl=expires_at)
+        document_id = expiring_store.to_document_id(entity.id)
+
+        await expiring_store.set(document_id=document_id, document_data=entity)
+
+        stored = await expiry_probe.read_stored_expiry(expiring_store.collection_id, document_id)
+        assert expiry_probe.is_native_expiry(stored, expires_at), f"{stored!r} is not a native expiry"
+
+    async def test_a_created_document_stores_its_expiry_natively_too(
+        self, expiring_store: ExpiringStore, expiry_probe: ExpiryProbe
+    ) -> None:
+        expires_at = _a_day_from_now()
+        entity = ExpiringEntity(id=MainId(), ttl=expires_at)
+        document_id = expiring_store.to_document_id(entity.id)
+
+        await expiring_store.create(document_id=document_id, document_data=entity)
+
+        stored = await expiry_probe.read_stored_expiry(expiring_store.collection_id, document_id)
+        assert expiry_probe.is_native_expiry(stored, expires_at), f"{stored!r} is not a native expiry"
+
+    async def test_the_expiry_reads_back_as_the_same_instant(self, expiring_store: ExpiringStore) -> None:
+        expires_at = _a_day_from_now()
+        entity = ExpiringEntity(id=MainId(), ttl=expires_at)
+        document_id = expiring_store.to_document_id(entity.id)
+        await expiring_store.set(document_id=document_id, document_data=entity)
+
+        read = await expiring_store.get(document_id=document_id)
+
+        assert read.ttl == expires_at
+
+    async def test_a_field_query_reads_the_expiry_back_as_the_same_instant(self, expiring_store: ExpiringStore) -> None:
+        expires_at = _a_day_from_now()
+        entity = ExpiringEntity(id=MainId(), ttl=expires_at)
+        await expiring_store.set(document_id=expiring_store.to_document_id(entity.id), document_data=entity)
+
+        records = await expiring_store.query_fields(fields=["ttl"])
+
+        assert records == [{"ttl": expires_at}]
+
+
+def _a_day_from_now() -> datetime:
+    return datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)

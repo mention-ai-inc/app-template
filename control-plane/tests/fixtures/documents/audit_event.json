@@ -23,7 +23,7 @@
     "correlation_id": "correlation-golden",
     "environment": "",
     "ip_address": "203.0.113.1",
-    "occurred_at": "2026-01-02T03:04:05Z",
+    "occurred_at": "2099-01-02T03:04:05Z",
     "organization_id": "org_golden",
     "request_id": "request-golden",
     "resource_id": "note-golden",
@@ -35,5 +35,5 @@
     "user_agent": "golden-agent"
   },
   "published_at": null,
-  "ttl": "2026-01-03T03:04:05Z"
+  "ttl": "2099-01-03T03:04:05Z"
 }

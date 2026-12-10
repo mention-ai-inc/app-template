@@ -34,8 +34,6 @@ init:
 	@infrastructure/cli/env-setup/init
 create-venv-%:
 	@infrastructure/cli/env-setup/create-virtual-environment $*
-update-local-dependencies:
-	@infrastructure/cli/env-setup/update-local-dependencies
 
 # code quality
 run-checks:
@@ -57,7 +55,11 @@ test-control-plane:
 test-provider-%:
 	@infrastructure/cli/code-quality/run-pytest control-plane/providers/$* $(ARGS)
 test-admin:
-	@infrastructure/cli/code-quality/run-pytest admin $(ARGS)
+	@infrastructure/cli/code-quality/run-pytest internal/admin $(ARGS)
+test-internal-%:
+	@infrastructure/cli/code-quality/run-pytest internal/$* $(ARGS)
+test-app-%:
+	@infrastructure/cli/code-quality/run-pytest apps/$* $(ARGS)
 
 # agentic coding
 sync-agent-parity:
@@ -80,8 +82,14 @@ run-mobile:
 	@infrastructure/cli/local/run-mobile
 run-mobile-device-%:
 	@infrastructure/cli/local/run-mobile-device $*
+run-walk:
+	@infrastructure/cli/local/run-walk $(ARGS)
 admin:
 	@infrastructure/cli/local/run-admin $(ARGS)
+clean-worktrees:
+	@infrastructure/cli/local/clean-worktrees
+validate-data:
+	@infrastructure/cli/local/validate-data $(ARGS)
 
 -include infrastructure/cli/provider/targets.mk
 -include infrastructure/cli/language/targets.mk

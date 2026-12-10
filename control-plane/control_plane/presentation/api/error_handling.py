@@ -5,7 +5,7 @@ import os
 import random
 import time
 import traceback
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from typing import Any
 
 import jwt
@@ -34,9 +34,32 @@ from control_plane.infrastructure.audit.publisher import record_audit_best_effor
 from control_plane.infrastructure.audit.snapshot import flush_snapshot_context, init_snapshot_context
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane.infrastructure.sentry import normalize_error_message
-from control_plane.logs import SIMPLE_LOGGER_NAME, add_log_context, flush_log_context, init_log_context
+from control_plane.logs import (
+    SIMPLE_LOGGER_NAME,
+    WITHHELD_WORDS,
+    add_log_context,
+    flush_log_context,
+    init_log_context,
+    init_withheld_words,
+    reset_withheld_words,
+    words_withheld,
+)
 from control_plane.presentation.api.environment import ComponentType
+from control_plane.presentation.api.idempotency import (
+    OUTCOME_UNKNOWN,
+    abandon_claim,
+    honouring_idempotency_key,
+    keep_claimed_response,
+)
+from control_plane.presentation.auth.caller import caller_of
 from control_plane.presentation.errors import PresentationError, PresentationErrorType
+from control_plane.presentation.idempotency import (
+    IDEMPOTENCY_STATUS_HEADER,
+    IdempotencyStatus,
+    OutcomeUnknownError,
+    declared_idempotency,
+)
+from control_plane.presentation.withheld_words import declares_withheld_words
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -77,8 +100,24 @@ SENTRY_4XX_ERRORS = [429]  # 4xx error codes that we want to capture with sentry
 
 
 class ExceptionHandlingRoute(APIRoute):
+    def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
+        idempotency = declared_idempotency(kwargs.get("openapi_extra"), kwargs.get("methods"))
+        super().__init__(
+            path,
+            endpoint if idempotency is None else honouring_idempotency_key(endpoint, idempotency=idempotency),
+            **kwargs,
+        )
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         original_route_handler = super().get_route_handler()
+        withholds_words = declares_withheld_words(self.openapi_extra)
+
+        async def withheld_words_handler(request: Request) -> Response:
+            withheld_words_token = init_withheld_words()
+            try:
+                return await exception_handler(request)
+            finally:
+                reset_withheld_words(token=withheld_words_token)
 
         async def exception_handler(request: Request) -> Response:
             log_context_token = init_log_context()
@@ -98,14 +137,7 @@ class ExceptionHandlingRoute(APIRoute):
 
             retry_count = 0
             while True:
-                try:
-                    parsed_body = json.loads(request_body.decode())
-                    loggable_request_body = json.dumps(parsed_body)
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    try:
-                        loggable_request_body = request_body.decode("utf-8", errors="replace")
-                    except Exception:
-                        loggable_request_body = str(request_body)
+                loggable_request_body = self.__loggable_request_body(body=request_body)
 
                 header_size = sum(len(f"{k}: {v}") for k, v in request.headers.items())
                 request_size = len(request_body) + header_size
@@ -122,6 +154,7 @@ class ExceptionHandlingRoute(APIRoute):
 
                 try:
                     response = await original_route_handler(request)
+                    await keep_claimed_response(request, response=response)
 
                     is_redirect = 299 < response.status_code < 400
                     is_nolog_path = any(request.url.path.endswith(path) for path in NO_LOG_PATHS)
@@ -152,6 +185,7 @@ class ExceptionHandlingRoute(APIRoute):
                     flush_snapshot_context(token=snapshot_context_token)
                     return response
                 except Exception as error:
+                    await abandon_claim(request, error=error)
                     if isinstance(error, InfrastructureError | ApplicationError | DomainError):
                         retry_logic = next(
                             (logic for logic in ERROR_RETRY_LOGIC if logic.error_type == error.error_type), None
@@ -208,7 +242,7 @@ class ExceptionHandlingRoute(APIRoute):
                                     {
                                         "error_type": error_type,
                                         "private_message": private_message,
-                                        "public_message": public_message,
+                                        "public_message": WITHHELD_WORDS if words_withheld() else public_message,
                                     },
                                 )
                                 scope.set_context("log", log)
@@ -227,16 +261,38 @@ class ExceptionHandlingRoute(APIRoute):
 
                     flush_audit_context(token=audit_context_token)
                     flush_snapshot_context(token=snapshot_context_token)
-                    raise HTTPException(status_code=status_code, detail=public_message)
+                    raise HTTPException(
+                        status_code=status_code, detail=public_message, headers=self.__headers_of(error)
+                    )
 
-        return exception_handler
+        return withheld_words_handler if withholds_words else exception_handler
+
+    @classmethod
+    def __headers_of(cls, error: Exception, /) -> Mapping[str, str] | None:
+        if isinstance(error, HTTPException):
+            return error.headers
+        if isinstance(error, OutcomeUnknownError):
+            return {IDEMPOTENCY_STATUS_HEADER: IdempotencyStatus.OUTCOME_UNKNOWN}
+        return None
+
+    def __loggable_request_body(self, *, body: bytes) -> str:
+        if words_withheld():
+            return WITHHELD_WORDS
+        try:
+            return json.dumps(json.loads(body.decode()))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            try:
+                return body.decode("utf-8", errors="replace")
+            except Exception:
+                return str(body)
 
     async def __record_auth_denied(self, *, request: Request, organization_id: OrganizationID | None) -> None:
+        caller = caller_of(request)
         await record_audit_best_effort(
             action=AuditAction.AUTH_DENIED,
             resource_type="Endpoint",
             resource_id=request.url.path,
-            organization_id=organization_id,
+            organization_id=organization_id if caller is None else caller.organization_id,
             changes=None,
         )
 
@@ -352,6 +408,22 @@ class ExceptionHandlingRoute(APIRoute):
         return None
 
     def __process_exception(self, exception: Exception) -> ExceptionTranslation:
+        status_code, public_message, private_message = self.__describe_exception(exception)
+        if words_withheld():
+            return status_code, public_message, self.__withheld_private_message(exception)
+        return status_code, public_message, private_message
+
+    def __withheld_private_message(self, exception: Exception) -> str:
+        if isinstance(exception, RequestValidationError):
+            invalid_fields = [{"loc": error.get("loc"), "type": error.get("type")} for error in exception.errors()]
+            return json.dumps(invalid_fields, default=str)
+        exception_type = type(exception).__qualname__
+        if isinstance(exception, InfrastructureError | ApplicationError | DomainError | PresentationError):
+            exception_type = f"{exception_type} ({exception.error_type})"
+        frames = "".join(traceback.format_list(traceback.extract_tb(exception.__traceback__)))
+        return f"{exception_type}\n{frames}"
+
+    def __describe_exception(self, exception: Exception) -> ExceptionTranslation:
         status_code = 500
         public_message = "Internal server error"
         private_message = str(exception)
@@ -366,6 +438,8 @@ class ExceptionHandlingRoute(APIRoute):
                     status_code = 404
                 case ApplicationErrorType.TRANSACTION_CONFLICT:
                     status_code = 500
+                case ApplicationErrorType.DUPLICATE_MESSAGE:
+                    status_code = 200
             public_message = exception.public_message
             private_message = exception.private_message
 
@@ -417,6 +491,11 @@ class ExceptionHandlingRoute(APIRoute):
                     status_code = 429
             public_message = exception.public_message
             private_message = exception.private_message
+
+        elif isinstance(exception, OutcomeUnknownError):
+            status_code = 410
+            public_message = OUTCOME_UNKNOWN
+            private_message = str(exception)
 
         elif (translation := self.__translate(exception)) is not None:
             status_code, public_message, private_message = translation

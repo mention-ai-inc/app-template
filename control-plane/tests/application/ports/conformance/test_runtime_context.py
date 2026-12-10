@@ -1,8 +1,11 @@
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.runtime import IRuntimeContext
 
-RESOURCE_NAME = "notes-commands"
+A_SERVICE = a_service()
+
+RESOURCE_NAME = f"{A_SERVICE}-commands"
 
 
 def test_the_deployment_id_is_a_non_empty_string(runtime_context: IRuntimeContext) -> None:

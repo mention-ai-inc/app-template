@@ -1,7 +1,8 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import ArrayUnion, DocumentID, Increment, QueryFilter, SortBy
 from control_plane.domain.entities import Entity
@@ -10,6 +11,8 @@ from control_plane.infrastructure.errors import InfrastructureError
 from control_plane.providers.local.database import LocalDatabase
 from control_plane.providers.local.documents import LocalDocumentStore
 from control_plane.providers.local.unit_of_work import get_current_local_transaction, local_unit_of_work
+
+A_SERVICE = a_service()
 
 
 class WidgetID(IDValueObject):
@@ -28,6 +31,10 @@ class Part(Entity[PartID]):
     label: str
 
 
+class Lease(Entity[WidgetID]):
+    ttl: datetime
+
+
 class Widget(Entity[WidgetID]):
     name: str
     size: int
@@ -41,7 +48,11 @@ def _empty_database() -> None:
 
 
 def _store() -> LocalDocumentStore[Widget, PartitionKey]:
-    return LocalDocumentStore(collection="widgets", model=Widget, partition_key_type=PartitionKey, service="notes")
+    return LocalDocumentStore(collection="widgets", model=Widget, partition_key_type=PartitionKey, service=A_SERVICE)
+
+
+def _lease_store() -> LocalDocumentStore[Lease, PartitionKey]:
+    return LocalDocumentStore(collection="leases", model=Lease, partition_key_type=PartitionKey, service=A_SERVICE)
 
 
 def _widget(*, name: str = "a", size: int = 1, parts: list[Part] | None = None) -> Widget:
@@ -54,10 +65,10 @@ class TestPartitioning:
         partition_key = PartitionKey()
 
         with store.connect_to_partition(partition_key) as scoped:
-            assert scoped.collection_id == f"notes_{partition_key}_widgets"
+            assert scoped.collection_id == f"{A_SERVICE}_{partition_key}_widgets"
             assert scoped.active_partition_key == partition_key
 
-        assert store.collection_id == "notes_widgets"
+        assert store.collection_id == f"{A_SERVICE}_widgets"
 
     def test_active_partition_key_outside_a_partition_raises(self) -> None:
         with pytest.raises(InfrastructureError):
@@ -163,7 +174,7 @@ class TestSubcollections:
 
         await store.delete(document_id=document_id)
 
-        assert LocalDatabase.read_all(collection_id=f"notes_widgets/{document_id}/parts") == {}
+        assert LocalDatabase.read_all(collection_id=f"{A_SERVICE}_widgets/{document_id}/parts") == {}
 
 
 class TestQuerying:
@@ -336,3 +347,55 @@ class TestTransactions:
     def test_asking_for_a_transaction_outside_a_block_raises(self) -> None:
         with pytest.raises(InfrastructureError):
             get_current_local_transaction()
+
+
+class TestExpiry:
+    async def test_an_expired_document_is_purged_before_it_is_read(self) -> None:
+        store = _lease_store()
+        lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) - timedelta(seconds=1))
+        document_id = store.to_document_id(lease.id)
+        await store.set(document_id=document_id, document_data=lease)
+
+        assert await store.exists(document_id=document_id) is False
+        assert await store.count() == 0
+        assert (await store.query()).entities == []
+        with pytest.raises(ApplicationError):
+            await store.get(document_id=document_id)
+
+    async def test_an_expired_document_can_be_created_again(self) -> None:
+        store = _lease_store()
+        expired = Lease(id=WidgetID(), ttl=datetime.now(UTC) - timedelta(seconds=1))
+        document_id = store.to_document_id(expired.id)
+        await store.set(document_id=document_id, document_data=expired)
+
+        renewed = Lease(id=expired.id, ttl=datetime.now(UTC) + timedelta(days=1))
+
+        assert await store.create(document_id=document_id, document_data=renewed) is True
+        assert (await store.get(document_id=document_id)).ttl == renewed.ttl
+
+    async def test_a_document_purged_and_created_again_since_it_was_read_aborts_the_commit(self) -> None:
+        store = _lease_store()
+        lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) + timedelta(days=1))
+        document_id = store.to_document_id(lease.id)
+        await store.set(document_id=document_id, document_data=lease)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with local_unit_of_work():
+                uow = get_current_local_transaction()
+                read = await store.get(document_id=document_id, uow=uow)
+                await store.set(
+                    document_id=document_id, document_data=Lease(id=lease.id, ttl=datetime.now(UTC) - timedelta(1))
+                )
+                assert await store.count() == 0
+                await store.create(document_id=document_id, document_data=lease)
+                await store.set(document_id=document_id, document_data=read, uow=uow)
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+
+    async def test_a_document_whose_expiry_is_ahead_stays(self) -> None:
+        store = _lease_store()
+        lease = Lease(id=WidgetID(), ttl=datetime.now(UTC) + timedelta(days=1))
+        document_id = store.to_document_id(lease.id)
+        await store.set(document_id=document_id, document_data=lease)
+
+        assert await store.exists(document_id=document_id) is True

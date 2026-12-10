@@ -1,25 +1,29 @@
 #!/bin/bash
 
-PACKAGE_DIR=packages/acme-api
-OUTPUT_DIR=$(mktemp -d)
-trap 'rm -rf "$OUTPUT_DIR"' EXIT
+CONTRACT_FILES=(
+    packages/acme-api/openapi.json
+    packages/acme-api/src/api.d.ts
+    packages/acme-tools/manifest.json
+)
+OUTPUT_ROOT=$(mktemp -d)
+trap 'rm -rf "$OUTPUT_ROOT"' EXIT
 
-API_CONTRACT_OUTPUT=$OUTPUT_DIR infrastructure/cli/local/compile-api
+API_CONTRACT_OUTPUT=$OUTPUT_ROOT infrastructure/cli/local/compile-api
 if [ $? -ne 0 ]; then
     echo "Compiling the API contract failed."
     exit 1
 fi
 
 STATUS=0
-for file in openapi.json src/api.d.ts; do
-    if ! diff -u "$PACKAGE_DIR/$file" "$OUTPUT_DIR/$file"; then
-        echo "$PACKAGE_DIR/$file is out of date."
+for file in "${CONTRACT_FILES[@]}"; do
+    if ! diff -u "$file" "$OUTPUT_ROOT/$file"; then
+        echo "$file is out of date."
         STATUS=1
     fi
 done
 
 if [ $STATUS -ne 0 ]; then
-    echo "Regenerate the API contract with m compile-api on a branch that has the backend language installed, and commit $PACKAGE_DIR/openapi.json and $PACKAGE_DIR/src/api.d.ts."
+    echo "Regenerate the API contract with m compile-api on a branch that has the backend language installed, and commit ${CONTRACT_FILES[*]}."
     exit 1
 fi
 

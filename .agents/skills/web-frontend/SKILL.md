@@ -60,7 +60,7 @@ Read only the references relevant to the task:
 
 | Concern | Reference |
 | --- | --- |
-| Providers, bootstrap | `apps/web/src/main.tsx`, `apps/web/src/routes/__root.tsx` |
+| Providers, bootstrap, error reporting | `apps/web/src/main.tsx`, `apps/web/src/routes/__root.tsx`, `apps/web/README.md` (Sentry) |
 | List, mutation, form | `apps/web/src/pages/notes/index.tsx` |
 | Loading and errors | `apps/web/src/components/page-states/loading.tsx`, `error.tsx` |
 | Query hook | `packages/acme-api-client/src/hooks/use-notes.ts` |

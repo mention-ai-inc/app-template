@@ -5,7 +5,7 @@ import { POLL_INTERVAL, throwIfError } from "./utils";
 export function hasUnsummarizedNotes(
   data: components["schemas"]["ListNotesResponse"] | undefined,
 ): boolean {
-  return data?.notes.some((note) => note.status !== "summarized") ?? false;
+  return data?.notes.some((note) => note.is_summarizing) ?? false;
 }
 
 export function createNotesQueryOptions({

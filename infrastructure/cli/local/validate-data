@@ -1,0 +1,23 @@
+#!/bin/bash
+source infrastructure/cli/_helpers/set-feature-environment
+
+LANGUAGE_HOOK=infrastructure/cli/language/validate-data
+OUTCOME=infrastructure/cli/_helpers/validation_outcome.py
+
+if [ ! -x "$LANGUAGE_HOOK" ]; then
+    echo "No backend language installed, so there are no stored aggregates to validate." >&2
+    python3 "$OUTCOME" 0
+    exit $?
+fi
+
+REPORT=$(mktemp)
+trap 'rm -f "$REPORT"' EXIT
+
+"$LANGUAGE_HOOK" "$@" | tee "$REPORT"
+HOOK_EXIT_CODE=${PIPESTATUS[0]}
+
+if [ -n "$(tail -c 1 "$REPORT")" ]; then
+    echo
+fi
+
+python3 "$OUTCOME" "$HOOK_EXIT_CODE" "$REPORT"

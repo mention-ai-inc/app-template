@@ -1,13 +1,10 @@
-import { createApiClient } from "@/client.js";
-import { buildInstructions } from "@/instructions.js";
-import { registerTools } from "@/tools/index.js";
+import { createServer } from "@/server.js";
 import { clerkMiddleware } from "@clerk/express";
 import {
   authServerMetadataHandlerClerk,
   mcpAuthClerk,
   protectedResourceHandler,
 } from "@clerk/mcp-tools/express";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import cors from "cors";
 import express from "express";
@@ -44,14 +41,7 @@ app.get(
 app.all("/mcp", mcpAuthClerk, async (req, res) => {
   try {
     const token = req.headers.authorization!.replace("Bearer ", "");
-    const client = createApiClient(token, apiUrl);
-
-    const server = new McpServer(
-      { name: "acme", version: "0.1.0" },
-      { instructions: buildInstructions() },
-    );
-
-    registerTools(server, client);
+    const server = createServer(token, apiUrl);
 
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
