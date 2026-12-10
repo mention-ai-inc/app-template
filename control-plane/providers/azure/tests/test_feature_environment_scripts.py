@@ -191,6 +191,52 @@ class TestDatabaseDeletion:
             is not None
         )
 
+    def test_every_container_is_emptied_by_its_own_partition_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        helper = load_helper("delete_feature_database")
+        containers = {
+            "acme": (
+                {"id": "acme", "partitionKey": {"paths": ["/partitionKey"]}},
+                [{"id": "a", "partition_value": "org1"}],
+            ),
+            "leases": (
+                {"id": "leases", "partitionKey": {"paths": ["/id"]}},
+                [{"id": "lease", "partition_value": "lease"}],
+            ),
+        }
+        queries: list[str] = []
+        deleted: list[tuple[str, str, str]] = []
+
+        class Container:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def query_items(self, *, query: str, enable_cross_partition_query: bool) -> list[dict[str, str]]:
+                assert enable_cross_partition_query
+                queries.append(query)
+                return containers[self.name][1]
+
+            def delete_item(self, *, item: str, partition_key: str) -> None:
+                deleted.append((self.name, item, partition_key))
+
+        class Database:
+            def list_containers(self) -> list[dict[str, object]]:
+                return [properties for properties, _ in containers.values()]
+
+            def get_container_client(self, name: str) -> Container:
+                return Container(name)
+
+        monkeypatch.setattr(helper, "database", lambda **_: Database())
+
+        helper.delete_feature_environment(
+            feature_environment="issue1", database_name=f"issue1{helper.DATABASE_NAME_SUFFIX}", endpoint="https://x"
+        )
+
+        assert queries == [
+            'SELECT c.id, c["partitionKey"] AS partition_value FROM c',
+            'SELECT c.id, c["id"] AS partition_value FROM c',
+        ]
+        assert deleted == [("acme", "a", "org1"), ("leases", "lease", "lease")]
+
 
 class TestTheProviderChoice:
     @pytest.mark.parametrize(("chosen", "expected"), [(None, "azure"), ("", "azure"), ("local", "local")])

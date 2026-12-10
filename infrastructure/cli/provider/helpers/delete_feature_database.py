@@ -4,8 +4,6 @@ from typing import Any, cast
 from azure.cosmos import CosmosClient, DatabaseProxy
 from azure.identity import DefaultAzureCredential
 
-from control_plane_provider_azure.documents import PARTITION_KEY_FIELD
-
 DATABASE_NAME_SUFFIX = "acme"
 
 
@@ -22,6 +20,11 @@ def refusal(*, feature_environment: str, database_name: str) -> str | None:
             f"'{feature_database_name(feature_environment)}'"
         )
     return None
+
+
+def partition_key_field(container_properties: dict[str, Any], /) -> str:
+    paths = cast(list[str], container_properties["partitionKey"]["paths"])
+    return paths[0].removeprefix("/")
 
 
 def database(*, endpoint: str, database_name: str) -> DatabaseProxy:
@@ -41,10 +44,11 @@ def delete_feature_environment(*, feature_environment: str, database_name: str, 
     for container_properties in feature_database.list_containers():
         container_name = cast(str, container_properties["id"])
         container = feature_database.get_container_client(container_name)
-        query = f"SELECT c.id, c.{PARTITION_KEY_FIELD} FROM c"
+        field = partition_key_field(cast(dict[str, Any], container_properties))
+        query = f'SELECT c.id, c["{field}"] AS partition_value FROM c'
         items = list(cast(Any, container.query_items(query=query, enable_cross_partition_query=True)))
         for item in items:
-            container.delete_item(item=cast(str, item["id"]), partition_key=item[PARTITION_KEY_FIELD])
+            container.delete_item(item=cast(str, item["id"]), partition_key=item["partition_value"])
             deleted += 1
         print(f"Deleted {len(items)} documents from container '{container_name}'")
 
