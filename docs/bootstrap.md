@@ -119,7 +119,9 @@ The apply prints the resource group ids, both Container App Environment ids, the
 and the `github_actions_client_id` and `terraform_client_id` that CI needs (section 8). Nothing
 downstream needs copying by hand — the other configurations read them through `terraform_remote_state`.
 `infrastructure/terraform/configurations/operations/README.md` lists both identities' roles, and the
-Microsoft Graph permission the `Acme Terraform` application needs, which you grant by hand after this apply.
+Microsoft Graph steps a tenant administrator takes by hand after this apply: consenting to the
+`Acme Terraform` application's `Application.ReadWrite.OwnedBy` and making its service principal an owner
+of the four applications operations creates.
 List the feature environments whose admin staff sign in to in `admin_feature_environments` of the
 operations `terraform.tfvars` (`demo` by default) before enabling admin there.
 

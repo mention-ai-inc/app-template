@@ -5,6 +5,8 @@ module "permissions" {
 }
 
 locals {
+  graph_application_read_write_owned_by = "18a4783c-866b-4cc7-a460-3d5e5662c884"
+
   subscription_scope = "/subscriptions/${var.subscription_id}"
 
   environment_scopes = {
@@ -208,8 +210,9 @@ module "github-actions-federation" {
 module "terraform-federation" {
   source = "../../modules/github-federation"
 
-  display_name = "Acme Terraform"
-  description  = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
+  display_name            = "Acme Terraform"
+  description             = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
+  graph_application_roles = [local.graph_application_read_write_owned_by]
   subjects = [
     "${var.github_subject_prefix}:environment:operations",
   ]

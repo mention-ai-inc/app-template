@@ -59,11 +59,33 @@ when a configuration assigns a role outside the list.
 The Terraform identity holds Owner on the subscription, Key Vault Secrets Officer on the production
 and feature key vaults (operations writes admin's sign-in secret there), and Storage Blob Data
 Contributor on the `terraform-state` container. Owner implies none of these data-plane roles. It
-also needs a Microsoft Graph application permission to create and update the Entra applications,
-which Terraform cannot grant to itself: after the first apply, grant the `Acme Terraform` application
-`Application.ReadWrite.OwnedBy` with admin consent, and add its service principal as an owner of
-the `Acme GitHub Actions CI`, `Acme Terraform` and both admin applications (or grant `Application.ReadWrite.All`
-instead of the owners).
+also needs a Microsoft Graph application permission to update the Entra applications, which
+Terraform cannot grant to itself. Operations declares `Application.ReadWrite.OwnedBy` as the
+`Acme Terraform` application's required resource access, and two steps stay manual, for a person
+who holds Privileged Role Administrator or Global Administrator in the tenant, once, after the
+first apply:
+
+1. Consent to the permission by assigning the app role to the Terraform service principal.
+   `az ad app permission admin-consent` returned without creating the assignment in a trial, so
+   assign it directly:
+
+   ```sh
+   TERRAFORM_SP=$(terraform -chdir=infrastructure/terraform/configurations/operations output -raw terraform_service_principal_object_id)
+   GRAPH_SP=$(az ad sp show --id 00000003-0000-0000-c000-000000000000 --query id --output tsv)
+   az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$TERRAFORM_SP/appRoleAssignments" \
+     --body "{\"principalId\": \"$TERRAFORM_SP\", \"resourceId\": \"$GRAPH_SP\", \"appRoleId\": \"18a4783c-866b-4cc7-a460-3d5e5662c884\"}"
+   ```
+
+2. Make the Terraform service principal an owner of the four applications it updates, because
+   `Application.ReadWrite.OwnedBy` reaches only applications it owns:
+   `az ad app owner add --id <application id> --owner-object-id "$TERRAFORM_SP"` for the
+   `Acme GitHub Actions CI`, `Acme Terraform`, `Acme Admin` and `Acme Admin (feature)`
+   applications (`az ad app list --display-name "<name>" --query "[].appId"`).
+
+Operations ignores changes to the applications' owners, so a later apply, by a person or by the
+Terraform identity, keeps them; and because the permission is declared in Terraform, no apply
+removes it. Granting `Application.ReadWrite.All` instead would make the owners unnecessary, and
+would let the Terraform identity change every application in the tenant.
 
 Its only federated subject is the `operations` GitHub environment. Create that environment in the
 repository settings with required reviewers, deployment branches limited to `main`, and an
@@ -83,7 +105,7 @@ laptop, signed in as themselves.
      `m terraform-*` sign in as whoever is logged in to `az`.
 1. After the first apply, set the repository variable `AZURE_CLIENT_ID` to `github_actions_client_id`,
    create the `operations` environment as above with `AZURE_OPERATIONS_CLIENT_ID` set to
-   `terraform_client_id`, and grant the Graph permission above.
+   `terraform_client_id`, and take the two Graph steps above.
 
 ## Admin's Entra applications
 
@@ -125,7 +147,7 @@ secret and job-operator role. In this order:
    subject, adds the roles above, removes the `main` and `environment:production` subjects from the
    Terraform identity, and creates the job-operator roles and admin's applications.
    From here on a workflow signs in only if `AZURE_CLIENT_ID` names the CI identity (step 2).
-2. **GitHub.** Create the `operations` environment and its variable, and grant the Graph permission,
+2. **GitHub.** Create the `operations` environment and its variable, and take the two Graph steps,
    as above. Check that `AZURE_CLIENT_ID` is `github_actions_client_id`; if it was set to
    `terraform_client_id`, change it, or the next deploy runs as subscription Owner.
 3. **Admin, in every workspace.** Apply admin Terraform in production (dispatch the Deployment

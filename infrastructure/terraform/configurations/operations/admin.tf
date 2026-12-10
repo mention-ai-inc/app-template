@@ -23,6 +23,10 @@ resource "azuread_application" "admin" {
   api {
     requested_access_token_version = 2
   }
+
+  lifecycle {
+    ignore_changes = [owners]
+  }
 }
 
 resource "azuread_service_principal" "admin" {

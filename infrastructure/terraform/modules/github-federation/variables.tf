@@ -31,6 +31,12 @@ variable "role_assignments" {
 
 variable "owner_object_ids" {
   type        = list(string)
-  description = "Object IDs of the directory principals that own the application and its service principal."
+  description = "Object IDs of the directory principals that own the application and its service principal when they are created. Owners added later by hand, such as the Terraform identity's service principal, are kept: Terraform ignores later changes to the application's owners."
+  default     = []
+}
+
+variable "graph_application_roles" {
+  type        = list(string)
+  description = "Ids of the Microsoft Graph application roles the application requests, declared as its required resource access. Declaring a role does not grant it: a directory administrator consents to it once, outside Terraform."
   default     = []
 }
