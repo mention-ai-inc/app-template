@@ -13,10 +13,16 @@ provider quotas and resource charges: inspect plans and review them before apply
 Run `m inspect-cloud-account` to list the configured account, accessible organizations, and open
 billing accounts before choosing the product's foundation. This command is read-only and prints no tokens.
 
-With foundation inputs set in project.json, `m bootstrap-cloud-foundation` previews the target.
-After explicitly approving cloud creation and the IAM grants below, run
+Set the foundation inputs in project.json's `cloud_values` first: `engineer_email`,
+`organization_id`, `billing_account_id`, `region`, and `operations_project_id`. The operations project
+does not exist yet, so choose its id: a new, globally unique Google Cloud project id of 6 to 30
+lowercase letters, digits and hyphens, such as `<slug>-operations-<four hex digits>`. Then
+`m bootstrap-cloud-foundation` previews the target; it names any input still missing and makes no
+cloud call until all are set. After explicitly approving cloud creation and the IAM grants below, run
 `m bootstrap-cloud-foundation -- --apply`. It records assigned folder and operations-project numbers
-and resumes existing resources in the selected folder. It enables bucket versioning without installing
+and resumes existing resources in the selected folder, finding them by name rather than by listing,
+which lags for minutes after a creation. It retries each IAM grant for up to three minutes while a new
+service account propagates, and waits up to five minutes for impersonation to work. It enables bucket versioning without installing
 a deletion lifecycle policy; review a seven-version cleanup policy separately before enabling it.
 
 Terraform cannot create the project that holds its own state, so these steps are manual. They
@@ -37,7 +43,7 @@ mirror `infrastructure/terraform/configurations/operations/README.md`.
 5. Grant yourself Service Account Token Creator on that service account and keep it for as long
    as you create feature environments or apply Terraform locally: `m create-feature-environment`
    and `m terraform-*` impersonate it. Production ships through GitHub Actions with workload
-   identity and does not need it. The grant takes a minute or two to propagate; `gcloud auth
+   identity and does not need it. The grant can take several minutes to propagate; `gcloud auth
    print-access-token --impersonate-service-account=<email>` tells you when it has.
 6. Enable these APIs on the operations project: artifactregistry, cloudbilling, cloudbuild,
    cloudresourcemanager, compute, domains, dns, iam, iamcredentials, identitytoolkit,

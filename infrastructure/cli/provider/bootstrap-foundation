@@ -1,13 +1,36 @@
 #!/bin/bash
 set -euo pipefail
 
-jq -e '.cloud == "gcp"' project.json > /dev/null
-engineer=$(jq -er '.cloud_values.engineer_email | select(length > 0)' project.json)
-organization=$(jq -er '.cloud_values.organization_id | select(length > 0)' project.json)
-billing=$(jq -er '.cloud_values.billing_account_id | select(length > 0)' project.json)
-project=$(jq -er '.cloud_values.operations_project_id | select(length > 0)' project.json)
-region=$(jq -er '.cloud_values.region | select(length > 0)' project.json)
+if ! jq -e '.cloud == "gcp"' project.json > /dev/null; then
+    echo "project.json does not select the gcp cloud." >&2
+    exit 1
+fi
 slug=$(jq -er '.slug' project.json)
+
+cloud_value() {
+    jq -r --arg key "$1" '.cloud_values[$key] // ""' project.json
+}
+
+missing=false
+for key in engineer_email organization_id billing_account_id region; do
+    if [ -z "$(cloud_value "$key")" ]; then
+        echo "Set cloud_values.$key in project.json (docs/bootstrap.md section 1)." >&2
+        missing=true
+    fi
+done
+if [ -z "$(cloud_value operations_project_id)" ]; then
+    printf 'Choose the operations project id and set it as cloud_values.operations_project_id in project.json: a new, globally unique Google Cloud project id of 6 to 30 lowercase letters, digits and hyphens, such as %s-operations-%04x (docs/bootstrap.md section 1).\n' \
+        "$slug" "$((RANDOM % 65536))" >&2
+    missing=true
+fi
+if [ "$missing" = true ]; then
+    exit 1
+fi
+engineer=$(cloud_value engineer_email)
+organization=$(cloud_value organization_id)
+billing=$(cloud_value billing_account_id)
+project=$(cloud_value operations_project_id)
+region=$(cloud_value region)
 service_account="terraform@$project.iam.gserviceaccount.com"
 bucket="$project--terraform-state"
 
@@ -58,8 +81,22 @@ save_value() {
     mv "$temporary" project.json
 }
 
+GRANT_ATTEMPTS=${GRANT_ATTEMPTS:-18}
+IDENTITY_ATTEMPTS=${IDENTITY_ATTEMPTS:-60}
+
+add_binding() {
+    local role=$1 member=$2
+    shift 2
+    local command=("$@")
+    if [ "${command[0]}" = billing ]; then
+        cloud "${command[@]}" --role="$role" --member="$member" --format=json > /dev/null
+    else
+        cloud "${command[@]}" --role="$role" --member="$member" --condition=None --format=json > /dev/null
+    fi
+}
+
 grant() {
-    local role=$1 member=$2 policy
+    local role=$1 member=$2 policy attempt
     shift 2
     local command=("$@")
     policy=$(cloud "${command[@]/add-iam-policy-binding/get-iam-policy}" --format=json)
@@ -69,11 +106,16 @@ grant() {
         echo "Verified $role for $member"
         return
     fi
-    if [ "${command[0]}" = billing ]; then
-        cloud "${command[@]}" --role="$role" --member="$member" --format=json > /dev/null
-    else
-        cloud "${command[@]}" --role="$role" --member="$member" --condition=None --format=json > /dev/null
-    fi
+    for attempt in $(seq 1 "$GRANT_ATTEMPTS"); do
+        if [ "$attempt" -eq "$GRANT_ATTEMPTS" ]; then
+            add_binding "$role" "$member" "${command[@]}"
+        elif add_binding "$role" "$member" "${command[@]}" 2> /dev/null; then
+            break
+        else
+            echo "Waiting for IAM to accept $member for $role (attempt $attempt of $GRANT_ATTEMPTS)..."
+            sleep 10
+        fi
+    done
     echo "Granted $role to $member"
 }
 
@@ -104,8 +146,7 @@ save_value folder_id "$folder"
 echo "Folder: $folder"
 
 echo "Ensuring operations project..."
-projects=$(cloud projects list --filter="projectId=$project" --format=json)
-if ! jq -e --arg project "$project" 'any(.[]; .projectId == $project)' <<< "$projects" > /dev/null; then
+if ! cloud projects describe "$project" --format=json > /dev/null 2>&1; then
     cloud projects create "$project" --folder="$folder" --name="$slug Operations" --format=json > /dev/null
 fi
 details=$(cloud projects describe "$project" --format=json)
@@ -160,8 +201,7 @@ if ! jq -e '.versioning.enabled == true' <<< "$details" > /dev/null; then
 fi
 
 echo "Ensuring Terraform service account..."
-accounts=$(cloud iam service-accounts list --format=json)
-if ! jq -e --arg email "$service_account" 'any(.[]; .email == $email)' <<< "$accounts" > /dev/null; then
+if ! cloud iam service-accounts describe "$service_account" --format=json > /dev/null 2>&1; then
     cloud iam service-accounts create terraform --display-name="Terraform"
 fi
 member="serviceAccount:$service_account"
@@ -180,15 +220,18 @@ grant roles/billing.admin "$member" billing accounts add-iam-policy-binding "$bi
 grant roles/iam.serviceAccountTokenCreator "$member" iam service-accounts add-iam-policy-binding "$service_account"
 grant roles/iam.serviceAccountTokenCreator "user:$engineer" iam service-accounts add-iam-policy-binding "$service_account"
 
-echo "Verifying impersonation; no token will be printed..."
+echo "Verifying impersonation; no token will be printed. New grants can take several minutes to propagate..."
 identity_ready=false
-for attempt in $(seq 1 12); do
+for attempt in $(seq 1 "$IDENTITY_ATTEMPTS"); do
     if cloud auth print-access-token --impersonate-service-account="$service_account" > /dev/null 2>&1 &&
         cloud storage buckets describe "gs://$bucket" --impersonate-service-account="$service_account" > /dev/null 2>&1; then
         identity_ready=true
         break
     fi
-    [ "$attempt" -eq 12 ] || sleep 5
+    if [ "$attempt" -ne "$IDENTITY_ATTEMPTS" ]; then
+        [ $((attempt % 6)) -ne 0 ] || echo "Still waiting for impersonation ($((attempt * 5)) seconds)..."
+        sleep 5
+    fi
 done
 if [ "$identity_ready" != true ]; then
     echo "Terraform identity is not ready. Check IAM and retry m bootstrap-cloud-foundation -- --apply; existing resources will be reused." >&2
