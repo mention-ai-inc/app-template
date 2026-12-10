@@ -143,3 +143,187 @@ class TestCacheEnvironment:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip().splitlines()[-1] == "TLS=true SSL= PORT=6380"
+
+
+REGISTRY_DIGEST = "sha256:" + "a" * 64
+
+
+def fake_az(*, digest: str = REGISTRY_DIGEST, failing_update: str = "") -> str:
+    return f"""case "$*" in
+    "acr repository show"*) echo "{digest}" ;;
+    "acr manifest show"*) echo "" ;;
+    "containerapp update"*"{failing_update or "never-matches"}"*) echo "update refused" >&2; exit 1 ;;
+    "containerapp job update"*"{failing_update or "never-matches"}"*) echo "update refused" >&2; exit 1 ;;
+    *) exit 0 ;;
+esac
+"""
+
+
+@pytest.fixture
+def admin(repository: Repository) -> Repository:
+    repository.copy(
+        f"{DEPLOYMENT}/deploy-admin",
+        f"{HELPERS}/container-app-name",
+        f"{HELPERS}/container-app-deployment",
+    )
+    repository.write(
+        "infrastructure/cli/_helpers/load-project-settings",
+        "export PROJECT_ENABLE_ADMIN=true\n",
+    )
+    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(f"{HELPERS}/az-extensions", "ensure_container_app_extension() { :; }\n")
+    repository.write(f"{DEPLOYMENT}/build-admin", ":\n")
+    repository.write(f"{DEPLOYMENT}/build-backfills", ":\n")
+    repository.fake("az", fake_az())
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "t"],
+        cwd=repository.root,
+        check=True,
+    )
+    return repository
+
+
+ADMIN_ENVIRONMENT = {
+    "FEATURE_ENVIRONMENT": "demo",
+    "CONTAINER_REGISTRY_NAME": "operations0000",
+    "CONTAINER_REGISTRY": "operations0000.azurecr.io",
+}
+
+
+def image_arguments(calls: list[str]) -> list[str]:
+    return [call.split("--image ")[1].split()[0] for call in calls if " update " in f" {call} " and "--image" in call]
+
+
+class TestDeployAdmin:
+    def test_every_deployable_is_pinned_once_to_the_registrys_digest(self, admin: Repository) -> None:
+        result = admin.run(f"{DEPLOYMENT}/deploy-admin", **ADMIN_ENVIRONMENT)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        images = image_arguments(admin.recorded())
+        assert sorted(images) == sorted(
+            [
+                f"operations0000.azurecr.io/demoadmin@{REGISTRY_DIGEST}",
+                f"operations0000.azurecr.io/demoadmin@{REGISTRY_DIGEST}",
+                f"operations0000.azurecr.io/demoadmin/backfills@{REGISTRY_DIGEST}",
+                f"operations0000.azurecr.io/demoadmin@{REGISTRY_DIGEST}",
+            ]
+        )
+
+    def test_an_image_the_registry_gives_no_digest_for_deploys_nothing(self, admin: Repository) -> None:
+        admin.fake("az", fake_az(digest=""))
+
+        result = admin.run(f"{DEPLOYMENT}/deploy-admin", **ADMIN_ENVIRONMENT)
+
+        assert result.returncode != 0
+        assert image_arguments(admin.recorded()) == []
+
+    def test_one_failed_deployment_fails_the_step(self, admin: Repository) -> None:
+        admin.fake("az", fake_az(failing_update="demoadmin-p-triggers"))
+
+        result = admin.run(f"{DEPLOYMENT}/deploy-admin", **ADMIN_ENVIRONMENT)
+
+        assert result.returncode != 0
+        assert len(image_arguments(admin.recorded())) == 4
+
+
+@pytest.fixture
+def deployment_helper(repository: Repository) -> Repository:
+    repository.copy(f"{HELPERS}/container-app-deployment")
+    repository.fake("az", fake_az())
+    return repository
+
+
+DEPLOYMENT_ENVIRONMENT = {"CONTAINER_REGISTRY_NAME": "operations0000", "AZURE_RESOURCE_GROUP": "feature-0000"}
+
+
+class TestContainerAppDeployment:
+    def test_a_tag_is_pinned_to_its_digest(self, deployment_helper: Repository) -> None:
+        result = deployment_helper.bash(
+            f"source {HELPERS}/container-app-deployment"
+            " && update_container_app demonotes-s-rest operations0000.azurecr.io/demoservices/notes:main ''",
+            **DEPLOYMENT_ENVIRONMENT,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert image_arguments(deployment_helper.recorded()) == [
+            f"operations0000.azurecr.io/demoservices/notes@{REGISTRY_DIGEST}"
+        ]
+
+    def test_a_pinned_image_is_deployed_as_given(self, deployment_helper: Repository) -> None:
+        pinned = f"operations0000.azurecr.io/demoadmin@{REGISTRY_DIGEST}"
+
+        result = deployment_helper.bash(
+            f"source {HELPERS}/container-app-deployment && update_container_app demoadmin-s-rest {pinned} ''",
+            **DEPLOYMENT_ENVIRONMENT,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert image_arguments(deployment_helper.recorded()) == [pinned]
+
+    def test_a_tag_without_a_digest_is_not_deployed_by_tag(self, deployment_helper: Repository) -> None:
+        deployment_helper.fake("az", fake_az(digest=""))
+
+        result = deployment_helper.bash(
+            f"source {HELPERS}/container-app-deployment"
+            " && update_container_app_job demonotes-j-purge operations0000.azurecr.io/demoservices/notes:main ''",
+            **DEPLOYMENT_ENVIRONMENT,
+        )
+
+        assert result.returncode != 0
+        assert image_arguments(deployment_helper.recorded()) == []
+
+
+SERVICE_COMPONENTS = {
+    "notes-s-rest": {"cloud_run_name": "demonotes-s-rest", "command": "run-server rest", "kind": "server"},
+    "notes-p-triggers": {"cloud_run_name": "demonotes-p-triggers", "command": "run-pool triggers", "kind": "pool"},
+    "notes-j-purge": {"cloud_run_name": "demonotes-j-purge", "command": "run-job purge", "kind": "job"},
+}
+
+
+@pytest.fixture
+def services(repository: Repository) -> Repository:
+    repository.copy(
+        f"{DEPLOYMENT}/deploy",
+        f"{HELPERS}/container-app-name",
+        f"{HELPERS}/container-app-deployment",
+    )
+    repository.write("infrastructure/cli/_helpers/load-project-settings", ":\n")
+    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(f"{HELPERS}/az-extensions", "ensure_container_app_extension() { :; }\n")
+    repository.write(f"{HELPERS}/acr-login", "acr_login() { :; }\n")
+    repository.write(
+        f"{HELPERS}/terraform-output",
+        f"terraform_output() {{ echo '{json.dumps(SERVICE_COMPONENTS)}'; }}\n",
+    )
+    repository.write(f"{DEPLOYMENT}/build-service", ":\n")
+    (repository.root / "services/notes").mkdir(parents=True)
+    repository.fake("az", fake_az())
+    return repository
+
+
+SERVICES_ENVIRONMENT = {**ADMIN_ENVIRONMENT, "CI": ""}
+
+
+class TestDeployServices:
+    def test_every_component_is_pinned_to_the_registrys_digest(self, services: Repository) -> None:
+        result = services.run(f"{DEPLOYMENT}/deploy", "notes", **SERVICES_ENVIRONMENT)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert image_arguments(services.recorded()) == [
+            f"operations0000.azurecr.io/demoservices/notes@{REGISTRY_DIGEST}"
+        ] * 3
+
+    def test_a_failed_component_fails_the_deployment(self, services: Repository) -> None:
+        services.fake("az", fake_az(failing_update="demonotes-p-triggers"))
+
+        result = services.run(f"{DEPLOYMENT}/deploy", "notes", **SERVICES_ENVIRONMENT)
+
+        assert result.returncode != 0
+
+    def test_an_image_without_a_digest_fails_the_deployment(self, services: Repository) -> None:
+        services.fake("az", fake_az(digest=""))
+
+        result = services.run(f"{DEPLOYMENT}/deploy", "notes", **SERVICES_ENVIRONMENT)
+
+        assert result.returncode != 0
+        assert image_arguments(services.recorded()) == []
