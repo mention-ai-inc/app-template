@@ -10,8 +10,29 @@ import pytest
 from mention_template import setup
 
 pytestmark = pytest.mark.skipif(
-    os.getenv("PROJECT_SETUP_REAL_EXPORTS") != "1", reason="Run m test-project-exports after syncing cloud branches"
+    os.getenv("PROJECT_SETUP_REAL_EXPORTS") != "1",
+    reason="m test-project-exports runs these: they export the local python/<cloud> leaf branches and need jq; terraform, deploy and curl are faked, so nothing reaches a cloud",
 )
+
+
+TERRAFORM_OUTPUTS = {
+    "deployable_components": {"value": {"notes-server-rest": {"path_prefix": "/rest/notes/"}}},
+    "api_fqdn": {"value": "demoapi.example.org"},
+}
+FAKE_TERRAFORM = """#!/bin/bash
+case "$1" in
+    init) exit 0 ;;
+    workspace) printf '* default\\n  %s\\n' "$FEATURE_ENVIRONMENT" ;;
+    output)
+        if [ -n "$3" ]; then
+            jq -c --arg name "$3" '.[$name].value' <<< "$TERRAFORM_OUTPUTS"
+        else
+            printf '%s\\n' "$TERRAFORM_OUTPUTS"
+        fi
+        ;;
+    *) echo "unexpected terraform $*" >&2; exit 1 ;;
+esac
+"""
 
 
 def __export_cloud(cloud: str, tmp_path: Path) -> Path:
@@ -130,6 +151,9 @@ def test_minimal_deployment_and_failures(cloud: str, failure: str, tmp_path: Pat
     curl = fakebin / "curl"
     curl.write_text('#!/bin/bash\nprintf "%s" "$HEALTH_STATUS"\n')
     curl.chmod(0o755)
+    terraform = fakebin / "terraform"
+    terraform.write_text(FAKE_TERRAFORM)
+    terraform.chmod(0o755)
     trace = tmp_path / "trace"
     env = {
         **os.environ,
@@ -139,6 +163,7 @@ def test_minimal_deployment_and_failures(cloud: str, failure: str, tmp_path: Pat
         "FAIL_DEPLOY": "yes" if failure == "deploy" else "no",
         "HEALTH_STATUS": "503" if failure == "health" else "200",
         "HEALTH_TIMEOUT_SECONDS": "0",
+        "TERRAFORM_OUTPUTS": json.dumps(TERRAFORM_OUTPUTS),
     }
     result = subprocess.run(
         [str(product / "infrastructure/cli/_bin/m"), "create-feature-environment"],
@@ -149,7 +174,7 @@ def test_minimal_deployment_and_failures(cloud: str, failure: str, tmp_path: Pat
         timeout=30,
     )
     steps = trace.read_text()
-    assert "deploy notes" in steps
+    assert "deploy notes" in steps or "deploy all" in steps
     assert "-f admin" not in steps and "-f mcp" not in steps
     assert ("-f web" in steps) == (failure != "deploy")
     assert (result.returncode == 0) == (failure == "none"), result.stderr

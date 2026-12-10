@@ -185,3 +185,35 @@ def test_the_contract_check_fails_on_a_stale_manifest(repository: Path) -> None:
     assert result.returncode == 1
     assert f"{MANIFEST} is out of date." in result.stdout
     assert json.loads((repository / MANIFEST).read_text()) == {"tools": []}
+
+
+def no_services_spec() -> dict[str, Any]:
+    return {"openapi": "3.1.0", "info": {"title": "Unified API", "version": "0.1.0"}, "paths": {}}
+
+
+def test_a_language_with_no_services_compiles_an_empty_contract_and_no_tools(repository: Path) -> None:
+    install_language(repository, no_services_spec())
+
+    compile_api(repository)
+
+    assert json.loads((repository / SPECIFICATION).read_text())["paths"] == {}
+    assert json.loads((repository / MANIFEST).read_text()) == {"tools": []}
+    assert (repository / CLIENT).is_file()
+
+
+def test_the_contract_check_passes_on_an_empty_contract(repository: Path) -> None:
+    install_language(repository, no_services_spec())
+    compile_api(repository)
+
+    result = run(repository, "infrastructure/cli/code-quality/check-api-contract")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_generator_that_prints_nothing_fails_the_compilation(repository: Path) -> None:
+    executable(repository / GENERATOR, "#!/bin/bash\nexit 0\n")
+
+    result = run(repository, "infrastructure/cli/local/compile-api")
+
+    assert result.returncode != 0
+    assert "did not print an OpenAPI document" in result.stderr

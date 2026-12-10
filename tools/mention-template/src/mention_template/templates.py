@@ -65,10 +65,7 @@ def download(snapshot: dict[str, str]) -> bytes:
 def create(language: str, cloud: str, destination: Path) -> None:
     if destination.is_symlink() or (destination.exists() and (not destination.is_dir() or any(destination.iterdir()))):
         raise ValueError("Destination must be absent or empty, and not a symlink")
-    if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", destination.name):
-        raise ValueError(
-            "The destination name must start with a lowercase letter and use letters, digits, and single hyphens"
-        )
+    setup.check_directory_name(destination)
     value = manifest()
     name = leaf(language, cloud)
     snapshot = value["snapshots"][name]

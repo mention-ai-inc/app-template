@@ -19,8 +19,10 @@ directory under `apps/` with a `pyproject.toml`. Nothing else under `apps/` is t
 
 - `pyproject.toml` names its path dependencies under `[tool.uv.sources]`, each editable:
   `control-plane` always, and `library` when the app uses the product kernel's commands and events.
-  The servers, pools and jobs are `[project.scripts]` entries named as a service's are
-  (`run-server-rest`, `run-pool-<type>s` (`executors`, `listeners`, `triggers`), `run-job-<name>`).
+  The servers, pools and jobs are `[project.scripts]` entries named as a service's are, which is the
+  command the deployment runs: `run-server-<server>` for each server, where `<server>` is its key in
+  the app's Terraform `servers` map (`run-server-rest` for `rest`), `run-pool-<type>s`
+  (`executors`, `listeners`, `triggers`) for each pool, and `run-job-<job>` for each job.
 - A command the app executes names it as its handler, as a service's command does
   (`docs/add-service.md` section 2).
 
@@ -32,7 +34,7 @@ provider into it; no hook or list needs the new name. Commit `uv.lock`: the imag
 
 Add the app to the `App` enum beside `Service` in
 `control-plane/control_plane/domain/value_objects/common.py`, with its value equal to the directory
-name. The template declares no app, so `App` starts empty. In the template this is a `main` edit.
+name. The template declares no app, so `App` starts empty.
 
 ## 3. The type checker
 
@@ -40,6 +42,12 @@ Add one `executionEnvironments` entry for the package to `[tool.pyright]` in the
 `pyproject.toml`: its root, with `extraPaths` naming each path dependency (`control-plane`, and
 `library` when it depends on it), each dependency's own `.venv/lib/python3.13/site-packages`, and its
 own. The `internal/admin` entry is the pattern.
+
+`m run-checks-backend` type-checks with the composition of the root `[tool.pyright]` and the slots'
+`pyright.json` files (`infrastructure/cli/_helpers/pyright_config.py`), so an entry works in either.
+The rule for which one: the packages the language ships, `library`, `backfills` and every service,
+are in `infrastructure/cli/language/pyright.json`; everything else, `control-plane`, `internal/*` and
+every backend app, is in the root `pyproject.toml`.
 
 ## 4. Checks and tests
 
@@ -57,14 +65,16 @@ The app needs nothing there.
 
 ## 6. Deployment
 
-The cloud branches deploy a backend app from their `apps` map in
+Add the app to the `apps` map in
 `infrastructure/terraform/configurations/services/terraform.tfvars`, shaped like a service's entry
-without triggers or document indexes, and `m deploy-<name>` builds and deploys it once
-`m terraform-services` has applied the entry.
+(`docs/add-service.md` section 4) without triggers or document indexes. `m deploy-<name>` builds and
+deploys it once `m terraform-services` has applied the entry. `m doctor` blocks while the app has no
+entry; `m check-cloud-onboarding` runs only `terraform validate` and does not notice.
 
-`m deployment-settings` puts the app's name in the Deployment workflow's `services` output beside
-the services, and a manual run takes it in the `services` input. A name that is both a service and
-an app is refused.
+`m deployment-settings` lists the app beside the services (run it outside GitHub to see the list).
+After a merge the Deployment workflow deploys it with `m deploy-changes` when its files or the shared
+kernel changed, and a manual run takes its name in the `services` input. A name that is both a
+service and an app is refused.
 
 ## 7. Verify
 

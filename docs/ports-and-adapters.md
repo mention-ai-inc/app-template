@@ -310,9 +310,12 @@ had never run.
 declared partition key moves no data. Doing it properly changes collection layout, which the GCP
 branch's Eventarc triggers are keyed on, so it belongs with the Cosmos adapter.
 
-**There is no emulator.** Nothing in the repository runs one, and CI runs only `m init` and
-`m run-checks`. Stage 5 cannot check GCP against an emulator without first introducing one, which is
-CI work on a cloud branch.
+**Provider suites run against emulators where one exists.** `main`'s pull-request checks run
+`m init`, the setup, launcher and export tests, `m check-agent-parity`, `m check-api-contract` and
+`m run-checks`. Each cloud branch's pull-request checks also run `m run-tests-backend`, which runs
+its provider suite: AWS's against a moto server, GCP's Firestore conformance against the Firestore
+emulator when one is available; and with a feature environment they create it and run
+`m validate-data` against it.
 
 ## 8. Risks and follow-ups
 

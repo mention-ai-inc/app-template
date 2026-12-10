@@ -30,7 +30,14 @@ def test_operation_ids_are_the_route_names() -> None:
 
     assert schema["paths"]["/rest/widgets/widgets"]["get"]["operationId"] == "list_widgets"
     assert schema["paths"]["/rest/widgets/widgets"]["post"]["operationId"] == "create_widget"
-    assert schema["paths"]["/rest/widgets/health"]["get"]["operationId"] == "health"
+
+
+def test_the_health_route_is_served_but_is_not_part_of_the_api_contract() -> None:
+    schema = __schema()
+
+    assert "/rest/widgets/health" not in schema["paths"]
+    assert "HealthResponse" not in schema["components"]["schemas"]
+    assert any(getattr(route, "path", None) == "/rest/widgets/health" for route in __app().routes)
 
 
 def test_operations_carry_their_explicit_summaries_and_tags() -> None:
@@ -38,8 +45,6 @@ def test_operations_carry_their_explicit_summaries_and_tags() -> None:
 
     assert schema["paths"]["/rest/widgets/widgets"]["get"]["summary"] == "List widgets"
     assert schema["paths"]["/rest/widgets/widgets"]["get"]["tags"] == ["Widgets"]
-    assert schema["paths"]["/rest/widgets/health"]["get"]["summary"] == "Health"
-    assert schema["paths"]["/rest/widgets/health"]["get"]["tags"] == ["Health"]
 
 
 def test_a_post_answers_200_and_no_validation_error_response() -> None:

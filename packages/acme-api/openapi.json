@@ -31,16 +31,6 @@
         ],
         "type": "object"
       },
-      "HealthResponse": {
-        "properties": {
-          "status": {
-            "const": "ok",
-            "default": "ok",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "ListNotesResponse": {
         "properties": {
           "notes": {
@@ -135,27 +125,6 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/rest/notes/health": {
-      "get": {
-        "operationId": "health",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HealthResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Health",
-        "tags": [
-          "Health"
-        ]
-      }
-    },
     "/rest/notes/notes": {
       "get": {
         "operationId": "list_notes",
