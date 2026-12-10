@@ -92,8 +92,8 @@ than widening a shared one. Each `executors` entry is still its own queue, so pe
 limits, retries, and backoff stay per command.
 
 `m doctor` blocks while a service has no entry, or an entry names a service that no longer exists.
-`m check-cloud-onboarding` does not catch that: it runs `terraform validate`, which accepts a map
-with a service missing. `m terraform-services` must apply before the first `m deploy-<name>`. The
+`m check-cloud-onboarding` checks that the entries themselves are well formed, not that every
+service has one. `m terraform-services` must apply before the first `m deploy-<name>`. The
 deploy script reads the deployable components from Terraform output and refuses to run without them.
 
 ## 5. Production workflow
