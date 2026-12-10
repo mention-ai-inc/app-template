@@ -145,7 +145,8 @@ over `httpx.ASGITransport`, at the path the cloud would have called.
 - A listener message is the SNS notification, posted through unchanged for `SnsMessageParser`.
   `SnsEventBus.delivered_attributes` reads the same notification with `SnsNotification` for the
   shared error handler, `Binary` attributes decoded by `SnsMessageAttribute.text()` as the parser
-  decodes them (`docs/ports-and-adapters.md`, section 12).
+  decodes them (`docs/ports-and-adapters.md`, section 12). A body it cannot read, including a
+  `Binary` attribute that is not base64 of UTF-8 text, answers no attributes rather than raising.
 - A trigger message is an EventBridge Pipes batch of DynamoDB stream records, so the driver posts
   each record separately and keeps the message until every one of them is accepted.
 
@@ -153,8 +154,34 @@ A request through the ALB carries `X-Amzn-Trace-Id`; `AwsRuntimeContext.request_
 `Root`.
 
 A message is deleted only after the route answers 2xx; anything else leaves it for redrive to the
-dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS can drain a task, and
-`CONTAINER_CONCURRENCY` bounds how many messages are in flight.
+dead-letter queue the Terraform provisions. `CONTAINER_CONCURRENCY` bounds how many messages are in
+flight.
+
+From the moment a message is received until its handler finishes, the driver keeps it invisible:
+every third of the queue's `VisibilityTimeout` (read once per queue with `GetQueueAttributes`) it
+calls `ChangeMessageVisibility` to push the timeout out again. So a message waiting for one of the
+`CONTAINER_CONCURRENCY` slots, or a handler that runs longer than the queue's timeout, is never
+received a second time while the first run is still going, and never climbs towards the queue's
+`maxReceiveCount` while it waits. The extensions stop when the handler finishes; a message that
+was not deleted then reappears within one visibility timeout, as before. SQS caps a message's total
+invisibility at twelve hours from its first receipt.
+
+`HANDLER_TIMEOUT` is enforced by the driver, not by HTTP: `httpx.ASGITransport` applies no timeout,
+so each attempt runs under `asyncio.timeout(HANDLER_TIMEOUT)`. A handler that overruns is cancelled
+and its message left for redelivery. Cancellation reaches an `async def` route; a plain `def` route
+runs in a worker thread, which the driver stops waiting for but cannot stop.
+
+`SIGTERM` stops the pollers so ECS can drain a task. A poller does not abandon a long poll that is
+already waiting: SQS may hand messages to a request whose caller has gone, and those would stay
+hidden for a visibility timeout and use up a receive. It lets the receive return, within the
+20-second wait, handles what it returned, and then exits. The pool module gives a stopping task 120 seconds, the
+most Fargate allows, before ECS kills it; a handler still running then is cut off and its message
+delivered again.
+
+An SQS call that fails never stops the pool. A failed receive is logged and that queue's poller
+pauses, from one second doubling up to twenty, before it receives again; the other queues carry on.
+A failed delete is logged and the message is delivered again once its visibility runs out, which
+executors and listeners already tolerate.
 
 ## Where AWS cannot keep the port's promise
 

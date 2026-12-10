@@ -2,17 +2,21 @@ import asyncio
 import json
 import signal
 import uuid
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from conftest import REGION
 from fastapi import FastAPI, Request, Response
 
 from control_plane._testutils.deployables import a_service
 from control_plane.conventions import COMMAND_PATH_PREFIX, EVENT_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError
+from control_plane_provider_aws import pools
 from control_plane_provider_aws.messaging import SqsTaskQueue
 from control_plane_provider_aws.pools import SqsPoolDriver
 
@@ -30,6 +34,8 @@ class Pool:
         self.triggers: list[Any] = []
         self.refuse = False
         self.refusals = 0
+        self.held: asyncio.Event | None = None
+        self.abandoned = 0
 
         @self.app.post(f"{COMMAND_PATH_PREFIX}/summarize_note", name="summarize_note")
         async def summarize_note(request: Request) -> Response:
@@ -41,6 +47,12 @@ class Pool:
                     "attempt": SqsTaskQueue().delivery_attempt(request.headers),
                 }
             )
+            if self.held is not None:
+                try:
+                    await self.held.wait()
+                except asyncio.CancelledError:
+                    self.abandoned += 1
+                    raise
             if self.refusals > 0:
                 self.refusals -= 1
                 return Response(status_code=503)
@@ -64,6 +76,11 @@ def sqs(moto_endpoint: str) -> Any:
     return boto3.client("sqs", endpoint_url=moto_endpoint, region_name=REGION)  # pyright: ignore[reportUnknownMemberType]
 
 
+@pytest.fixture(autouse=True)
+def short_receive_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pools, "RECEIVE_WAIT_SECONDS", 1)
+
+
 @pytest.fixture
 def queues(sqs: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     suffix = uuid.uuid4().hex
@@ -82,7 +99,7 @@ async def _drain_pool(pool: Pool, *, until: Any) -> None:
     driver = asyncio.ensure_future(SqsPoolDriver()(app=pool.app, routes=pool.routes))
 
     async def _wait() -> None:
-        while not until():
+        while not until() and not driver.done():
             await asyncio.sleep(0.05)
 
     try:
@@ -90,6 +107,49 @@ async def _drain_pool(pool: Pool, *, until: Any) -> None:
     finally:
         signal.raise_signal(signal.SIGTERM)
         await asyncio.wait_for(driver, timeout=DRAIN_TIMEOUT_SECONDS)
+
+
+class FailingSqs:
+    def __init__(self, opened: Any, *, operation: str, fails: Callable[[], bool]) -> None:
+        self._opened = opened
+        self._operation = operation
+        self._fails = fails
+
+    def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self._opened, name)
+        if name != self._operation:
+            return attribute
+
+        async def call(**keywords: Any) -> Any:
+            if self._fails():
+                raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "Rate exceeded"}}, name)
+            return await attribute(**keywords)
+
+        return call
+
+
+def _fail_sqs(monkeypatch: pytest.MonkeyPatch, *, operation: str, times: int) -> None:
+    opening = pools.client
+    remaining = [times]
+
+    def fails() -> bool:
+        remaining[0] -= 1
+        return remaining[0] >= 0
+
+    @asynccontextmanager
+    async def failing(service_name: str, /, **keywords: Any) -> AsyncGenerator[Any]:
+        async with opening(service_name, **keywords) as opened:
+            yield FailingSqs(opened, operation=operation, fails=fails)
+
+    monkeypatch.setattr(pools, "client", failing)
+
+
+async def _competing_receive(sqs: Any, queue_url: str, *, once: Callable[[], bool], after: float) -> list[Any]:
+    while not once():
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(after)
+    received = await asyncio.to_thread(sqs.receive_message, QueueUrl=queue_url, WaitTimeSeconds=0)
+    return list(received.get("Messages", []))
 
 
 def _remaining(sqs: Any, queue_url: str) -> int:
@@ -261,3 +321,123 @@ class TestReplayingThePush:
         await _drain_pool(pool, until=lambda: len(pool.triggers) == 2)
 
         assert pool.triggers == records
+
+
+class TestSurvivingSqsFailures:
+    async def test_a_message_whose_delete_fails_leaves_the_pool_handling_the_others(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pool = Pool()
+        _fail_sqs(monkeypatch, operation="delete_message", times=1)
+        for note_id in ("note_1", "note_2", "note_3"):
+            sqs.send_message(
+                QueueUrl=queues["executor"],
+                MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {"note_id": note_id}}),
+            )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 3 and _remaining(sqs, queues["executor"]) == 1)
+
+        assert sorted(command["body"]["note_id"] for command in pool.commands) == ["note_1", "note_2", "note_3"]
+        assert _remaining(sqs, queues["executor"]) == 1
+
+    async def test_a_receive_that_fails_is_retried_after_a_pause(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(pools, "RECEIVE_RETRY_SECONDS", 0.05)
+        pool = Pool()
+        _fail_sqs(monkeypatch, operation="receive_message", times=3)
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {"note_id": "note_1"}}),
+        )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
+
+        assert pool.commands[0]["body"] == {"note_id": "note_1"}
+
+
+class TestKeepingMessagesInvisible:
+    async def test_a_message_being_handled_stays_invisible_past_its_visibility_timeout(
+        self, sqs: Any, queues: dict[str, str]
+    ) -> None:
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "2"})
+        pool = Pool()
+        held = pool.held = asyncio.Event()
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+
+        competing = asyncio.ensure_future(
+            _competing_receive(sqs, queues["executor"], once=lambda: len(pool.commands) == 1, after=3)
+        )
+        competing.add_done_callback(lambda _: held.set())
+        await _drain_pool(pool, until=lambda: competing.done() and _remaining(sqs, queues["executor"]) == 0)
+
+        assert competing.result() == []
+        assert len(pool.commands) == 1
+
+    async def test_a_message_waiting_for_a_free_handler_stays_invisible_past_its_visibility_timeout(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CONTAINER_CONCURRENCY", "1")
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "2"})
+        pool = Pool()
+        held = pool.held = asyncio.Event()
+        sqs.send_message_batch(
+            QueueUrl=queues["executor"],
+            Entries=[
+                {
+                    "Id": note_id,
+                    "MessageBody": json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+                }
+                for note_id in ("note_1", "note_2")
+            ],
+        )
+
+        competing = asyncio.ensure_future(
+            _competing_receive(sqs, queues["executor"], once=lambda: len(pool.commands) == 1, after=3)
+        )
+        competing.add_done_callback(lambda _: held.set())
+        await _drain_pool(pool, until=lambda: competing.done() and _remaining(sqs, queues["executor"]) == 0)
+
+        assert competing.result() == []
+        assert len(pool.commands) == 2
+
+    async def test_a_handler_that_outlives_the_handler_timeout_is_abandoned_and_its_message_delivered_again(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HANDLER_TIMEOUT", "0.5")
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "1"})
+        pool = Pool()
+        pool.held = asyncio.Event()
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 2)
+
+        assert [command["attempt"] for command in pool.commands] == [1, 2]
+        assert pool.abandoned == 2
+
+
+class TestStopping:
+    async def test_a_message_received_while_the_pool_stops_is_handled_before_it_exits(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(pools, "RECEIVE_WAIT_SECONDS", 3)
+        pool = Pool()
+        driver = asyncio.ensure_future(SqsPoolDriver()(app=pool.app, routes=pool.routes))
+        await asyncio.sleep(0.5)
+
+        signal.raise_signal(signal.SIGTERM)
+        await asyncio.to_thread(
+            sqs.send_message,
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+        await asyncio.wait_for(driver, timeout=DRAIN_TIMEOUT_SECONDS)
+
+        assert len(pool.commands) == 1
+        assert _remaining(sqs, queues["executor"]) == 0

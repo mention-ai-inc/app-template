@@ -1,7 +1,7 @@
 import base64
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from control_plane.application.events import MessageParser
 from control_plane.application.ports.eventbus import InboundEvent
@@ -48,5 +48,5 @@ class SnsMessageParser[DataT: EventPayload](MessageParser[DataT]):
 def delivered_attributes(body: bytes, /) -> dict[str, str]:
     try:
         return SnsNotification.model_validate_json(body).attribute_texts()
-    except ValidationError:
+    except ValueError:
         return {}
