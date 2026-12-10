@@ -29,7 +29,9 @@ NOTHING_CHANGED: dict[str, object] = {
 }
 
 
-def deploy(tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps: list[str]) -> tuple[str, str]:
+def run_deploy(
+    tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps: list[str], detection: str | None = None
+) -> subprocess.CompletedProcess[str]:
     for relative in COPIED:
         destination = tmp_path / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -39,7 +41,7 @@ def deploy(tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps:
         "print('export PRODUCTION_PROJECT_ID=example-production FEATURE_PROJECT_ID=example-feature "
         "OPERATIONS_PROJECT_ID=example-operations PROJECT_ENABLE_WEB=false PROJECT_ENABLE_MCP=false')\n"
     )
-    (helpers / "get_changed.py").write_text(f"print({json.dumps(json.dumps(changed))})\n")
+    (helpers / "get_changed.py").write_text(detection or f"print({json.dumps(json.dumps(changed))})\n")
     (tmp_path / "infrastructure/terraform/configurations/services/.terraform").mkdir(parents=True)
     (tmp_path / "services/notes").mkdir(parents=True)
     (tmp_path / "apps/web").mkdir(parents=True)
@@ -66,7 +68,7 @@ def deploy(tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps:
         (binary / name).write_text(f"#!/bin/bash\n{body}\n")
         (binary / name).chmod(0o755)
     subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
-    result = subprocess.run(
+    return subprocess.run(
         ["bash", "infrastructure/cli/provider/deployment/deploy", *arguments],
         cwd=tmp_path,
         env={
@@ -79,7 +81,12 @@ def deploy(tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps:
         capture_output=True,
         text=True,
     )
+
+
+def deploy(tmp_path: Path, *arguments: str, changed: Mapping[str, object], apps: list[str]) -> tuple[str, str]:
+    result = run_deploy(tmp_path, *arguments, changed=changed, apps=apps)
     assert result.returncode == 0, result.stdout + result.stderr
+    trace = tmp_path / "trace"
     return result.stdout, trace.read_text() if trace.exists() else ""
 
 
@@ -88,6 +95,24 @@ def test_nothing_changed_and_no_apps_deploys_nothing(tmp_path: Path) -> None:
 
     assert "No changes found" in output
     assert trace == ""
+
+
+@pytest.mark.parametrize(
+    "detection",
+    [
+        "import sys\nsys.exit('cannot compare to demo-deployed')\n",
+        "print('not json')\n",
+    ],
+)
+def test_a_failed_change_detection_fails_the_deploy_instead_of_deploying_nothing(
+    tmp_path: Path, detection: str
+) -> None:
+    result = run_deploy(tmp_path, changed=NOTHING_CHANGED, apps=[], detection=detection)
+
+    assert result.returncode != 0
+    assert "No changes found" not in result.stdout
+    assert "could not work out what changed" in result.stderr
+    assert not (tmp_path / "trace").exists()
 
 
 def test_a_changed_app_builds_from_the_apps_recipe_and_deploys_its_components(tmp_path: Path) -> None:
