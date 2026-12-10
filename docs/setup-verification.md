@@ -165,3 +165,19 @@ and each cloud archive matches the hash in the release manifest. Installation fr
 index outside this checkout returned `mention-template 0.1.0b3`. The published launcher was not run
 through to a generated product, because it starts an agent session; that path is covered by the
 installed-release suite before publication.
+
+## 0.1.0b4 candidate — December 10, 2026
+
+Launcher `0.1.0b4` pins leaves that add, after `0.1.0b3`: field updates of an absent document are
+not found on every provider; the backfill and seed jobs audit their own runs, so an operator's laptop
+needs no Clerk secret or data role; on Azure a change-feed item its trigger keeps refusing is parked
+after five consecutive failures, and a failed Service Bus delivery waits a growing delay before it is
+retried; no workflow takes `GEMINI_API_KEY` from a repository secret.
+
+Before publication, on macOS: checks and every backend suite passed on all three leaves; the provider
+suites ran against emulators (GCP 278 on the Firestore emulator, none skipped; AWS 345 on moto, 12
+skipped for jobs; Azure 479 on the Cosmos emulator and Azurite, 26 skipped for Service Bus, Key Vault
+and blob signing); project setup 265; real exports 12; a product generated from each leaf applied its
+configuration, reported zero changes on the next preview, and passed its own checks. None of these
+changes has run in a live account: whether an Azure job execution names who started it, the Service
+Bus hold under a real lock, and parked change-feed records under admin's role are unverified.
