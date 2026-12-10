@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import httpx
+from azure.core.async_paging import AsyncPageIterator
 from azure.cosmos.aio import ContainerProxy
 from azure.servicebus import ServiceBusReceivedMessage, ServiceBusSubQueue
 from azure.servicebus.aio import AutoLockRenewer, ServiceBusReceiver
@@ -33,6 +34,9 @@ MAX_CONCURRENT_MESSAGES = 8
 MAX_LOCK_RENEWAL_SECONDS = 3600
 RECEIVE_WAIT_SECONDS = 5
 CHANGE_FEED_POLL_SECONDS = 2
+CHANGE_FEED_MAX_BACKOFF_SECONDS = 60
+CHANGE_FEED_PAGE_SIZE = 100
+LEASE_RENEWAL_SECONDS = 10
 DRAIN_TIMEOUT_SECONDS = 30
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
@@ -55,6 +59,24 @@ class ChangeFeedSource:
     container_name: str
     lease_container_name: str
     document_type: str
+
+
+class ChangeDeliveryError(Exception):
+    def __init__(self, *, item_id: str, reason: str) -> None:
+        super().__init__(f"{item_id}: {reason}")
+        self.item_id = item_id
+        self.reason = reason
+
+
+def change_feed_backoff_seconds(consecutive_failures: int, /) -> float:
+    return min(CHANGE_FEED_POLL_SECONDS * 2 ** (consecutive_failures - 1), CHANGE_FEED_MAX_BACKOFF_SECONDS)
+
+
+async def pause(stopping: asyncio.Event, seconds: float, /) -> None:
+    try:
+        await asyncio.wait_for(stopping.wait(), timeout=seconds)
+    except TimeoutError:
+        return
 
 
 def decode_property(value: Any, /) -> str:
@@ -144,7 +166,7 @@ class AzurePoolDriver:
             headers = cast(dict[str, str], json.loads(properties.get(HEADERS_PROPERTY, "{}")))
             query = "&".join(f"{key}={value}" for key, value in params.items())
             path = f"{source.path}?{query}" if query else source.path
-            delivery_count = max(message.delivery_count or 1, 1)
+            delivery_count = (message.delivery_count or 0) + 1
             return (
                 path,
                 read_body(message),
@@ -338,46 +360,114 @@ class AzurePoolDriver:
         lease = ChangeFeedLease(
             container=AzureClients.container(source.lease_container_name), lease_id=source.route_name
         )
+        failing_item_id: str | None = None
+        consecutive_failures = 0
+        consecutive_errors = 0
 
         try:
             while not stopping.is_set():
-                if not lease.held and not await lease.acquire():
-                    await asyncio.sleep(CHANGE_FEED_POLL_SECONDS)
-                    continue
                 try:
+                    if not lease.held and not await lease.acquire():
+                        await pause(stopping, CHANGE_FEED_POLL_SECONDS)
+                        continue
                     delivered = await self.__deliver_changes(
-                        client=client, container=container, source=source, lease=lease
+                        client=client, container=container, source=source, lease=lease, stopping=stopping
                     )
                 except LeaseLostError:
                     logger.info(f"{source.route_name} lost its change feed lease to another replica")
                     continue
+                except ChangeDeliveryError as error:
+                    consecutive_failures = consecutive_failures + 1 if error.item_id == failing_item_id else 1
+                    failing_item_id = error.item_id
+                    logger.error(
+                        f"{source.route_name} could not deliver change feed item {error.item_id} ({error.reason}); "
+                        f"{consecutive_failures} consecutive failures. The trigger retries it and delivers nothing "
+                        "after it until it succeeds."
+                    )
+                    await pause(stopping, change_feed_backoff_seconds(consecutive_failures))
+                    continue
+                except Exception as error:
+                    consecutive_errors += 1
+                    logger.error(
+                        f"{source.route_name} could not read its change feed or lease ({error}); "
+                        f"{consecutive_errors} consecutive errors. The trigger tries again."
+                    )
+                    await pause(stopping, change_feed_backoff_seconds(consecutive_errors))
+                    continue
+                failing_item_id, consecutive_failures, consecutive_errors = None, 0, 0
                 if delivered == 0:
-                    await asyncio.sleep(CHANGE_FEED_POLL_SECONDS)
+                    await pause(stopping, CHANGE_FEED_POLL_SECONDS)
         finally:
-            await lease.release()
+            try:
+                await lease.release()
+            except Exception as error:
+                logger.warning(f"{source.route_name} could not release its change feed lease: {error}")
 
     async def __deliver_changes(
-        self, *, client: httpx.AsyncClient, container: ContainerProxy, source: ChangeFeedSource, lease: ChangeFeedLease
+        self,
+        *,
+        client: httpx.AsyncClient,
+        container: ContainerProxy,
+        source: ChangeFeedSource,
+        lease: ChangeFeedLease,
+        stopping: asyncio.Event,
+    ) -> int:
+        await lease.renew()
+        heartbeat = asyncio.create_task(self.__renew_while_delivering(lease=lease, source=source))
+        try:
+            return await self.__deliver_pages(
+                client=client, container=container, source=source, lease=lease, stopping=stopping
+            )
+        finally:
+            heartbeat.cancel()
+            await asyncio.wait([heartbeat])
+
+    async def __renew_while_delivering(self, *, lease: ChangeFeedLease, source: ChangeFeedSource) -> None:
+        while lease.held:
+            await asyncio.sleep(LEASE_RENEWAL_SECONDS)
+            try:
+                await lease.renew()
+            except LeaseLostError:
+                return
+            except Exception as error:
+                logger.warning(f"{source.route_name} could not renew its change feed lease; retrying: {error}")
+
+    async def __deliver_pages(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        container: ContainerProxy,
+        source: ChangeFeedSource,
+        lease: ChangeFeedLease,
+        stopping: asyncio.Event,
     ) -> int:
         continuation = lease.continuation
         feed = (
-            container.query_items_change_feed(continuation=continuation)
+            container.query_items_change_feed(continuation=continuation, max_item_count=CHANGE_FEED_PAGE_SIZE)
             if continuation is not None
-            else container.query_items_change_feed(start_time="Beginning")
+            else container.query_items_change_feed(start_time="Beginning", max_item_count=CHANGE_FEED_PAGE_SIZE)
         )
 
         delivered = 0
-        async for item in feed:
-            if item.get(DOCUMENT_TYPE_FIELD) != source.document_type:
-                continue
-            response = await client.post(source.path, json=item)
-            if not response.is_success:
-                logger.error(f"{source.route_name} returned {response.status_code}; the change feed will retry")
-                await lease.record(continuation)
-                return delivered
-            delivered += 1
-
-        await lease.record(
-            cast(str | None, container.client_connection.last_response_headers.get("etag", continuation))
-        )
+        pages = cast(AsyncPageIterator[dict[str, Any]], feed.by_page())
+        async for page in pages:
+            async for item in page:
+                if stopping.is_set():
+                    return delivered
+                if not lease.held:
+                    raise LeaseLostError(source.route_name)
+                if item.get(DOCUMENT_TYPE_FIELD) != source.document_type:
+                    continue
+                try:
+                    response = await client.post(source.path, json=item)
+                except Exception as error:
+                    raise ChangeDeliveryError(
+                        item_id=str(item.get("id")), reason=f"the trigger raised {type(error).__name__}: {error}"
+                    ) from error
+                if not response.is_success:
+                    raise ChangeDeliveryError(
+                        item_id=str(item.get("id")), reason=f"the trigger returned {response.status_code}"
+                    )
+                delivered += 1
+            await lease.record(pages.continuation_token)
         return delivered

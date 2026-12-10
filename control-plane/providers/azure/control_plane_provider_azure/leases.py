@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -40,6 +41,7 @@ class ChangeFeedLease:
         self.__owner = owner or uuid.uuid4().hex
         self.__now = now
         self.__etag: str | None = None
+        self.__writing = asyncio.Lock()
         self.continuation: str | None = None
 
     @property
@@ -64,18 +66,23 @@ class ChangeFeedLease:
         return True
 
     async def record(self, continuation: str | None, /) -> None:
-        if self.__etag is None:
-            raise LeaseLostError(self.__lease_id)
-        await self.__replace(continuation=continuation, owner=self.__owner, etag=self.__etag)
+        async with self.__writing:
+            if self.__etag is None:
+                raise LeaseLostError(self.__lease_id)
+            await self.__replace(continuation=continuation, owner=self.__owner, etag=self.__etag)
+
+    async def renew(self) -> None:
+        await self.record(self.continuation)
 
     async def release(self) -> None:
-        if self.__etag is None:
-            return
-        try:
-            await self.__replace(continuation=self.continuation, owner=None, etag=self.__etag)
-        except LeaseLostError:
-            pass
-        self.__etag = None
+        async with self.__writing:
+            if self.__etag is None:
+                return
+            try:
+                await self.__replace(continuation=self.continuation, owner=None, etag=self.__etag)
+            except LeaseLostError:
+                pass
+            self.__etag = None
 
     def __available(self, current: dict[str, Any], /) -> bool:
         owner = current.get(OWNER_FIELD)

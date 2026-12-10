@@ -164,6 +164,20 @@ class TestFieldUpdates:
 
         assert operations == [{"op": "set", "path": "/tags", "value": ["y"]}]
 
+    def test_an_array_union_of_a_datetime_already_stored_does_not_add_it_again(self) -> None:
+        stored = {"seen_at": [EXPIRES_AT.isoformat()]}
+
+        operations = to_patch_operations({"seen_at": ArrayUnion([EXPIRES_AT, NOW])}, item=stored, now=NOW)
+
+        assert operations == [{"op": "set", "path": "/seen_at", "value": [EXPIRES_AT.isoformat(), NOW.isoformat()]}]
+
+    def test_an_array_remove_of_a_datetime_drops_its_stored_form(self) -> None:
+        stored = {"seen_at": [EXPIRES_AT.isoformat(), NOW.isoformat()]}
+
+        operations = to_patch_operations({"seen_at": ArrayRemove([EXPIRES_AT])}, item=stored, now=NOW)
+
+        assert operations == [{"op": "set", "path": "/seen_at", "value": [NOW.isoformat()]}]
+
 
 class TestExpiry:
     def test_the_expiry_becomes_whole_seconds_to_live_beside_the_absolute_instant(self) -> None:

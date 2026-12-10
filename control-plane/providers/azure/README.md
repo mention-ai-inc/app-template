@@ -62,18 +62,27 @@ batch on the item (inside a unit of work they join its batch, and count towards 
 the Linux emulator does not enforce the 10. A patch that finds the item gone raises
 `RESOURCE_NOT_FOUND`, and any other refusal is translated as a commit's is. `Increment` is Cosmos's own `incr`
 operation, so concurrent increments all land. Cosmos has no patch that adds a value only when it is
-absent or removes one by value, so `ArrayUnion` and `ArrayRemove` are computed from the item as read
-and the array is set whole under the item's `_etag`. `mutate_fields` sends that patch with `if-match`
-and, on 412, reads the item again and recomputes, up to 10 attempts; a writer that fails one attempt
-lost it to another writer's success, so 10 writers racing on one item all land, and one that loses
-all 10 raises `TRANSACTION_CONFLICT` with nothing written. Inside a unit of work `update_fields`
+absent or removes one by value, so `ArrayUnion` and `ArrayRemove` are computed from the item as read,
+comparing the caller's values in the form they are stored in (a `datetime` as its ISO string), and
+the array is set whole under the item's `_etag`. A patch that carries `/ttl` or `/expiresAt` depends
+on the read too, because the seconds it sets come from the `expiresAt` it read, and a writer that
+moved or cleared the expiry in between would otherwise have its `ttl` replaced by the stale one and
+the item purged early; so it is sent under the item's `_etag` as well. A patch of an item that never
+expires and holds no array update (an `Increment` of it, say) stays unconditional. `mutate_fields`
+sends a conditional patch with `if-match` and, on 412, reads the item again and recomputes, up to 10
+attempts; a writer that fails one attempt lost it to another writer's success, so 10 writers racing
+on one item all land, and one that loses all 10 raises `TRANSACTION_CONFLICT` with nothing written.
+Inside a unit of work a conditional `update_fields`
 records the `_etag` it read as the block's read of the item (unless the block read it first, whose
 etag stands), so the batch carries it and a change underneath aborts the commit with
 `TRANSACTION_CONFLICT`, for the block to be run again, as any read the block writes back does. Several
 writes to one document in one unit of work compose in order:
 each `update_fields` is computed against the item as the earlier writes in the block leave it, and its
 operations join the earlier patch (a later `set` of a field wins, and the composed patch keeps the
-first etag either carried) or are applied to an earlier upsert's body. A filter, sort or cursor on `ttl` is translated to
+first etag either carried) or are applied to an earlier upsert's body. A patch cannot create an item,
+so `update_fields` of a document that is absent, or that the block itself deleted, raises
+`RESOURCE_NOT_FOUND` and the block writes nothing, as a Firestore commit that updates a deleted
+document fails (the `local` and AWS adapters instead recreate it holding only the updated fields). A filter, sort or cursor on `ttl` is translated to
 `expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
 is converted to the native form the next time it is written; until then Cosmos does not expire it.
 
@@ -118,13 +127,39 @@ returns a driver that receives from the queue or subscription, then replays the 
 arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handlers, dependencies,
 `publish_command_result` and the exception wrapping all run unchanged.
 
+**A trigger delivers its change feed in order, one page at a time.** The pool reads the feed in pages
+of 100 with `by_page()` and posts each item of the trigger's `documentType` to the trigger route.
+Once every item of a page is delivered it records that page's continuation token (the page
+iterator's `continuation_token`) in the lease, so progress is durable from the first page. A post
+that fails stops the batch: the pool logs an error naming the trigger, the item id and how many times
+in a row that item has failed, waits (twice the poll interval of 2 seconds per consecutive failure,
+at most 60 seconds, back to 2 once an item is delivered), and reads again from the last recorded
+page, so the items of the failed page that were delivered before it are sent again. Nothing parks
+or dead-letters a change: an item that never succeeds blocks its trigger, and everything after it,
+until the handler accepts it or someone intervenes, and the error log is how that shows.
+
+While a batch is being delivered the pool renews the lease every 10 seconds, under its etag, so a
+handler that runs longer than the lease's 30-second expiry does not let another replica take over.
+Renewals and recorded continuations share one lock, so neither sends a stale etag. Before each item
+the pool checks that it still holds the lease and that it is not stopping; a replica that lost the
+lease, or is stopping, delivers nothing after the item in flight and records nothing for the
+unfinished page.
+
+A handler that raises rather than answering counts as a failed post. Any other error reading the
+feed or the lease (a Cosmos DB refusal other than the 412 and 404 that mean the lease was lost, a
+dropped connection) is logged with its count of consecutive errors and retried with the same backoff;
+none of them ends the pool, which stops only when it is told to.
+
 **A delivery's context is read back by the provider** (`docs/ports-and-adapters.md`, section 12).
 A listener's post is the flat `data`/`attributes`/`message_id`/`publish_time` body the driver builds;
 `ServiceBusEventBus.delivered_attributes` reads it with `ServiceBusMessageBody`, the model
 `ServiceBusMessageParser` takes, so the shared error handler keeps a failing listener's actor,
-correlation id, causation id and organization id. A command's post carries the message's
-`delivery_count` as `x-servicebus-delivery-count`, which `ServiceBusTaskQueue.delivery_attempt`
-reads as its attempt; the driver used to send Cloud Tasks' `x-cloudtasks-taskretrycount` instead.
+correlation id, causation id and organization id. A command's post carries its attempt as
+`x-servicebus-delivery-count`, which `ServiceBusTaskQueue.delivery_attempt` reads back. The Python
+SDK's `delivery_count` is the AMQP header's count of earlier deliveries, 0 on the first, so the
+driver sends it plus one: the first delivery is attempt 1 and the Nth is attempt N, the count Service
+Bus compares with the queue's `max_delivery_count` (`max_task_attempts`) before it dead-letters. The
+driver used to send Cloud Tasks' `x-cloudtasks-taskretrycount` instead.
 `AzureRuntimeContext.request_trace_id` answers Front Door's `X-Azure-Ref`.
 `tests/test_conformance_delivered_attributes.py` runs `TestDeliveredAttributes` with no namespace:
 it captures what `ServiceBusEventBus.publish` sends and turns each message into the listener's post

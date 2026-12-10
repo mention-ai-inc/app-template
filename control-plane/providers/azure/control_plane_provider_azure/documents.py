@@ -238,6 +238,13 @@ def holds_array_updates(field_updates: dict[str, FieldUpdate], /) -> bool:
     return any(isinstance(update, (ArrayUnion, ArrayRemove)) for update in field_updates.values())
 
 
+def depends_on_the_read(field_updates: dict[str, FieldUpdate], patch_operations: list[dict[str, Any]], /) -> bool:
+    expiry_paths = {f"/{EXPIRY_FIELD}", f"/{EXPIRES_AT_FIELD}"}
+    return holds_array_updates(field_updates) or any(
+        operation["path"] in expiry_paths for operation in patch_operations
+    )
+
+
 def to_patch_operation(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> dict[str, Any]:
     if isinstance(update, Increment):
         return {"op": "incr", "path": f"/{field}", "value": update.value}
@@ -247,10 +254,12 @@ def to_patch_operation(update: FieldUpdate, /, *, item: dict[str, Any], field: s
 def to_patched_value(update: FieldUpdate, /, *, item: dict[str, Any], field: str) -> Any:
     if isinstance(update, ArrayUnion):
         existing = list(cast(list[Any], item.get(field, [])))
-        return to_cosmos_value(existing + [value for value in update.values if value not in existing])
+        added = cast(list[Any], to_cosmos_value(list(update.values)))
+        return existing + [value for value in added if value not in existing]
     if isinstance(update, ArrayRemove):
         existing = list(cast(list[Any], item.get(field, [])))
-        return to_cosmos_value([value for value in existing if value not in update.values])
+        removed = cast(list[Any], to_cosmos_value(list(update.values)))
+        return [value for value in existing if value not in removed]
     return to_cosmos_value(update)
 
 
@@ -434,26 +443,28 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
     ) -> None:
         cosmos_id = to_cosmos_id(document_type=self._collection_id, document_id=document_id)
         stored = await self.__read(document_id=document_id)
-        if holds_array_updates(field_updates):
-            uow.read_etags.setdefault((self.container_name, cosmos_id), None if stored is None else stored[ETAG_FIELD])
         item = uow.pending_item(cosmos_id, stored=stored)
 
-        if item is None and self._active_partition_key is None:
+        if item is None:
             raise ApplicationError(
                 error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
                 message=f"{self._collection_id} entity with ID {document_id} not found",
                 public_message="The requested resource was not found",
             )
 
+        patch_operations = to_patch_operations(field_updates, item=item, now=datetime.now(UTC))
+        if depends_on_the_read(field_updates, patch_operations):
+            uow.read_etags.setdefault((self.container_name, cosmos_id), None if stored is None else stored[ETAG_FIELD])
+
         uow.has_written = True
         uow.writes.append(
             BufferedWrite(
                 container_name=self.container_name,
                 cosmos_id=cosmos_id,
-                partition_value=(item or {}).get(PARTITION_KEY_FIELD) or self.active_partition_key,
+                partition_value=item[PARTITION_KEY_FIELD],
                 operation="patch",
                 item=None,
-                patch_operations=to_patch_operations(field_updates, item=item or {}, now=datetime.now(UTC)),
+                patch_operations=patch_operations,
                 etag=uow.read_etags.get((self.container_name, cosmos_id)),
             )
         )
@@ -462,7 +473,6 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
         await self.mutate_fields(document_id=document_id, field_updates={field: value})
 
     async def mutate_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate]) -> None:
-        conditional = holds_array_updates(field_updates)
         for _ in range(ARRAY_UPDATE_ATTEMPTS):
             item = await self.__read(document_id=document_id)
             if item is None:
@@ -472,14 +482,15 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
                     public_message="The requested resource was not found",
                 )
 
+            patch_operations = to_patch_operations(field_updates, item=item, now=datetime.now(UTC))
             patch = BufferedWrite(
                 container_name=self.container_name,
                 cosmos_id=item["id"],
                 partition_value=item[PARTITION_KEY_FIELD],
                 operation="patch",
                 item=None,
-                patch_operations=to_patch_operations(field_updates, item=item, now=datetime.now(UTC)),
-                etag=item[ETAG_FIELD] if conditional else None,
+                patch_operations=patch_operations,
+                etag=item[ETAG_FIELD] if depends_on_the_read(field_updates, patch_operations) else None,
             )
             if not patch.patch_operations or await self.__patch(patch, document_id=document_id):
                 return
@@ -488,7 +499,7 @@ class CosmosDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | 
             error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
             message=(
                 f"{self._collection_id} entity with ID {document_id} changed under each of "
-                f"{ARRAY_UPDATE_ATTEMPTS} attempts to update its array fields"
+                f"{ARRAY_UPDATE_ATTEMPTS} attempts to update the fields it read"
             ),
             public_message="Error connecting to the database. Probably temporary! Please try again.",
         )

@@ -46,11 +46,15 @@ never edit the shared file here.
   `<env><service>_<collection>`, which is what the pool filters the container's change feed on.
 - **One replica reads each trigger's change feed.** A trigger's continuation lives in one lease
   document in its lease container, and a pool replica reads the feed only while it owns that lease:
-  it takes the lease when it is free, released or not renewed for thirty seconds, renews it with every
-  continuation it writes, and writes only with an `If-Match` on the lease's etag. A replica whose lease
-  was taken over stops at the next write instead of moving the continuation, and a stopping replica
-  releases the lease so the next revision starts at once. Delivery stays at least once: a takeover
-  may resend the batch the previous holder had not recorded.
+  it takes the lease when it is free, released or not renewed for thirty seconds, renews it before
+  every batch, every ten seconds while a batch is being delivered and with every continuation it
+  writes, and writes only with an `If-Match` on the lease's etag. A replica that finds its lease taken
+  over delivers nothing after the item in flight and never moves the continuation, and a stopping
+  replica stops after the item in flight and releases the lease so the next revision starts at once. The continuation is recorded after every
+  delivered page of the feed, so delivery stays at least once: a takeover or a failed post resends
+  only the page that was not recorded. A failed post is retried with a backoff capped at a minute and
+  an error log naming the trigger, the item and its consecutive failures; nothing parks a change, so
+  an item the handler never accepts blocks its trigger until someone intervenes.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
   `azure/login@v2` against the federated credentials in `modules/github-federation`. Entra matches a
   credential's subject exactly, so every subject is built from the operations configuration's
