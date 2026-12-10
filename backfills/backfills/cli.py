@@ -6,10 +6,11 @@ from typing import Annotated
 
 import typer
 
-from backfills._audit import Outcome, open_run_audit
+from backfills._audit import open_run_audit
 from backfills._options import ApplyOption, OrganizationIdOption, RequestedByOption, feature_environment, run_async
 from backfills.registry import Backfill, discover, get
 from control_plane.application.audit.context import flush_audit_context, init_audit_context
+from control_plane.infrastructure.audit.admin_operations import JobOutcome
 
 warnings.filterwarnings("ignore", category=ResourceWarning)
 
@@ -64,7 +65,7 @@ def run(
                 requested_by=requested_by,
             )
         )
-        outcome: Outcome = "failed"
+        outcome: JobOutcome = "failed"
         try:
             backfill.run(environment=environment, apply=apply, organization_id=organization_id)
             outcome = "succeeded"
