@@ -3,24 +3,31 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import FastAPI
-from fastapi.routing import APIRoute
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 SERVICES_ROOT = Path("services")
+EMPTY_SPECIFICATION: dict[str, Any] = {
+    "openapi": "3.1.0",
+    "info": {"title": "Unified API", "version": "0.1.0"},
+    "paths": {},
+}
 
 
 def service_names() -> list[str]:
     return sorted(manifest.parent.name for manifest in SERVICES_ROOT.glob("*/pyproject.toml"))
 
 
-def service_app(*, service: str) -> FastAPI:
+def service_app(*, service: str) -> "FastAPI":
     os.environ["SERVICE"] = service
-    return cast(FastAPI, importlib.import_module(f"{service}_service.presentation.servers.rest.app").app)
+    return cast("FastAPI", importlib.import_module(f"{service}_service.presentation.servers.rest.app").app)
 
 
-def unpinned_routes(app: FastAPI) -> list[str]:
+def unpinned_routes(app: "FastAPI") -> list[str]:
+    from fastapi.routing import APIRoute
+
     problems: list[str] = []
     for route in app.routes:
         if not isinstance(route, APIRoute) or not route.include_in_schema:
@@ -40,10 +47,11 @@ def merge(*, combined: dict[str, Any], service_spec: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    apps = [service_app(service=service) for service in service_names()]
-    if not apps:
-        print("No services found under services/", file=sys.stderr)
-        sys.exit(1)
+    services = service_names()
+    if not services:
+        print(json.dumps(EMPTY_SPECIFICATION, indent=2))
+        return
+    apps = [service_app(service=service) for service in services]
 
     problems = [problem for app in apps for problem in unpinned_routes(app)]
     if problems:
