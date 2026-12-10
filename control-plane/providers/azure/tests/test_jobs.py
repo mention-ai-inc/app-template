@@ -87,7 +87,9 @@ class TestExecutionDetail:
         assert execution.completed_at == datetime(2026, 7, 26, 10, 1, tzinfo=UTC)
 
 
-JOB_MODULE = Path(__file__).parents[4] / "infrastructure/terraform/modules/container-app-job/azurerm_container_app_job.tf"
+JOB_MODULE = (
+    Path(__file__).parents[4] / "infrastructure/terraform/modules/container-app-job/azurerm_container_app_job.tf"
+)
 JOB_DEFINITION = {
     "properties": {
         "template": {

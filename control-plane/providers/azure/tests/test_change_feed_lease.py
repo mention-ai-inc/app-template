@@ -88,7 +88,9 @@ class TestOneReaderPerTrigger:
         assert lease.continuation is None
         assert container.items[LEASE_ID]["owner"] == "old"
 
-    async def test_a_second_replica_waits_while_the_holder_renews(self, container: LeaseContainer, clock: Clock) -> None:
+    async def test_a_second_replica_waits_while_the_holder_renews(
+        self, container: LeaseContainer, clock: Clock
+    ) -> None:
         holder = a_lease(container, clock, "old")
         await holder.acquire()
         clock.time += LEASE_EXPIRY / 2
@@ -124,7 +126,9 @@ class TestOneReaderPerTrigger:
         assert not holder.held
         assert container.items[LEASE_ID]["continuation"] is None
 
-    async def test_a_stopping_replica_hands_the_lease_over_at_once(self, container: LeaseContainer, clock: Clock) -> None:
+    async def test_a_stopping_replica_hands_the_lease_over_at_once(
+        self, container: LeaseContainer, clock: Clock
+    ) -> None:
         holder = a_lease(container, clock, "old")
         await holder.acquire()
         await holder.record("after-batch")

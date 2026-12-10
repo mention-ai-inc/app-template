@@ -106,7 +106,9 @@ def front_door(repository: Repository) -> Repository:
         f"{DEPLOYMENT}/ensure-feature-environment",
         f"{HELPERS}/environment-resources",
     )
-    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(
+        "infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n"
+    )
     repository.fake("az", FAKE_FRONT_DOOR)
     return repository
 
@@ -170,7 +172,9 @@ def admin(repository: Repository) -> Repository:
         "infrastructure/cli/_helpers/load-project-settings",
         "export PROJECT_ENABLE_ADMIN=true\n",
     )
-    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(
+        "infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n"
+    )
     repository.write(f"{HELPERS}/az-extensions", "ensure_container_app_extension() { :; }\n")
     repository.write(f"{DEPLOYMENT}/build-admin", ":\n")
     repository.write(f"{DEPLOYMENT}/build-backfills", ":\n")
@@ -288,7 +292,9 @@ def services(repository: Repository) -> Repository:
         f"{HELPERS}/container-app-deployment",
     )
     repository.write("infrastructure/cli/_helpers/load-project-settings", ":\n")
-    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(
+        "infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n"
+    )
     repository.write(f"{HELPERS}/az-extensions", "ensure_container_app_extension() { :; }\n")
     repository.write(f"{HELPERS}/acr-login", "acr_login() { :; }\n")
     repository.write(
@@ -309,9 +315,10 @@ class TestDeployServices:
         result = services.run(f"{DEPLOYMENT}/deploy", "notes", **SERVICES_ENVIRONMENT)
 
         assert result.returncode == 0, result.stdout + result.stderr
-        assert image_arguments(services.recorded()) == [
-            f"operations0000.azurecr.io/demoservices/notes@{REGISTRY_DIGEST}"
-        ] * 3
+        assert (
+            image_arguments(services.recorded())
+            == [f"operations0000.azurecr.io/demoservices/notes@{REGISTRY_DIGEST}"] * 3
+        )
 
     def test_a_failed_component_fails_the_deployment(self, services: Repository) -> None:
         services.fake("az", fake_az(failing_update="demonotes-p-triggers"))
@@ -384,9 +391,7 @@ class TestBuildMissingImages:
     def test_a_deployable_whose_image_exists_is_not_rebuilt(self, images: Repository) -> None:
         images.fake(
             "az",
-            fake_registry(
-                "demoservices/notes", "demoservices/ledger", "demoapps/channels", "demomcp", "demoadmin"
-            ),
+            fake_registry("demoservices/notes", "demoservices/ledger", "demoapps/channels", "demomcp", "demoadmin"),
         )
 
         result = images.run(f"{DEPLOYMENT}/build-missing-images", **IMAGES_ENVIRONMENT)
@@ -502,7 +507,9 @@ def clerk(repository: Repository) -> Repository:
         f"{HELPERS}/refuse-production",
         f"{HELPERS}/load-secret",
     )
-    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(
+        "infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n"
+    )
     repository.write(
         "control-plane/providers/azure/.venv/bin/activate",
         f'python() {{ echo "clear-clerk CLERK_SECRET_KEY=$CLERK_SECRET_KEY REDIS_PASSWORD=${{REDIS_PASSWORD:-}}" >> "{repository.calls}"; }}\n',
@@ -610,4 +617,6 @@ class TestCustomDomainBindingTools:
         result = repository.run(f"{DEPLOYMENT}/run-terraform", "-f", folder, "-o", "plan", FEATURE_ENVIRONMENT="demo")
 
         assert result.returncode == 0, result.stdout + result.stderr
-        assert any(call.startswith("az extension add --name containerapp") for call in repository.recorded()) == installs
+        assert (
+            any(call.startswith("az extension add --name containerapp") for call in repository.recorded()) == installs
+        )

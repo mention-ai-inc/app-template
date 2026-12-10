@@ -9,8 +9,8 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import httpx
-from azure.servicebus import ServiceBusReceivedMessage, ServiceBusSubQueue
 from azure.cosmos.aio import ContainerProxy
+from azure.servicebus import ServiceBusReceivedMessage, ServiceBusSubQueue
 from azure.servicebus.aio import AutoLockRenewer, ServiceBusReceiver
 from fastapi import FastAPI
 
@@ -335,7 +335,9 @@ class AzurePoolDriver:
         self, *, client: httpx.AsyncClient, source: ChangeFeedSource, stopping: asyncio.Event
     ) -> None:
         container = AzureClients.container(source.container_name)
-        lease = ChangeFeedLease(container=AzureClients.container(source.lease_container_name), lease_id=source.route_name)
+        lease = ChangeFeedLease(
+            container=AzureClients.container(source.lease_container_name), lease_id=source.route_name
+        )
 
         try:
             while not stopping.is_set():
