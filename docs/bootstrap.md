@@ -192,8 +192,8 @@ prints after the operations apply (for example `gh variable set TERRAFORM_SERVIC
 `projects/<operations project number>/locations/global/workloadIdentityPools/terraform/providers/terraform`.
 The federation must trust your exact repository. No cloud service-account key belongs in GitHub secrets.
 
-`GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
-mobile distribution. Keep all secret values out of the repository.
+`GEMINI_API_KEY` is not a repository secret: deployables read it from Secret Manager, and the tests use a
+placeholder. `EXPO_TOKEN` is only needed for enabled mobile distribution. Keep all secret values out of the repository.
 
 A PR merged into main deploys to demo: it applies services Terraform (and MCP and admin Terraform
 for enabled surfaces), runs `m deploy-changes`, which deploys only the services and backend apps

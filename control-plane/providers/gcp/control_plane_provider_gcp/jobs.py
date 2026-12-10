@@ -1,3 +1,4 @@
+import os
 from typing import cast
 
 from httpx import HTTPStatusError
@@ -5,6 +6,9 @@ from httpx import HTTPStatusError
 from control_plane.application.ports.jobs import JobDefinition, JobExecution, JobStatus
 from control_plane.infrastructure.control_plane import JobExecutionNotFoundError, JobNotFoundError
 from control_plane_provider_gcp.cloud.run import CloudRun, Execution
+
+JOB_VARIABLE = "CLOUD_RUN_JOB"
+EXECUTION_VARIABLE = "CLOUD_RUN_EXECUTION"
 
 
 class CloudRunJobRunner:
@@ -32,6 +36,13 @@ class CloudRunJobRunner:
             raise
         return _as_job_execution(execution, job_name=job_name)
 
+    async def current_execution(self) -> JobExecution | None:
+        job_name = os.getenv(JOB_VARIABLE)
+        execution_id = os.getenv(EXECUTION_VARIABLE)
+        if not job_name or not execution_id:
+            return None
+        return await self.get_execution(job_name=job_name, execution_id=execution_id)
+
 
 def _as_job_execution(execution: Execution, /, *, job_name: str) -> JobExecution:
     return JobExecution(
@@ -45,4 +56,5 @@ def _as_job_execution(execution: Execution, /, *, job_name: str) -> JobExecution
         task_count=execution.task_count,
         succeeded_count=execution.succeeded_count,
         failed_count=execution.failed_count + execution.cancelled_count,
+        started_by=execution.creator,
     )
