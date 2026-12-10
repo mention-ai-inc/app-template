@@ -98,6 +98,16 @@ never edit the shared file here.
   `terraform init`, a state without `local_environment`); with `-- --if-created` it prints nothing
   and succeeds only when the environment has no services outputs at all, because it was never
   created.
+- **Running without AWS takes `CLOUD_PROVIDER=local`.** The AWS provider is installed in every
+  environment, so a process selects it by default and needs an environment's settings to start:
+  `DYNAMODB_TABLE_NAME` for every store, and `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON`
+  and `SQS_TRIGGER_QUEUES_JSON` for a pool. Without them `m validate-data` exits 2 and a pool
+  refuses to start. To run against an environment, `eval "$(m environment-settings)"` first. To
+  run with no AWS at all, set `CLOUD_PROVIDER=local` and name a feature environment, for a server,
+  a pool, an app image or `m validate-data`:
+  `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data -- --organization-id org_x`, and
+  `docker run -e CLOUD_PROVIDER=local -e FEATURE_ENVIRONMENT=local <image> run-pool-executors`.
+  Nothing on this branch sets `CLOUD_PROVIDER`, so an explicit value always wins.
 - **Schema validation reads production from a pull request.** The `validate-schemas` job in
   `pull-request-cloud-checks.yaml` runs the pull request's own code with the `terraform` role, which
   can read (and write) production data. It runs only for branches of this repository, never for
