@@ -1,28 +1,32 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, cast
 
 from botocore.exceptions import ClientError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_aws.clients import client, error_code, get_document_table_name
+from control_plane_provider_aws.clients import client, cloud_error, error_code, get_document_table_name
 from control_plane_provider_aws.serialization import AttributeValue, to_attribute_value
 from control_plane_provider_aws.transactions import (
     COMMIT_ITEM_LIMIT,
     PARTITION_KEY_ATTRIBUTE,
     SORT_KEY_ATTRIBUTE,
-    VERSION_ATTRIBUTE,
     AwsTransaction,
     BufferedWrite,
+    Condition,
     DocumentKey,
+    ObservedVersion,
+    update_expression,
+    version_condition,
 )
 
 CONFLICT_PUBLIC_MESSAGE = "Error connecting to the database. Probably temporary! Please try again."
-CONTENDED_ERROR_CODES = frozenset(
-    {"TransactionCanceledException", "TransactionConflictException", "ConditionalCheckFailedException"}
-)
+CANCELLED_ERROR_CODE = "TransactionCanceledException"
+CONTENDED_ERROR_CODES = frozenset({"TransactionConflictException", "ConditionalCheckFailedException"})
+CONTENDED_CANCELLATION_REASONS = frozenset({"ConditionalCheckFailed", "TransactionConflict"})
+UNCANCELLED_ITEM_REASON = "None"
 
 _transaction: ContextVar[AwsTransaction | None] = ContextVar("aws_transaction", default=None)
 
@@ -66,41 +70,49 @@ async def commit(transaction: AwsTransaction, /) -> None:
         try:
             await dynamodb.transact_write_items(TransactItems=transact_items)
         except ClientError as error:
-            if error_code(error) in CONTENDED_ERROR_CODES:
+            if is_contention(error):
                 raise ApplicationError(
                     error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
                     message=f"A document changed during the transaction: {error}",
                     public_message=CONFLICT_PUBLIC_MESSAGE,
                 ) from error
-            raise InfrastructureError(
-                error_type=InfrastructureErrorType.CLOUD_ERROR,
-                message=f"DynamoDB rejected the transaction: {error}",
-                public_message="The database rejected the request. Please try again later.",
-            ) from error
+            raise cloud_error("the transaction", error) from error
+
+
+def is_contention(error: ClientError, /) -> bool:
+    code = error_code(error)
+    if code in CONTENDED_ERROR_CODES:
+        return True
+    if code != CANCELLED_ERROR_CODE:
+        return False
+
+    reasons = cast(list[dict[str, Any]], error.response.get("CancellationReasons", []))
+    codes = {str(reason.get("Code", "")) for reason in reasons} - {UNCANCELLED_ITEM_REASON}
+    return len(codes) > 0 and codes <= CONTENDED_CANCELLATION_REASONS
 
 
 def __transact_items(transaction: AwsTransaction, /) -> list[dict[str, Any]]:
     table_name = get_document_table_name()
-    latest_by_key: dict[DocumentKey, BufferedWrite] = {}
-    for write in transaction.writes:
-        latest_by_key[write.key] = write
+    writes = transaction.writes
 
     transact_items = [
         __transact_item(write, table_name=table_name, expected_version=transaction.read_versions.get(write.key))
-        for write in latest_by_key.values()
+        for write in writes.values()
     ]
 
     transact_items.extend(
         __condition_check(key, table_name=table_name, expected_version=expected_version)
         for key, expected_version in transaction.read_versions.items()
-        if key not in latest_by_key
+        if key not in writes
     )
 
     return transact_items
 
 
-def __transact_item(write: BufferedWrite, /, *, table_name: str, expected_version: int | None) -> dict[str, Any]:
-    condition = __version_condition(expected_version)
+def __transact_item(
+    write: BufferedWrite, /, *, table_name: str, expected_version: ObservedVersion | None
+) -> dict[str, Any]:
+    condition = None if expected_version is None else version_condition(expected_version)
 
     if write.operation == "put":
         request: dict[str, Any] = {"TableName": table_name, "Item": write.item or {}}
@@ -110,38 +122,23 @@ def __transact_item(write: BufferedWrite, /, *, table_name: str, expected_versio
         request = {"TableName": table_name, "Key": __key_attributes(write.key)}
         return {"Delete": __with_condition(request, condition)}
 
+    expression, names, values = update_expression(write.field_updates or {})
     request = {
         "TableName": table_name,
         "Key": __key_attributes(write.key),
-        "UpdateExpression": write.update_expression or "",
-        "ExpressionAttributeNames": dict(write.attribute_names or {}),
-        "ExpressionAttributeValues": dict(write.attribute_values or {}),
+        "UpdateExpression": expression,
+        "ExpressionAttributeNames": names,
+        "ExpressionAttributeValues": values,
     }
     return {"Update": __with_condition(request, condition)}
 
 
-def __condition_check(key: DocumentKey, /, *, table_name: str, expected_version: int) -> dict[str, Any]:
+def __condition_check(key: DocumentKey, /, *, table_name: str, expected_version: ObservedVersion) -> dict[str, Any]:
     request: dict[str, Any] = {"TableName": table_name, "Key": __key_attributes(key)}
-    return {"ConditionCheck": __with_condition(request, __version_condition(expected_version))}
+    return {"ConditionCheck": __with_condition(request, version_condition(expected_version))}
 
 
-def __version_condition(
-    expected_version: int | None, /
-) -> tuple[str, dict[str, str], dict[str, AttributeValue]] | None:
-    if expected_version is None:
-        return None
-    if expected_version == 0:
-        return (f"attribute_not_exists({PARTITION_KEY_ATTRIBUTE})", {}, {})
-    return (
-        "#expected_version_name = :expected_version",
-        {"#expected_version_name": VERSION_ATTRIBUTE},
-        {":expected_version": to_attribute_value(expected_version)},
-    )
-
-
-def __with_condition(
-    request: dict[str, Any], condition: tuple[str, dict[str, str], dict[str, AttributeValue]] | None, /
-) -> dict[str, Any]:
+def __with_condition(request: dict[str, Any], condition: Condition | None, /) -> dict[str, Any]:
     if condition is None:
         return request
 

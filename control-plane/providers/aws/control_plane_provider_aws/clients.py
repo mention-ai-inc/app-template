@@ -10,9 +10,9 @@ from botocore.exceptions import ClientError
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 
 DEFAULT_REGION = "us-east-1"
-DEFAULT_DOCUMENT_TABLE_NAME = "acme-documents"
 DEFAULT_COLLECTION_INDEX_NAME = "gsi1"
 JOB_CONTAINER_NAME = "app"
+CLOUD_ERROR_PUBLIC_MESSAGE = "The database rejected the request. Please try again later."
 
 _session: aioboto3.Session | None = None
 _account_id: str | None = None
@@ -21,6 +21,14 @@ _account_id: str | None = None
 def error_code(error: ClientError, /) -> str:
     failure = cast(dict[str, Any], error.response.get("Error", {}))
     return str(failure.get("Code", ""))
+
+
+def cloud_error(action: str, error: ClientError, /) -> InfrastructureError:
+    return InfrastructureError(
+        error_type=InfrastructureErrorType.CLOUD_ERROR,
+        message=f"AWS rejected {action}: {error}",
+        public_message=CLOUD_ERROR_PUBLIC_MESSAGE,
+    )
 
 
 def get_region() -> str:
@@ -44,7 +52,7 @@ def reset_account_id() -> None:
 
 
 def get_document_table_name() -> str:
-    return os.getenv("DYNAMODB_TABLE_NAME") or DEFAULT_DOCUMENT_TABLE_NAME
+    return _required("DYNAMODB_TABLE_NAME")
 
 
 def get_collection_index_name() -> str:
@@ -76,7 +84,7 @@ def _required(variable: str, /) -> str:
     if not value:
         raise InfrastructureError(
             error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
-            message=f"{variable} is not set; this component cannot reach the job control plane",
+            message=f"{variable} is not set",
         )
     return value
 

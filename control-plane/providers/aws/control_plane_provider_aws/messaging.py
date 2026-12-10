@@ -1,18 +1,35 @@
 import base64
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
+from botocore.exceptions import ClientError
+
+from control_plane.application.ports.documents import EXPIRY_FIELD
 from control_plane.application.ports.eventbus import OutboundMessage
+from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
 from control_plane.conventions import COMMAND_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_aws.clients import client, get_account_id, get_region, scope_resource_name
+from control_plane_provider_aws.clients import (
+    client,
+    cloud_error,
+    error_code,
+    get_account_id,
+    get_document_table_name,
+    get_region,
+    scope_resource_name,
+)
+from control_plane_provider_aws.serialization import to_attribute_value, to_epoch_seconds, to_item
+from control_plane_provider_aws.transactions import PARTITION_KEY_ATTRIBUTE, ROOT_SORT_KEY, SORT_KEY_ATTRIBUTE
 
 PUBLISH_BATCH_LIMIT = 10
 MAXIMUM_DELAY_SECONDS = 900
 POOL_HOST_SUFFIX = "ecs.internal"
+TASK_NAME_WINDOW = timedelta(hours=1)
+TASK_NAME_PARTITION_PREFIX = "task-name#"
+TASK_NAME_SENT_ATTRIBUTE = "sent"
 
 
 class SnsEventBus:
@@ -61,43 +78,53 @@ class SnsEventBus:
 
 
 class SqsTaskQueue:
-    def get_url(self, *, service: str, task: str, params: dict[str, str] | None = None) -> str:
+    def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
         query = "" if params is None else f"?{urlencode(params)}"
-        return f"https://{self.pool_host(service=service, task=task)}{COMMAND_PATH_PREFIX}/{task}{query}"
+        return f"https://{self.pool_host(handled_by=handled_by, task=task)}{COMMAND_PATH_PREFIX}/{task}{query}"
 
-    def pool_host(self, *, service: str, task: str) -> str:
-        pool = json.loads(os.getenv("EXECUTOR_POOLS_JSON", "{}")).get(f"{service}:{task}")
-        sanitized_service = service.replace("_", "-")
+    def pool_host(self, *, handled_by: str, task: str) -> str:
+        pool = json.loads(os.getenv("EXECUTOR_POOLS_JSON", "{}")).get(f"{handled_by}:{task}")
+        sanitized_handler = handled_by.replace("_", "-")
         if pool is None:
-            return f"{scope_resource_name(sanitized_service)}.{get_region()}.{POOL_HOST_SUFFIX}"
+            return f"{scope_resource_name(sanitized_handler)}.{get_region()}.{POOL_HOST_SUFFIX}"
         sanitized_pool = str(pool).replace("_", "-")
-        return f"{scope_resource_name(f'{sanitized_service}-p-{sanitized_pool}')}.{get_region()}.{POOL_HOST_SUFFIX}"
+        return f"{scope_resource_name(f'{sanitized_handler}-p-{sanitized_pool}')}.{get_region()}.{POOL_HOST_SUFFIX}"
 
     async def add_task(
         self,
         *,
-        service: str,
+        handled_by: str,
         task: str,
         body: dict[str, Any],
         params: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
         scheduled_time: datetime | None = None,
+        name: str | None = None,
     ) -> None:
+        if name is not None and not await self.__claim_name(
+            handled_by=handled_by, task=task, name=name, scheduled_time=scheduled_time
+        ):
+            return
+
         payload = {
-            "service": service,
+            "handled_by": handled_by,
             "task": task,
             "body": body,
             "params": params,
             "headers": headers,
             "scheduled_time": None if scheduled_time is None else scheduled_time.isoformat(),
+            "name": name,
         }
 
         async with client("sqs") as sqs:
             await sqs.send_message(
-                QueueUrl=await self.queue_url(service=service, task=task),
+                QueueUrl=await self.queue_url(handled_by=handled_by, task=task),
                 MessageBody=json.dumps(payload),
                 DelaySeconds=self.delay_seconds(scheduled_time),
             )
+
+        if name is not None:
+            await self.__mark_name_sent(handled_by=handled_by, task=task, name=name)
 
     def delay_seconds(self, scheduled_time: datetime | None, /) -> int:
         if scheduled_time is None:
@@ -105,14 +132,83 @@ class SqsTaskQueue:
         delay = int((scheduled_time - datetime.now(UTC)).total_seconds())
         return max(0, min(delay, MAXIMUM_DELAY_SECONDS))
 
-    async def queue_url(self, *, service: str, task: str) -> str:
-        configured = json.loads(os.getenv("SQS_EXECUTOR_QUEUES_JSON", "{}")).get(f"{service}:{task}")
+    async def queue_url(self, *, handled_by: str, task: str) -> str:
+        configured = json.loads(os.getenv("SQS_EXECUTOR_QUEUES_JSON", "{}")).get(f"{handled_by}:{task}")
         if configured is not None:
             return str(configured)
 
         async with client("sqs") as sqs:
-            response = await sqs.get_queue_url(QueueName=self.queue_name(service=service, task=task))
+            response = await sqs.get_queue_url(QueueName=self.queue_name(handled_by=handled_by, task=task))
         return str(response["QueueUrl"])
 
-    def queue_name(self, *, service: str, task: str) -> str:
-        return scope_resource_name(f"{service.replace('_', '-')}-c-{task.replace('_', '-')}")
+    def queue_name(self, *, handled_by: str, task: str) -> str:
+        return scope_resource_name(f"{handled_by.replace('_', '-')}-c-{task.replace('_', '-')}")
+
+    def name_partition_key(self, *, handled_by: str, task: str, name: str) -> str:
+        return scope_resource_name(f"{TASK_NAME_PARTITION_PREFIX}{handled_by}#{task}#{name}")
+
+    async def __claim_name(self, *, handled_by: str, task: str, name: str, scheduled_time: datetime | None) -> bool:
+        if TASK_NAME_PATTERN.fullmatch(name) is None:
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.VALIDATION_ERROR,
+                message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
+            )
+
+        now = datetime.now(UTC)
+        delivered_by = now if scheduled_time is None else max(now, scheduled_time)
+        item = to_item(
+            {
+                PARTITION_KEY_ATTRIBUTE: self.name_partition_key(handled_by=handled_by, task=task, name=name),
+                SORT_KEY_ATTRIBUTE: ROOT_SORT_KEY,
+                EXPIRY_FIELD: delivered_by + TASK_NAME_WINDOW,
+                TASK_NAME_SENT_ATTRIBUTE: False,
+            }
+        )
+
+        try:
+            async with client("dynamodb") as dynamodb:
+                await dynamodb.put_item(
+                    TableName=get_document_table_name(),
+                    Item=item,
+                    ConditionExpression=(
+                        "attribute_not_exists(#partition_key_name) OR #expiry_name < :now OR #sent_name = :unsent"
+                    ),
+                    ExpressionAttributeNames={
+                        "#partition_key_name": PARTITION_KEY_ATTRIBUTE,
+                        "#expiry_name": EXPIRY_FIELD,
+                        "#sent_name": TASK_NAME_SENT_ATTRIBUTE,
+                    },
+                    ExpressionAttributeValues={
+                        ":now": to_attribute_value(to_epoch_seconds(now)),
+                        ":unsent": to_attribute_value(False),
+                    },
+                )
+        except ClientError as error:
+            if error_code(error) == "ConditionalCheckFailedException":
+                return False
+            raise cloud_error(f"the claim on task name {name}", error) from error
+        return True
+
+    async def __mark_name_sent(self, *, handled_by: str, task: str, name: str) -> None:
+        try:
+            async with client("dynamodb") as dynamodb:
+                await dynamodb.update_item(
+                    TableName=get_document_table_name(),
+                    Key={
+                        PARTITION_KEY_ATTRIBUTE: to_attribute_value(
+                            self.name_partition_key(handled_by=handled_by, task=task, name=name)
+                        ),
+                        SORT_KEY_ATTRIBUTE: to_attribute_value(ROOT_SORT_KEY),
+                    },
+                    UpdateExpression="SET #sent_name = :sent",
+                    ConditionExpression="attribute_exists(#partition_key_name)",
+                    ExpressionAttributeNames={
+                        "#partition_key_name": PARTITION_KEY_ATTRIBUTE,
+                        "#sent_name": TASK_NAME_SENT_ATTRIBUTE,
+                    },
+                    ExpressionAttributeValues={":sent": to_attribute_value(True)},
+                )
+        except ClientError as error:
+            if error_code(error) == "ConditionalCheckFailedException":
+                return
+            raise cloud_error(f"marking task name {name} sent", error) from error

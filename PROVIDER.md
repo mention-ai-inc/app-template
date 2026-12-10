@@ -19,13 +19,18 @@ never edit the shared file here.
       `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a Terraform
       workspace.
-- [x] `infrastructure/docker/provider/{services,mcp,admin}/` — build and push recipes. The
+- [x] `infrastructure/cli/provider/declared-deployables` — the keys of the `services` and `apps`
+      maps in `infrastructure/terraform/configurations/services/terraform.tfvars`, parsed from the
+      file by `helpers/declared_deployables.py` with no Terraform and no AWS call.
+- [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — build and push recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
 - [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty AWS account to a first deploy.
+- [x] `docs/rename.provider.md` — the AWS ids a renamed product replaces.
+- [x] `docs/remove-sample.provider.md` — the AWS sections of `docs/remove-sample.md`.
 - [ ] A root ignore file. AWS needs none: images build locally with `docker buildx` against the
       `Dockerfile.dockerignore` beside each `Dockerfile`, and nothing uploads a source context to
       the cloud.
@@ -42,8 +47,16 @@ never edit the shared file here.
   `modules/dynamodb-stream-trigger` runs the stream through an EventBridge Pipe into SQS, and the
   pool reads it like any other source.
 - **One table, one index.** Every collection shares a single DynamoDB table partitioned by the port's
-  partition key, and queries that the key cannot answer go through `gsi1`. `DYNAMODB_COLLECTION_INDEX`
-  names it so the adapter never hardcodes the Terraform's choice.
+  partition key, and queries that the key cannot answer go through `gsi1`, keyed on the adapter's
+  `_collection` and `_document_id` attributes. `DYNAMODB_COLLECTION_INDEX` names it so the adapter
+  never hardcodes the Terraform's choice. TTL is on the `ttl` attribute, which the adapter writes as
+  epoch seconds, and the same table holds the claims that de-duplicate named tasks.
+  **An existing table's first apply rebuilds `gsi1`.** Tables created while the index was keyed on
+  `gsi1pk`/`gsi1sk` get it deleted and created again in place, and every collection read (`query`,
+  `count`, `query_ids`, `query_fields`) fails until DynamoDB has backfilled it; schedule that apply
+  (see `deploy-branch`, section 7).
+- **Delayed tasks are re-sent.** `DelaySeconds` stops at 15 minutes, so the pool driver puts back a
+  command that arrives before its scheduled time with the remaining delay.
 - **The load balancer owns its target groups.** `modules/application-load-balancer` creates them and
   `modules/ecs-server` is handed an ARN. The other way round deadlocks: ECS refuses a service whose
   target group has no load balancer, and a listener rule derived from the failed module can never
@@ -62,3 +75,58 @@ never edit the shared file here.
   composes the `{job}-{task}` execution id the port promises. `ILogReader` reads the log group the
   `ecs-job` module already creates; `IOperatorAuth` verifies the `x-amzn-oidc-data` header the ALB's
   Clerk OIDC action injects.
+- **Apps are services that own nothing.** A backend app under `apps/<name>` is an entry in the
+  services configuration's `apps` map, shaped like a `services` entry without triggers. It gets the
+  task role `{env}<name>-s`, its queues `{env}<name>-c-<task>`, entries keyed `<name>:<task>` in
+  `SQS_EXECUTOR_QUEUES_JSON` and `EXECUTOR_POOLS_JSON`, and its image in `{env}apps`. The deploy
+  script recognises an app by `apps/<name>/pyproject.toml`.
+- **Every deployable has a KMS signing key.** `IIdentity` signs JWTs with the key aliased after the
+  deployable's role, `alias/{env}<name>-s`; see the adapter README for who may sign and verify with
+  which key.
+- **Generated secrets never enter state.** `{env}CONFIRMATION_TOKEN_SECRET` is written once from an
+  ephemeral random password into a write-only `secret_string`, so the services configuration needs
+  Terraform 1.11 or later.
+- **Two secrets do enter state.** Whoever can read these state files can read the values, so treat
+  the state bucket as a secret store:
+  - the ElastiCache auth token: the operations configuration generates it with `random_password`
+    and writes it to `REDIS_PASSWORD`, so its value is in the operations state;
+  - `SENTRY_AUTH_TOKEN`: the web configuration reads it from Secrets Manager (when `enable_sentry`
+    is on) and writes it to the Vercel project as a sensitive environment variable, so its value is
+    in every web state, production's and each feature environment's.
+- **A laptop reads an environment's settings from Terraform.** Subnet, security-group and cluster
+  ids exist only once Terraform has created them, so `m environment-settings` prints the services
+  and admin configurations' `local_environment` outputs as `export` lines for `m admin` and
+  `m validate-data`. It fails when the settings cannot be read (expired credentials, a failed
+  `terraform init`, a state without `local_environment`); with `-- --if-created` it prints nothing
+  and succeeds only when the environment has no services outputs at all, because it was never
+  created.
+- **The services map is checked offline.** `modules/deployables` holds the validation of the
+  services configuration's `services` and `apps` maps: known component keys only, no triggers on an
+  app, every executor on a declared pool, every listener subscribed with an event, a source and a
+  declared topic, every trigger on a collection, no name in both maps. The configuration passes
+  its maps through it, so a plan refuses a malformed entry, and `m check-cloud-onboarding` runs
+  `terraform test` over the committed `terraform.tfvars` and the module's own cases with no AWS
+  call. A service or app missing from the maps is `m doctor`'s check, through
+  `declared-deployables`.
+- **Running without AWS takes `CLOUD_PROVIDER=local`.** The AWS provider is installed in every
+  environment, so a process selects it by default and needs an environment's settings to start:
+  `DYNAMODB_TABLE_NAME` for every store, and `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON`
+  and `SQS_TRIGGER_QUEUES_JSON` for a pool. Without them `m validate-data` exits 2 and a pool
+  refuses to start. To run against an environment, `eval "$(m environment-settings)"` first. To
+  run with no AWS at all, set `CLOUD_PROVIDER=local` and name a feature environment, for a server,
+  a pool, an app image or `m validate-data`:
+  `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data -- --organization-id org_x`, and
+  `docker run -e CLOUD_PROVIDER=local -e FEATURE_ENVIRONMENT=local <image> run-pool-executors`.
+  Nothing on this branch sets `CLOUD_PROVIDER`, so an explicit value always wins.
+- **Schema validation reads production from a pull request.** The `validate-schemas` job in
+  `pull-request-cloud-checks.yaml` runs the pull request's own code with the `terraform` role, which
+  can read (and write) production data. It runs only for branches of this repository, never for
+  forks, so anyone who can push a branch can run code with those credentials. It passes with a
+  warning only when production has not been created yet; settings it cannot read fail it, and so do
+  documents that do not parse, with a comment on the pull request giving counts and document ids.
+  To require an approval first, create a GitHub environment (for example `production-data`) with
+  required reviewers, add `environment: production-data` to the job, and give it a role of its own:
+  a `github-oidc-role` instance whose `subject_patterns` is `["environment:production-data"]`, with
+  read-only DynamoDB, S3 and KMS actions and read access to the Terraform state bucket, its ARN
+  stored as that environment's
+  `TERRAFORM_ROLE_ARN` variable. A job outside the environment then cannot assume it.

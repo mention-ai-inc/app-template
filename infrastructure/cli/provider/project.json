@@ -275,6 +275,29 @@
       "remedy": "Create the secret required by enabled sentry; no secret value is printed"
     },
     {
+      "name": "SENTRY_AUTH_TOKEN",
+      "stage": "demo",
+      "integration": "sentry",
+      "command": [
+        "aws",
+        "secretsmanager",
+        "describe-secret",
+        "--secret-id",
+        "SENTRY_AUTH_TOKEN",
+        "--region",
+        "{region}",
+        "--query",
+        "VersionIdsToStages",
+        "--output",
+        "json"
+      ],
+      "requires": [
+        "region"
+      ],
+      "nonempty": true,
+      "remedy": "Create the secret required by enabled sentry; no secret value is printed"
+    },
+    {
       "name": "LOGFIRE_WRITE_TOKEN",
       "stage": "demo",
       "integration": "logfire",

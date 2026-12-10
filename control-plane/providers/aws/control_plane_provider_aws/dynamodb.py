@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from typing import Any, Literal, Self, cast
 
 from botocore.exceptions import ClientError
+from pydantic import BaseModel, TypeAdapter
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
@@ -12,7 +13,6 @@ from control_plane.application.ports.documents import (
     ArrayUnion,
     DocumentID,
     FieldUpdate,
-    Increment,
     Primitive,
     QueryFilter,
     QueryResult,
@@ -22,14 +22,25 @@ from control_plane.domain.entities import IEntity
 from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_aws.clients import client, error_code, get_collection_index_name, get_document_table_name
+from control_plane_provider_aws.clients import (
+    client,
+    cloud_error,
+    error_code,
+    get_collection_index_name,
+    get_document_table_name,
+)
 from control_plane_provider_aws.queries import (
     apply_field_updates,
     is_after_cursor,
     matches_every_filter,
     sort_documents,
 )
-from control_plane_provider_aws.serialization import AttributeValue, from_item, to_attribute_value, to_item
+from control_plane_provider_aws.serialization import (
+    AttributeValue,
+    from_item,
+    to_attribute_value,
+    to_item,
+)
 from control_plane_provider_aws.transactions import (
     COLLECTION_ATTRIBUTE,
     DOCUMENT_ID_ATTRIBUTE,
@@ -41,8 +52,13 @@ from control_plane_provider_aws.transactions import (
     AwsTransaction,
     BufferedWrite,
     DocumentKey,
+    ObservedVersion,
+    new_version_token,
+    observed_version,
     partition_key,
     subdocument_sort_key,
+    update_expression,
+    version_condition,
 )
 
 BATCH_GET_LIMIT = 100
@@ -143,7 +159,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         record = document_data.model_dump(exclude=set(subentity_names))
         committed = await self.__read_root(document_id)
         previous_metadata = (committed or {}).get(SUBCOLLECTION_METADATA_ATTRIBUTE, {})
-        next_version = self.__version_of(committed) + 1
+        next_version = new_version_token()
 
         metadata: dict[str, list[str]] = {}
         for subentity_name in subentity_names:
@@ -167,27 +183,48 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         await self.__put(
             uow,
             key=(self.__partition_key(document_id), ROOT_SORT_KEY),
-            document={
-                **record,
-                COLLECTION_ATTRIBUTE: self._collection_id,
-                DOCUMENT_ID_ATTRIBUTE: document_id,
-                SUBCOLLECTION_METADATA_ATTRIBUTE: metadata,
-                VERSION_ATTRIBUTE: next_version,
-            },
+            document=self.__root_document(document_id, record=record, metadata=metadata, version=next_version),
         )
+
+    async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
+        if self.__has_subentities():
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
+                message=(
+                    f"{self._model.__name__} has subentities, and a document and its subcollections "
+                    "cannot be created in one conditional write"
+                ),
+            )
+
+        document = self.__root_document(
+            document_id, record=document_data.model_dump(), metadata={}, version=new_version_token()
+        )
+        item = to_item(
+            {**document, PARTITION_KEY_ATTRIBUTE: self.__partition_key(document_id), SORT_KEY_ATTRIBUTE: ROOT_SORT_KEY}
+        )
+        try:
+            async with client("dynamodb") as dynamodb:
+                await dynamodb.put_item(
+                    TableName=get_document_table_name(),
+                    Item=item,
+                    ConditionExpression=f"attribute_not_exists({PARTITION_KEY_ATTRIBUTE})",
+                )
+        except ClientError as error:
+            if error_code(error) == "ConditionalCheckFailedException":
+                return False
+            raise cloud_error(f"creating {self._collection_id}/{document_id}", error) from error
+        return True
 
     async def update_fields(
         self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate], uow: AwsTransaction
     ) -> None:
         resolved = await self.__resolve_array_updates(document_id=document_id, field_updates=field_updates, uow=uow)
-        expression, names, values = self.__update_expression(resolved)
         uow.buffer(
             BufferedWrite(
                 key=(self.__partition_key(document_id), ROOT_SORT_KEY),
                 operation="update",
-                update_expression=expression,
-                attribute_names=names,
-                attribute_values=values,
+                field_updates=resolved,
+                document_attributes={COLLECTION_ATTRIBUTE: self._collection_id, DOCUMENT_ID_ATTRIBUTE: document_id},
             )
         )
 
@@ -206,7 +243,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
 
             resolved = self.__materialise_array_updates(document=committed, field_updates=field_updates)
             if await self.__update_root(
-                document_id=document_id, field_updates=resolved, expected_version=self.__version_of(committed)
+                document_id=document_id, field_updates=resolved, expected_version=observed_version(committed)
             ):
                 return
 
@@ -308,11 +345,49 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
 
         return results.entities[0]
 
-    async def exists(self, *, document_id: DocumentID) -> bool:
-        return await self.__read_root(document_id) is not None
+    async def query_fields(
+        self, *, fields: list[str], filters: list[QueryFilter] | None = None
+    ) -> list[dict[str, Any]]:
+        selected_filters = filters or []
+        projection = list(dict.fromkeys([*fields, *(query_filter.field for query_filter in selected_filters)]))
+        roots = await self.__read_collection(projection=projection)
+        adapters = self.__field_adapters(fields)
+        return [
+            {name: self.__as_written(root[name], adapter=adapters.get(name)) for name in fields if name in root}
+            for root in roots
+            if matches_every_filter(root, selected_filters)
+        ]
+
+    async def exists(self, *, document_id: DocumentID, uow: AwsTransaction | None = None) -> bool:
+        self.__guard_read(uow)
+        root = await self.__read_root(document_id)
+        self.__record_read(uow, document_id=document_id, root=root)
+        return root is not None
+
+    def __root_document(
+        self, document_id: DocumentID, /, *, record: dict[str, Any], metadata: dict[str, list[str]], version: str
+    ) -> dict[str, Any]:
+        return {
+            **record,
+            COLLECTION_ATTRIBUTE: self._collection_id,
+            DOCUMENT_ID_ATTRIBUTE: document_id,
+            SUBCOLLECTION_METADATA_ATTRIBUTE: metadata,
+            VERSION_ATTRIBUTE: version,
+        }
 
     def __partition_key(self, document_id: DocumentID, /) -> str:
         return partition_key(collection_id=self._collection_id, document_id=document_id)
+
+    def __field_adapters(self, fields: list[str], /) -> dict[str, TypeAdapter[Any]]:
+        if not issubclass(self._model, BaseModel):
+            return {}
+        declared = self._model.model_fields
+        return {name: TypeAdapter(declared[name].rebuild_annotation()) for name in fields if name in declared}
+
+    def __as_written(self, stored: Any, /, *, adapter: TypeAdapter[Any] | None) -> Any:
+        if adapter is None:
+            return stored
+        return adapter.dump_python(adapter.validate_python(stored))
 
     def __has_subentities(self) -> bool:
         return len(self._model.get_subentity_names()) > 0
@@ -323,12 +398,6 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
             message=f"{self._collection_id} entity with ID {document_id} not found",
             public_message="The requested resource was not found",
         )
-
-    def __version_of(self, document: dict[str, Any] | None, /) -> int:
-        if document is None:
-            return 0
-        version = document.get(VERSION_ATTRIBUTE, 0)
-        return version if isinstance(version, int) else 0
 
     def __guard_read(self, uow: AwsTransaction | None, /) -> None:
         if uow is not None and uow.has_written:
@@ -345,7 +414,7 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
     ) -> None:
         if uow is None:
             return
-        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), self.__version_of(root))
+        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), observed_version(root))
 
     def __hydrate(self, *, root: dict[str, Any], subdocuments: dict[str, dict[str, Any]], deep: bool) -> dict[str, Any]:
         hydrated = {name: value for name, value in root.items() if name not in INTERNAL_ATTRIBUTES}
@@ -453,9 +522,17 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
 
         return matched
 
-    async def __read_collection(self) -> list[dict[str, Any]]:
+    async def __read_collection(self, *, projection: list[str] | None = None) -> list[dict[str, Any]]:
+        try:
+            return await self.__query_collection_index(projection=projection)
+        except ClientError as error:
+            raise cloud_error(f"reading {self._collection_id} through {get_collection_index_name()}", error) from error
+
+    async def __query_collection_index(self, *, projection: list[str] | None) -> list[dict[str, Any]]:
         roots: list[dict[str, Any]] = []
         start_key: dict[str, AttributeValue] | None = None
+        names: dict[str, str] = {"#collection_name": COLLECTION_ATTRIBUTE}
+        projected = {f"#projected_{position}": name for position, name in enumerate(projection or [])}
 
         async with client("dynamodb") as dynamodb:
             while True:
@@ -463,9 +540,11 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
                     "TableName": get_document_table_name(),
                     "IndexName": get_collection_index_name(),
                     "KeyConditionExpression": "#collection_name = :collection_value",
-                    "ExpressionAttributeNames": {"#collection_name": COLLECTION_ATTRIBUTE},
+                    "ExpressionAttributeNames": {**names, **projected},
                     "ExpressionAttributeValues": {":collection_value": to_attribute_value(self._collection_id)},
                 }
+                if projection is not None:
+                    request["ProjectionExpression"] = ", ".join(projected) if len(projected) > 0 else "#collection_name"
                 if start_key is not None:
                     request["ExclusiveStartKey"] = start_key
                 response = await dynamodb.query(**request)
@@ -524,43 +603,22 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         if not self.__needs_read_modify_write(field_updates):
             return field_updates
 
+        key = (self.__partition_key(document_id), ROOT_SORT_KEY)
         committed = await self.__read_root(document_id)
-        uow.record_read((self.__partition_key(document_id), ROOT_SORT_KEY), self.__version_of(committed))
-        return self.__materialise_array_updates(document=committed or {}, field_updates=field_updates)
-
-    def __update_expression(
-        self, field_updates: dict[str, FieldUpdate], /
-    ) -> tuple[str, dict[str, str], dict[str, AttributeValue]]:
-        names: dict[str, str] = {"#version_name": VERSION_ATTRIBUTE}
-        values: dict[str, AttributeValue] = {":version_step": to_attribute_value(1)}
-        set_clauses: list[str] = []
-        add_clauses: list[str] = ["#version_name :version_step"]
-
-        for position, (name, update) in enumerate(field_updates.items()):
-            placeholder_name = f"#field_{position}"
-            placeholder_value = f":value_{position}"
-            names[placeholder_name] = name
-            if isinstance(update, Increment):
-                values[placeholder_value] = to_attribute_value(update.value)
-                add_clauses.append(f"{placeholder_name} {placeholder_value}")
-            else:
-                values[placeholder_value] = to_attribute_value(update)
-                set_clauses.append(f"{placeholder_name} = {placeholder_value}")
-
-        expression = f"ADD {', '.join(add_clauses)}"
-        if len(set_clauses) > 0:
-            expression = f"SET {', '.join(set_clauses)} {expression}"
-        return (expression, names, values)
+        uow.record_read(key, observed_version(committed))
+        return self.__materialise_array_updates(
+            document=uow.pending_document(key, committed) or {}, field_updates=field_updates
+        )
 
     async def __update_root(
         self,
         *,
         document_id: DocumentID,
         field_updates: dict[str, FieldUpdate],
-        expected_version: int | None,
+        expected_version: ObservedVersion | None,
         upsert: bool = False,
     ) -> bool:
-        expression, names, values = self.__update_expression(field_updates)
+        expression, names, values = update_expression(field_updates)
         request: dict[str, Any] = {
             "TableName": get_document_table_name(),
             "Key": self.__root_key_attributes(document_id),
@@ -570,12 +628,10 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         }
 
         if expected_version is not None:
-            request["ExpressionAttributeNames"] = {**names, "#expected_version_name": VERSION_ATTRIBUTE}
-            request["ExpressionAttributeValues"] = {
-                **values,
-                ":expected_version": to_attribute_value(expected_version),
-            }
-            request["ConditionExpression"] = "#expected_version_name = :expected_version"
+            condition, condition_names, condition_values = version_condition(expected_version)
+            request["ExpressionAttributeNames"] = {**names, **condition_names}
+            request["ExpressionAttributeValues"] = {**values, **condition_values}
+            request["ConditionExpression"] = condition
         elif not upsert:
             request["ConditionExpression"] = f"attribute_exists({PARTITION_KEY_ATTRIBUTE})"
 

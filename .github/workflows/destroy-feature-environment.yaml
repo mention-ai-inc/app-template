@@ -52,13 +52,10 @@ jobs:
           install: true
 
       - name: Initialize environment
-        run: make -f infrastructure/cli/Makefile init
-
-      - name: Install library
-        run: make -f infrastructure/cli/Makefile create-venv-library
+        run: ./infrastructure/cli/_bin/m init
 
       - name: Destroy feature environment
-        run: make -f infrastructure/cli/Makefile destroy-feature-environment
+        run: ./infrastructure/cli/_bin/m destroy-feature-environment
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           FEATURE_ENVIRONMENT: ${{ (contains(github.event.label.name, 'needs-feature-environment') || contains(github.event.issue.labels.*.name, 'needs-feature-environment')) && format('issue{0}', github.event.issue.number) || github.event.inputs.name }}

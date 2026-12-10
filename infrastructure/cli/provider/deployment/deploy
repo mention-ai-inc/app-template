@@ -16,11 +16,19 @@ then
     fi
 fi
 
+is_python_app() {
+    [ -f "apps/$1/pyproject.toml" ]
+}
+
 build_image() {
     SERVICE_NAME=$1
 
     echo "Building Docker image for $SERVICE_NAME..."
-    source infrastructure/cli/provider/deployment/build-service $SERVICE_NAME
+    if is_python_app "$SERVICE_NAME"; then
+        source infrastructure/cli/provider/deployment/build-app $SERVICE_NAME
+    else
+        source infrastructure/cli/provider/deployment/build-service $SERVICE_NAME
+    fi
 }
 
 load_deployable_components() {
@@ -49,7 +57,15 @@ component_field() {
 }
 
 service_image_uri() {
-    echo "${ECR_REGISTRY}/${FEATURE_ENVIRONMENT}services:$1-main"
+    if is_python_app "$1"; then
+        echo "${ECR_REGISTRY}/${FEATURE_ENVIRONMENT}apps:$1-main"
+    else
+        echo "${ECR_REGISTRY}/${FEATURE_ENVIRONMENT}services:$1-main"
+    fi
+}
+
+component_keys() {
+    jq -r --arg prefix "$1-" 'keys[] | select(startswith($prefix) and (ltrimstr($prefix) | test("^(server|pool|job)-")))' <<< "$DEPLOYABLE_COMPONENTS"
 }
 
 deploy_component() {
@@ -76,9 +92,15 @@ deploy_service() {
 
     load_deployable_components || return 1
 
+    if [ -z "$(component_keys "$SERVICE_NAME")" ]; then
+        echo "Deployment failed: terraform has published no components for $SERVICE_NAME in '${FEATURE_ENVIRONMENT:-production}'. Add it to the services or apps map of the services configuration and run 'm terraform-services' first." >&2
+        FAILED=1
+        return 1
+    fi
+
     build_image "$SERVICE_NAME" || return 1
 
-    for COMPONENT_KEY in $(jq -r --arg prefix "${SERVICE_NAME}-" 'keys[] | select(startswith($prefix))' <<< "$DEPLOYABLE_COMPONENTS"); do
+    for COMPONENT_KEY in $(component_keys "$SERVICE_NAME"); do
         echo "Deploying $COMPONENT_KEY to $FEATURE_ENVIRONMENT environment..."
         deploy_component "$SERVICE_NAME" "$COMPONENT_KEY" || return 1
     done
@@ -90,12 +112,6 @@ build_and_deploy_component() {
     COMPONENT_TYPE=$2
     COMPONENT_NAME=$3
 
-    if [ $COMPONENT_TYPE == "worker" ]; then
-        echo "AWS has no worker components: every pool runs on ECS. Deploy it as a pool, or deploy the whole service." >&2
-        FAILED=1
-        return 1
-    fi
-
     build_image "$SERVICE_NAME" || return 1
 
     load_deployable_components || return 1
@@ -103,9 +119,46 @@ build_and_deploy_component() {
 }
 
 build_and_deploy_service() {
-    FAILED=0
     SERVICE_NAME=$1
     deploy_service $SERVICE_NAME || return 1
+}
+
+python_deployables() {
+    for manifest in services/*/pyproject.toml apps/*/pyproject.toml; do
+        [ -f "$manifest" ] || continue
+        basename "$(dirname "$manifest")"
+    done
+}
+
+changed_deployables() {
+    CHANGED=$1
+
+    if [ "$(jq -r ".library or .control_plane" <<< "$CHANGED")" == "true" ]; then
+        python_deployables
+        return
+    fi
+    for service in $(jq -r ".services[]" <<< "$CHANGED"); do
+        [ -f "services/$service/pyproject.toml" ] && echo "$service"
+    done
+    jq -r ".python_apps[]" <<< "$CHANGED"
+}
+
+deploy_if_published() {
+    DEPLOYABLE_NAME=$1
+
+    if [ -z "$(component_keys "$DEPLOYABLE_NAME")" ]; then
+        echo "Skipping $DEPLOYABLE_NAME: terraform has published no components for it in '${FEATURE_ENVIRONMENT:-production}'."
+        return 0
+    fi
+    BUILT_SOMETHING=1
+    build_and_deploy_service "$DEPLOYABLE_NAME"
+}
+
+deploy_all() {
+    load_deployable_components || return 1
+    for DEPLOYABLE_NAME in $(python_deployables); do
+        deploy_if_published "$DEPLOYABLE_NAME"
+    done
 }
 
 deploy_web() {
@@ -147,17 +200,20 @@ main() {
             deploy_web
         elif [ $1 == "mcp" ]; then
             deploy_mcp
+        elif [ $1 == "all" ]; then
+            deploy_all
         else
             build_and_deploy_service $1
         fi
     elif [ $# -eq 0 ]; then
         CHANGED=$(uv run python infrastructure/cli/_helpers/get_changed.py --compare-to=${DEPLOY_COMPARE_TO:-previous})
-        for service in $(ls services); do
-            if [[ $(jq -r ".services[] | select(. == \"${service}\")" <<< $CHANGED) == "${service}" || $(jq -r ".library or .control_plane" <<< $CHANGED) == "true" ]]; then
-                BUILT_SOMETHING=1
-                build_and_deploy_service $service
-            fi
-        done
+        DEPLOYABLES=$(changed_deployables "$CHANGED" | sort -u)
+        if [ -n "$DEPLOYABLES" ]; then
+            load_deployable_components || exit 1
+            for DEPLOYABLE_NAME in $DEPLOYABLES; do
+                deploy_if_published "$DEPLOYABLE_NAME"
+            done
+        fi
         if [[ "$PROJECT_ENABLE_WEB" == true && $(jq -r ".web" <<< $CHANGED) == "true" ]]; then
             BUILT_SOMETHING=1
             deploy_web
@@ -173,7 +229,8 @@ main() {
     else
         echo "Invalid number of arguments. Use either:"
         echo "  deploy <service_name> <component_type> <component_name>   # To deploy a specific component"
-        echo "  deploy <service_name>                                     # To deploy all components of a service"
+        echo "  deploy <service_name>                                     # To deploy all components of a service, or of a Python app under apps/"
+        echo "  deploy all                                                # To deploy every service and app terraform has published for this environment"
         echo "  deploy web                                                # To deploy the web app"
         echo "  deploy mcp                                                # To deploy the MCP server"
         exit 1

@@ -43,9 +43,9 @@ The table is `<environment>acme`. Read one document by its composite key, and a 
 through the collection index:
 
 ```bash
-aws dynamodb query --table-name demoacme \
+aws dynamodb query --table-name '<environment>acme' \
   --key-condition-expression 'pk = :pk' \
-  --expression-attribute-values '{":pk":{"S":"demonotes_notes#<document id>"}}'
+  --expression-attribute-values '{":pk":{"S":"<environment>notes_notes#<document id>"}}'
 ```
 
 Never `scan` production. A scan of a large table costs read capacity across every partition and tells

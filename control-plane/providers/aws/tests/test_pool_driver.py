@@ -2,6 +2,7 @@ import asyncio
 import json
 import signal
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
@@ -9,12 +10,14 @@ import pytest
 from conftest import REGION
 from fastapi import FastAPI, Request, Response
 
+from control_plane._testutils.deployables import a_service
 from control_plane.conventions import COMMAND_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane_provider_aws.pools import SqsPoolDriver
 
-COMMAND_QUEUE = "pool-notes-c-summarize-note"
-TRIGGER_QUEUE = "pool-notes-t-index-note"
+SERVICE = a_service().value
+COMMAND_QUEUE = f"pool-{SERVICE}-c-summarize-note"
+TRIGGER_QUEUE = f"pool-{SERVICE}-t-index-note"
 DRAIN_TIMEOUT_SECONDS = 20
 
 
@@ -60,8 +63,8 @@ def queues(sqs: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     command_url = sqs.create_queue(QueueName=f"{COMMAND_QUEUE}-{suffix}")["QueueUrl"]
     trigger_url = sqs.create_queue(QueueName=f"{TRIGGER_QUEUE}-{suffix}")["QueueUrl"]
 
-    monkeypatch.setenv("SQS_EXECUTOR_QUEUES_JSON", json.dumps({"notes:summarize_note": command_url}))
-    monkeypatch.setenv("SQS_TRIGGER_QUEUES_JSON", json.dumps({"notes:index_note": trigger_url}))
+    monkeypatch.setenv("SQS_EXECUTOR_QUEUES_JSON", json.dumps({f"{SERVICE}:summarize_note": command_url}))
+    monkeypatch.setenv("SQS_TRIGGER_QUEUES_JSON", json.dumps({f"{SERVICE}:index_note": trigger_url}))
     monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", "{}")
     monkeypatch.setenv("CONTAINER_CONCURRENCY", "4")
 
@@ -89,6 +92,13 @@ def _remaining(sqs: Any, queue_url: str) -> int:
     return int(attributes["ApproximateNumberOfMessages"]) + int(attributes["ApproximateNumberOfMessagesNotVisible"])
 
 
+def _delayed(sqs: Any, queue_url: str) -> int:
+    attributes = sqs.get_queue_attributes(QueueUrl=queue_url, AttributeNames=["ApproximateNumberOfMessagesDelayed"])[
+        "Attributes"
+    ]
+    return int(attributes["ApproximateNumberOfMessagesDelayed"])
+
+
 class TestSubscriptions:
     def test_only_queues_whose_route_the_pool_serves_are_polled(self, queues: dict[str, str]) -> None:
         subscriptions = SqsPoolDriver().subscriptions({"summarize_note": f"{COMMAND_PATH_PREFIX}/summarize_note"})
@@ -112,7 +122,7 @@ class TestReplayingThePush:
             QueueUrl=queues["executor"],
             MessageBody=json.dumps(
                 {
-                    "service": "notes",
+                    "handled_by": SERVICE,
                     "task": "summarize_note",
                     "body": {"note_id": "note_1"},
                     "params": {"page": "2"},
@@ -130,7 +140,7 @@ class TestReplayingThePush:
         pool = Pool()
         sqs.send_message(
             QueueUrl=queues["executor"],
-            MessageBody=json.dumps({"service": "notes", "task": "summarize_note", "body": {}}),
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
         )
 
         await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
@@ -142,12 +152,55 @@ class TestReplayingThePush:
         pool.refuse = True
         sqs.send_message(
             QueueUrl=queues["executor"],
-            MessageBody=json.dumps({"service": "notes", "task": "summarize_note", "body": {}}),
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
         )
 
         await _drain_pool(pool, until=lambda: len(pool.commands) >= 1)
 
         assert _remaining(sqs, queues["executor"]) == 1
+
+    async def test_a_command_received_before_its_scheduled_time_goes_back_on_the_queue_delayed(
+        self, sqs: Any, queues: dict[str, str]
+    ) -> None:
+        pool = Pool()
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps(
+                {
+                    "handled_by": SERVICE,
+                    "task": "summarize_note",
+                    "body": {},
+                    "scheduled_time": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
+                }
+            ),
+        )
+
+        await _drain_pool(
+            pool,
+            until=lambda: _delayed(sqs, queues["executor"]) == 1 and _remaining(sqs, queues["executor"]) == 0,
+        )
+
+        assert pool.commands == []
+
+    async def test_a_command_whose_scheduled_time_has_passed_is_delivered(
+        self, sqs: Any, queues: dict[str, str]
+    ) -> None:
+        pool = Pool()
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps(
+                {
+                    "handled_by": SERVICE,
+                    "task": "summarize_note",
+                    "body": {"note_id": "note_1"},
+                    "scheduled_time": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),
+                }
+            ),
+        )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
+
+        assert pool.commands[0]["body"] == {"note_id": "note_1"}
 
     async def test_a_batch_of_stream_records_becomes_one_delivery_each(self, sqs: Any, queues: dict[str, str]) -> None:
         pool = Pool()

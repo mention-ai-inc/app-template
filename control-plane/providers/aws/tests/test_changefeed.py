@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI, Request
 from pydantic import BaseModel
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.cache import IAsyncCache
 from control_plane.domain.events.base import EventPayload
 from control_plane_provider_aws.changefeed import DynamoDbStreamRecord
@@ -16,6 +17,10 @@ class Note(BaseModel):
     id: str
     title: str
     revisions: int
+
+
+class ExpiringNote(Note):
+    ttl: datetime
 
 
 def _request(payload: Any) -> Request:
@@ -70,6 +75,15 @@ class TestDocumentChangeFeed:
 
         assert await feed(_request({"Records": [_record(NEW_IMAGE)]})) == Note(id="note_1", title="A note", revisions=2)
 
+    async def test_a_native_expiry_comes_back_as_the_same_instant(self) -> None:
+        expires_at = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+        feed = DynamoDbStreamRecord(ExpiringNote)
+
+        expiring = await feed(_request(_record({**NEW_IMAGE, "ttl": {"N": str(int(expires_at.timestamp()))}})))
+
+        assert expiring is not None
+        assert expiring.ttl == expires_at
+
     async def test_a_removal_carries_no_new_image_and_yields_nothing(self) -> None:
         feed = DynamoDbStreamRecord(Note)
 
@@ -117,12 +131,12 @@ class TestSnsMessageParser:
             {
                 "Type": "Notification",
                 "MessageId": "message-1",
-                "TopicArn": "arn:aws:sns:us-east-1:123456789012:notes",
+                "TopicArn": "arn:aws:sns:us-east-1:123456789012:domain_events",
                 "Message": "eyJub3RlX2lkIjogIm5vdGVfMSJ9",
                 "Timestamp": datetime(2026, 1, 1, tzinfo=UTC).isoformat(),
                 "MessageAttributes": {
                     "event": {"Type": "String", "Value": "NoteCreated"},
-                    "service": {"Type": "String", "Value": "notes"},
+                    "service": {"Type": "String", "Value": a_service().value},
                 },
             }
         )

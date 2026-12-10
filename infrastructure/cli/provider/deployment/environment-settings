@@ -1,0 +1,48 @@
+#!/bin/bash
+source infrastructure/cli/_helpers/set-feature-environment
+source infrastructure/cli/provider/helpers/terraform-output
+
+IF_CREATED=false
+for arg in "$@"; do
+    case $arg in
+        --if-created)
+            IF_CREATED=true
+            ;;
+        *)
+            echo "Unknown argument: $arg" >&2
+            echo "Usage: environment-settings [--if-created]" >&2
+            exit 1
+            ;;
+    esac
+done
+
+ENVIRONMENT_NAME="${FEATURE_ENVIRONMENT:-production}"
+
+if ! SERVICES_OUTPUTS=$(terraform_outputs services); then
+    echo "Could not read the settings of '$ENVIRONMENT_NAME' from Terraform." >&2
+    exit 1
+fi
+
+if [ "$(jq -r 'length' <<< "$SERVICES_OUTPUTS")" = "0" ]; then
+    if [ "$IF_CREATED" = true ]; then
+        echo "'$ENVIRONMENT_NAME' has not been created: its services configuration has no Terraform outputs." >&2
+        exit 0
+    fi
+    echo "Terraform has published no settings for '$ENVIRONMENT_NAME'. Run 'm terraform-services' first." >&2
+    exit 2
+fi
+
+SERVICES_ENVIRONMENT=$(jq -c 'if has("local_environment") then .local_environment.value else empty end' <<< "$SERVICES_OUTPUTS")
+if [ -z "$SERVICES_ENVIRONMENT" ]; then
+    echo "The services configuration of '$ENVIRONMENT_NAME' has outputs but no local_environment. Apply it again." >&2
+    exit 1
+fi
+
+if ! ADMIN_OUTPUTS=$(terraform_outputs admin); then
+    echo "Could not read the admin settings of '$ENVIRONMENT_NAME' from Terraform." >&2
+    exit 1
+fi
+ADMIN_ENVIRONMENT=$(jq -c 'if has("local_environment") then .local_environment.value else {} end' <<< "$ADMIN_OUTPUTS")
+
+printf '%s\n%s\n' "$SERVICES_ENVIRONMENT" "$ADMIN_ENVIRONMENT" \
+    | jq -r -s 'add | to_entries[] | "export \(.key)=\(.value | @sh)"'

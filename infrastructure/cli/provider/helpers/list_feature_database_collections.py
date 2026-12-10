@@ -3,17 +3,16 @@ from argparse import ArgumentParser
 from typing import Any
 
 import boto3
+from feature_resources import feature_table_name, required_feature_environment
 
 from control_plane_provider_aws.transactions import COLLECTION_ATTRIBUTE
 
-feature_environment = os.environ["FEATURE_ENVIRONMENT"]
-table_name = os.environ.get("DYNAMODB_TABLE_NAME") or f"{feature_environment}acme"
-dynamodb: Any = boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1"))
-table: Any = dynamodb.Table(table_name)
 
-
-def list_collections(*, service: str | None) -> list[str]:
-    prefix = f"{feature_environment}{service}" if service else feature_environment
+def list_collections(
+    *, feature_environment: str, configured_table_name: str | None, service: str | None, dynamodb: Any
+) -> list[str]:
+    table: Any = dynamodb.Table(feature_table_name(feature_environment, configured=configured_table_name))
+    prefix = f"{feature_environment}{service}_" if service else feature_environment
     collections: set[str] = set()
     arguments: dict[str, Any] = {
         "ProjectionExpression": "#collection",
@@ -37,4 +36,13 @@ if __name__ == "__main__":
     parser.add_argument("--service", type=str)
     args = parser.parse_args()
 
-    print(",".join(list_collections(service=args.service)))
+    print(
+        ",".join(
+            list_collections(
+                feature_environment=required_feature_environment(),
+                configured_table_name=os.environ.get("DYNAMODB_TABLE_NAME"),
+                service=args.service,
+                dynamodb=boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1")),
+            )
+        )
+    )

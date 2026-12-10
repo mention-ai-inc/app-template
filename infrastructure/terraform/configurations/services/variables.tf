@@ -70,3 +70,9 @@ variable "alert_email" {
   type        = string
   description = "Address the alarm topic delivers to."
 }
+
+variable "apps" {
+  type        = any
+  description = "A map of backend app names (directories under apps/ that own no aggregates) to the infrastructure settings for their servers, executor pools, executors, listeners and jobs. An app has no triggers: it owns no collection whose changes could fire one."
+  default     = {}
+}

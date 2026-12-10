@@ -13,6 +13,19 @@ output "dynamodb_table_name" {
   value       = module.document-store.table_name
 }
 
+output "dynamodb_collection_index_name" {
+  description = "The document store's collection index, which admin names to the adapter as the services do."
+  value       = module.document-store.collection_index_name
+}
+
+output "local_environment" {
+  description = "The nonsecret settings a process outside ECS needs to reach this environment's stores and topics as a deployable would; `m environment-settings` exports them."
+  value = {
+    for name, value in local.env_variables : name => value
+    if contains(["AWS_REGION", "AWS_ACCOUNT_ID", "FEATURE_ENVIRONMENT", "DYNAMODB_TABLE_NAME", "DYNAMODB_COLLECTION_INDEX", "S3_BUCKET_PREFIX", "EVENT_TOPIC_ARNS_JSON"], name)
+  }
+}
+
 output "dynamodb_table_stream_arn" {
   description = "The document store's change stream, which triggers read."
   value       = module.document-store.stream_arn

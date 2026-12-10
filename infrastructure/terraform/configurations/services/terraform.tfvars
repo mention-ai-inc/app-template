@@ -12,6 +12,8 @@ domain_name   = "acme.example.com"
 api_subdomain = "api"
 app_domain    = "app.acme.example.com"
 
+apps = {}
+
 services = {
   notes = {
     executor_pools = {

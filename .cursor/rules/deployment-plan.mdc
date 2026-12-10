@@ -19,17 +19,20 @@ GitHub Actions workflow, which the `deploy-branch` skill drives end to end.
 | Changed path | Target |
 | --- | --- |
 | `services/<name>/**` | `m deploy-<name>` — `m deploy-notes` for the scaffold's one service |
-| `library/**` | `m deploy-<name>` for **every** service; they all vendor the library |
+| `library/**` | `m deploy-<name>` for **every** service and backend app, as `m deploy-changes` does |
 | `control-plane/providers/aws/**` | the same: the image installs every provider distribution it finds |
+| `apps/<name>/**` with an `apps/<name>/pyproject.toml` (a backend app) | `m deploy-<name>`, which builds `infrastructure/docker/apps/Dockerfile`; the app must be in the `apps` map of the services `terraform.tfvars` |
 | `apps/web/**` | `m deploy-web` (this also applies the web Terraform) |
 | `apps/mcp/**` | `m deploy-mcp` |
 | `apps/mobile/**` | no `m deploy-*` target; mobile ships via `mobile-deployment.yaml` |
-| `admin/**` | `m deploy-admin` |
+| `internal/admin/**` | `m deploy-admin` |
 | `infrastructure/terraform/configurations/services/**` | `m terraform-services` |
 | `infrastructure/terraform/configurations/operations/**` | `m terraform-operations` |
 | `infrastructure/terraform/configurations/mcp/**` | `m terraform-mcp` |
 | `infrastructure/terraform/configurations/admin/**` | `m terraform-admin` |
-| `backfills/**` | `m deploy-admin`, then a backfill run as an ECS task; see `deploy-branch` |
+| `backfills/**` | `m deploy-admin`, then `m admin -- backfill run` after `eval "$(m environment-settings)"`; see `deploy-branch` |
+
+A backend app is deployed exactly like a service: its components are named `<app>-server-*`, `<app>-pool-*` and `<app>-job-*`, it has no triggers, and adding one is `m terraform-services` (an `apps` entry) before `m deploy-<app>`. `m deploy-all` deploys every service and app Terraform has published for the environment.
 
 `m deploy-<service>` redeploys every component of that service, which is almost always what you want.
 A service's components are its REST server, its pools, and its jobs — `m deploy-notes-pool-standard`

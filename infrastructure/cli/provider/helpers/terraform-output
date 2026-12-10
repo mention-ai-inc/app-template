@@ -1,16 +1,50 @@
 #!/bin/bash
 
-terraform_output() {
+terraform_outputs() {
     local folder=$1
-    local name=$2
-    local value
+    local outputs
 
     pushd infrastructure/terraform/configurations/"$folder" >/dev/null || return 1
     if [ ! -d ".terraform" ]; then
-        terraform init >/dev/null
+        if ! terraform init -input=false >/dev/null; then
+            echo "terraform init failed in configurations/$folder" >&2
+            popd >/dev/null
+            return 1
+        fi
     fi
-    value=$(TF_WORKSPACE="${FEATURE_ENVIRONMENT:-default}" terraform output -json "$name" 2>/dev/null) || value=
+
+    if [ -n "$FEATURE_ENVIRONMENT" ]; then
+        local workspaces
+        if ! workspaces=$(terraform workspace list); then
+            echo "Could not list the Terraform workspaces of configurations/$folder" >&2
+            popd >/dev/null
+            return 1
+        fi
+        if ! sed 's/^[* ]*//' <<< "$workspaces" | grep -qx "$FEATURE_ENVIRONMENT"; then
+            popd >/dev/null
+            echo "{}"
+            return 0
+        fi
+    fi
+
+    if ! outputs=$(TF_WORKSPACE="${FEATURE_ENVIRONMENT:-default}" terraform output -json); then
+        echo "Could not read the Terraform outputs of configurations/$folder" >&2
+        popd >/dev/null
+        return 1
+    fi
     popd >/dev/null || return 1
 
-    echo "$value"
+    if [ -z "$outputs" ]; then
+        outputs="{}"
+    fi
+    echo "$outputs"
+}
+
+terraform_output() {
+    local folder=$1
+    local name=$2
+    local outputs
+
+    outputs=$(terraform_outputs "$folder") || return 1
+    jq -c --arg name "$name" 'if has($name) then .[$name].value else empty end' <<< "$outputs"
 }

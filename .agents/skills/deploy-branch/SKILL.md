@@ -21,8 +21,11 @@ proves them; `AWS_PROFILE` comes from `infrastructure/cli/provider/envrc`. Every
 GitHub OIDC — there are no access keys anywhere, and you should never create one.
 
 Production needs no separate go-ahead: invoking this skill is the approval, and the run continues
-through section 7 without stopping to ask. Stop only when something earlier failed or when the plan
-itself is uncertain (an ordering the diff does not settle, a `terraform_operations` apply).
+through section 7 without stopping to ask. It stops for the user in exactly these cases, each named
+where it arises: something earlier failed; the ordering is one the diff does not settle, including a
+deploy-first window in which unmigrated documents fail to load (section 2); and a
+`terraform_operations` apply (section 7). Everything else, a red `validate-schemas` at merge and
+demo backfills included, is reported and carried on with.
 
 **Worktrees.** Use the checked-in `./infrastructure/cli/_bin/m` from the checkout being tested.
 Initialize missing environments with the repository CLI. Image builds use that checkout's working
@@ -38,8 +41,6 @@ A partial manual demo run does not advance the full demo deployment baseline.
 
 - Confirm the branch is not `main` and `git status` is understood. Show the user the diff summary
   (`git diff --stat origin/main...HEAD` plus uncommitted work) before committing anything.
-- If the branch touched `library/`, run `m update-local-dependencies` — checks otherwise fail with
-  spurious "partially unknown" errors.
 - If it touched `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, or `.cursor/`, run
   `m sync-agent-parity` then `m check-agent-parity`.
 - Run `m run-code-formatting`, then the narrowest validator from `AGENTS.md` (`m run-checks-frontend`,
@@ -54,16 +55,18 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library checkbox, so tick each service by hand) |
+| `library/**` | **every** service and backend app deploys (demo does this automatically; production has no library input, so name each one) |
 | `control-plane/providers/aws/**` | the same — the image installs every provider distribution it finds |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
+| `apps/<name>/**` for a backend app (`apps/<name>/pyproject.toml`) | that app; demo deploys it on merge, and production takes its name in the `services` input beside the services |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
+| `infrastructure/terraform/modules/dynamodb-table/**` | the services terraform apply may rebuild an index in place; see the `gsi1` warning in section 7 and schedule the apply |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
-Read the backfill names out of the migration modules themselves. The `m admin` CLI cannot list them
-on AWS (see section 7), so there is no deployed source of truth to cross-check against.
+Read the backfill names out of the migration modules themselves, and cross-check them against
+`m admin -- backfill list` once admin is deployed (see section 7).
 
 Then decide **order**, which is branch-specific and is the part worth thinking hardest about:
 
@@ -93,13 +96,14 @@ contract — keep the headings verbatim.
 ```markdown
 ## Production deployment
 
-Backfills (in order, run as an ECS task against `admin-j-backfill` by an engineer):
+Backfills (in order, run with `m admin -- backfill run` by an engineer):
 
 1. `<backfill-name>` — <one line: what it migrates, and any `--organization-id` narrowing>
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] notes
+Services: <space-separated service names, or "none">
+
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -110,8 +114,10 @@ Order: <e.g. "backfill `foo` (apply) → deploy notes + web", or "deploy web →
 Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, platform=ios">
 ```
 
-Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
-`deployment.yaml`, so check that file rather than trusting this list. Tick `admin` whenever the
+Name only the services and backend apps and tick only the boxes the diff requires — they are exactly the
+`workflow_dispatch` inputs in `deployment.yaml` (`services` is one space-separated text input that
+takes service and backend app names alike), so
+check that file rather than trusting this list. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -120,9 +126,12 @@ forgotten.
 
 `gh pr checks <number> --watch --fail-fast`.
 
-Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `validate-schemas`, and
-`update-feature-environment` — the last reports as `skipping` unless the PR carries the
-`needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
+The checks come from three workflows. **Pull Request Checks**: `run-checks`, `vulnerability-scan`,
+and `launcher` once per leg of its matrix (Ubuntu and macOS, Python 3.11 and 3.13, so four).
+**Pull Request Cloud Checks**: `run-backend-tests`, `validate-schemas` (skipped for a fork), and
+`update-feature-environment`, skipped unless the PR carries the `needs-feature-environment` label.
+**Mobile Version**: `Mobile Version`, skipped unless the PR carries the `mobile` label. A skipped
+check is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
@@ -134,8 +143,8 @@ tell this from an ordinary failure.
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
 migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
 merge. `main` carries no branch protection, so `gh pr merge --squash` goes through with that single
-check red. Say so explicitly to the user, get their go-ahead, and record the reasoning in the PR
-body. Every other check must be green first.
+check red. Merge without stopping: tell the user it is red for this reason, and record the
+reasoning in the PR body. Every other check must be green first.
 
 For other failures: report the failing job with its log excerpt, fix if the fix is clearly in scope,
 push, and re-watch. Do not merge red for any other reason.
@@ -154,9 +163,11 @@ Two failures worth recognising because they are cheap to fix and easy to misread
 
 `gh pr merge <number> --squash`.
 
-Squash is the only method the repo allows, and for a reason worth knowing: the demo deploy detects
-changed services with `get_changed.py --compare-to=previous`, i.e. `HEAD~1`. A merge commit would
-make that diff wrong and services would silently not deploy. The branch is deleted automatically.
+Squash is the only method the repo allows. The demo deploy runs `m deploy-changes` with
+`DEPLOY_COMPARE_TO=last-deployed`: it deploys what changed since the commit tagged `demo-deployed`,
+which the workflow moves after every complete demo deploy, and since `HEAD~1` when there is no tag.
+A failed or paused demo deploy leaves the tag behind, so the next merge deploys that merge's changes
+too. The branch is deleted automatically.
 
 Write the squash commit message to describe the branch, not to concatenate the commits.
 
@@ -177,26 +188,43 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services and MCP terraform, deploys changed services (all of them if `library/`
-changed), and deploys web. Report what actually deployed from the run log rather than from the plan.
+A merge does not deploy every service. The demo leg, in order: applies services terraform, and
+MCP and admin terraform when those surfaces are enabled in `project.json`; runs `m deploy-changes`,
+which deploys the services and backend apps changed since `demo-deployed` (every one when `library/`
+or `control-plane/` changed), and web or MCP, when enabled, only when their files changed; then
+deploys admin when it is enabled, whether or not it changed. The workflow's own web and MCP steps
+run only on a manual dispatch.
+Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
-demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
+demo broken — new code reading unmigrated documents. Run them there. From a **current
 `main` checkout** (the image is built from the local tree, so pull first):
 
 ```bash
 FEATURE_ENVIRONMENT=demo m deploy-admin
 ```
 
-Then run the backfill as an ECS task, exactly as in section 7 but against the `demo`-prefixed family
-(`demoadmin-j-backfill`). Dry-run first (drop `--apply`) and read the CloudWatch log stream it
-prints — for an LLM-backed backfill that output is your only review of what it will write.
+Then run the backfill exactly as in section 7, with `FEATURE_ENVIRONMENT=demo` on both
+`m environment-settings` and `m admin` so they address `demoadmin-j-backfill`. Dry-run first (drop
+`--apply`) and read the log it prints — for an LLM-backed backfill that output is your only review of
+what it will write.
 
 Confirm demo is up: `https://demoapi.<domain>/rest/<service>/openapi` should serve the spec, and
 new routes should appear in it. Browser-level verification needs a signed-in human (see the `verify`
 skill).
 
 ## 7. Production
+
+> **The first apply that re-keys `gsi1` takes collection reads down until DynamoDB has rebuilt it.**
+> An environment whose table was created before `gsi1` was keyed on `_collection` and
+> `_document_id` (it was keyed on `gsi1pk`/`gsi1sk`) has its index deleted and created again in place
+> by the next services terraform apply — and that apply runs on **every** dispatch, demo's on merge
+> included. Until DynamoDB finishes backfilling the new index, `query`, `count`, `query_ids`,
+> `query_one` and `query_fields` fail with an `InfrastructureError`; `get`, `get_many`, `exists` and
+> every write keep working. The rebuild takes minutes to hours with the table's size. Schedule that
+> apply for a quiet window, say so in the PR's production plan, and watch
+> `aws dynamodb describe-table --table-name <env>acme --query 'Table.GlobalSecondaryIndexes[0].IndexStatus'`
+> until it reads `ACTIVE`. Environments created after the re-key are unaffected.
 
 Continue here directly once demo is verified; do not ask first. Before dispatching, check the clock
 against anything the plan calls out (a cron slot the old code still fires on, such as the
@@ -210,62 +238,47 @@ blanks it only on `main`, so a `workflow_dispatch` on any other ref silently bec
 deploy: images build into `<branch>services` and `<branch>admin` ECR repositories that do not exist,
 while the terraform steps still apply against production. Pass `--ref main` explicitly.
 
-**`m admin` does not work on this branch at all.** `admin/admin/client/api.py` lives on `main` and
-still imports `library.infrastructure.cloud` — the GCP IAM, Secret Manager and Cloud Run modules — so
-every `m admin` subcommand fails on import before it reaches AWS. Do not try to make it work; run the
-job directly.
-
-**Run the backfill as an ECS task.** That is what the admin API would do once it had authenticated,
-minus the audit event, and it runs as the caller's own AWS identity. The task definition family is
-`admin-j-backfill` in production (`<env>admin-j-backfill` elsewhere); the network configuration must
-match what Terraform gave the job:
+**Run the backfill with `m admin`, after exporting the environment's settings.** On AWS the CLI
+resolves the provider's `EcsJobRunner`, which needs `ECS_CLUSTER_ARN`, `ECS_SUBNET_IDS` and
+`ECS_SECURITY_GROUP_IDS`, and the document table and topic names the deployed admin carries. They
+are ids AWS assigned when Terraform created them, so `m environment-settings` reads them from the
+services and admin configurations' `local_environment` outputs and prints them as `export` lines.
+It reads Terraform state, so it needs credentials that can assume the `terraform` role. From a
+`main` checkout (production):
 
 ```bash
-CLUSTER=acme
-SUBNETS=$(terraform -chdir=infrastructure/terraform/configurations/operations output -json private_subnet_ids | jq -r 'join(",")')
-SECURITY_GROUP=$(aws ecs describe-task-definition --task-definition admin-j-backfill \
-  --query 'tags' --output text)
-
-aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
-  --task-definition admin-j-backfill \
-  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
-  --overrides '{"containerOverrides":[{"name":"app","command":["backfill","run","<backfill-name>"]}]}' \
-  --query 'tasks[0].taskArn' --output text
+eval "$(m environment-settings)"
+m admin -- backfill list
+m admin -- backfill run <backfill-name>
+m admin -- backfill run <backfill-name> --apply
 ```
 
-Take the security group from the job module's output (`m terraform-admin` prints it, or
-`aws ec2 describe-security-groups --filters Name=group-name,Values=admin-j-backfill*`) — an ECS task
-started without the job's own security group cannot reach DynamoDB's VPC endpoint or the cache.
-
-The container command is the bare `backfill` CLI — `run <name> [--apply] [--organization-id <id>]`.
-There is no `--confirm production`; that flag was a client-side guard in `m admin`. Dry run first,
-read its output, then re-run with `--apply` appended — unless the user waives the dry run.
-`run-task` returns as soon as the task is accepted, so wait for it and then read the log:
-
-```bash
-aws ecs wait tasks-stopped --cluster acme --tasks <task arn>
-aws logs tail /ecs/admin-j-backfill --since 30m --format short
-```
+The CLI launches `admin-j-backfill` (`<env>admin-j-backfill` elsewhere) as your own AWS identity,
+with the network configuration Terraform gave the job, polls it and prints its CloudWatch log. There
+is no `--confirm production`. Dry run first, read its output, then re-run with `--apply` — unless the
+user waives the dry run. An engineer may pass only the admin task roles to ECS, which is all this
+needs.
 
 The task runs the **deployed** `backfills` image, which the admin deploy ships, so admin must have
 deployed first — see the two-dispatch ordering below. Add `--organization-id` when the plan narrows
 the run. Finish one backfill before starting the next; do not fan them out.
 
-**Deployment.** One dispatch with the ticked boxes:
+**Deployment.** One dispatch with the named services and ticked boxes:
 
 ```bash
-gh workflow run deployment.yaml --ref main -f notes=true -f web=true
+gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → services → web → admin
-terraform → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: operations terraform (only with
+`terraform_operations`) → services terraform → MCP terraform → admin terraform → services → web →
+mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
    latter carrying the migration. This also applies services terraform, which is usually what you want first anyway.
 2. Run the backfill (see above).
-3. `gh workflow run deployment.yaml --ref main -f <services> -f web=true`.
+3. `gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true`.
 
 Keep the gap between 2 and 3 short, and say plainly in the plan what can happen inside it: the old
 code is still live and can write documents back in the old shape, undoing part of the backfill. Note
@@ -285,7 +298,7 @@ Notes that bite:
 - `terraform_operations=true` applies operations terraform — shared infrastructure, and the account's
   only VPC, ECS cluster and hosted zone live in it. Confirm with the user before including it even if
   the diff implies it.
-- There is no library checkbox. Library changes mean ticking every service explicitly.
+- There is no library input. Library changes mean naming every service and backend app in `services`.
 - A deploy leaves the previous task definition revision in place. Rolling back is
   `aws ecs update-service --cluster acme --service <name> --task-definition <family>:<previous revision>`,
   which is faster than re-running the workflow on an older ref.

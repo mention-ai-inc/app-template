@@ -1,4 +1,13 @@
+module "deployables" {
+  source = "../../modules/deployables"
+
+  services = var.services
+  apps     = var.apps
+  topics   = var.topics
+}
+
 locals {
+  deployables = module.deployables.deployables
   env_variables = {
     "CLERK_JWKS_URL"            = module.environment.settings.tokens.clerk_jwks_url
     "AWS_REGION"                = var.preferred_region
@@ -14,7 +23,7 @@ locals {
     "EVENT_TOPIC_ARNS_JSON"     = jsonencode(local.topic_arns)
   }
   servers = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for server_name, server_config in lookup(components, "servers", {}) : "${service_name}-${server_name}" => {
         service_name          = service_name
         server_name           = server_name
@@ -27,7 +36,7 @@ locals {
       }
   }]...)
   executor_pools = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for pool_name, pool_config in lookup(components, "executor_pools", {}) : "${service_name}-${pool_name}" => {
         service_name          = service_name
         pool_name             = pool_name
@@ -41,7 +50,7 @@ locals {
       }
   }]...)
   listener_pools = {
-    for service_name, components in var.services : "${service_name}-listeners" => {
+    for service_name, components in local.deployables : "${service_name}-listeners" => {
       service_name          = service_name
       pool_name             = "listeners"
       component_type        = "listener"
@@ -72,7 +81,7 @@ locals {
   }
   pools = merge(local.executor_pools, local.listener_pools, local.trigger_pools)
   listeners = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for listener_name, listener_config in lookup(components, "listeners", {}) : "${service_name}-${listener_name}" => {
         service_name          = service_name
         listener_name         = listener_name
@@ -82,7 +91,7 @@ locals {
       }
   }]...)
   executors = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for executor_name, executor_config in lookup(components, "executors", {}) : "${service_name}-${executor_name}" => {
         service_name               = service_name
         command_name               = executor_name
@@ -93,7 +102,7 @@ locals {
       }
   }]...)
   jobs = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for job_name, job_config in lookup(components, "jobs", {}) : "${service_name}-${job_name}" => {
         service_name         = service_name
         job_name             = job_name
