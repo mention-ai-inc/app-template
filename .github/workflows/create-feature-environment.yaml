@@ -62,5 +62,3 @@ jobs:
 
       - name: Create feature environment
         run: ./infrastructure/cli/_bin/m create-feature-environment
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
