@@ -314,3 +314,11 @@ run "feature_triggers_match_their_environments_document_types" {
     error_message = "a feature environment's trigger acts on <env><service>_<collection>"
   }
 }
+
+run "deployables_reach_the_cache_over_tls" {
+  command = plan
+  assert {
+    condition     = local.env_variables["REDIS_TLS"] == "true" && !contains(keys(local.env_variables), "REDIS_SSL")
+    error_message = "the cache client reads REDIS_TLS, and Azure Cache for Redis serves only TLS on its SSL port"
+  }
+}

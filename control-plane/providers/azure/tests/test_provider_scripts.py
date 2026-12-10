@@ -126,3 +126,20 @@ class TestFeatureEnvironmentsFromFrontDoor:
         result = front_door.run(f"{DEPLOYMENT}/ensure-feature-environment", FEATURE_ENVIRONMENT=environment)
 
         assert result.returncode == status, result.stdout + result.stderr
+
+
+class TestCacheEnvironment:
+    def test_a_laptop_reaches_the_cache_over_tls(self, repository: Repository) -> None:
+        repository.copy(f"{HELPERS}/environment-resources")
+        repository.write(f"{HELPERS}/load-feature-environment-secrets", "export REDIS_PASSWORD=from-the-vault\n")
+        repository.fake("az", 'echo "demoacme-cache.redis.cache.windows.net"\n')
+
+        result = repository.bash(
+            f"source {HELPERS}/environment-resources && load_cache_environment"
+            ' && echo "TLS=${REDIS_TLS:-} SSL=${REDIS_SSL:-} PORT=$REDIS_PORT"',
+            FEATURE_ENVIRONMENT="demo",
+            AZURE_RESOURCE_GROUP="feature-0000",
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip().splitlines()[-1] == "TLS=true SSL= PORT=6380"

@@ -20,7 +20,7 @@ locals {
     "BLOB_ACCOUNT_URL"      = "https://${local.storage_account_name}.blob.core.windows.net"
     "REDIS_HOST"            = module.redis.hostname
     "REDIS_PORT"            = tostring(module.redis.ssl_port)
-    "REDIS_SSL"             = "true"
+    "REDIS_TLS"             = "true"
   }
 
   servers = merge([

@@ -17,7 +17,7 @@ locals {
     "BLOB_ACCOUNT_URL"      = "https://${local.storage_account_name}.blob.core.windows.net"
     "REDIS_HOST"            = local.services.redis_hostname
     "REDIS_PORT"            = tostring(local.services.redis_ssl_port)
-    "REDIS_SSL"             = "true"
+    "REDIS_TLS"             = "true"
   }
 
   admin_image     = "${local.registry_login_server}/${local.feature_environment}admin:main"

@@ -171,3 +171,11 @@ run "the_audit_trigger_matches_the_document_type_admin_writes" {
     error_message = "admin's audit trigger acts on admin_audit, the documentType its audit records carry"
   }
 }
+
+run "admin_reaches_the_cache_over_tls" {
+  command = plan
+  assert {
+    condition     = local.env_variables["REDIS_TLS"] == "true" && !contains(keys(local.env_variables), "REDIS_SSL")
+    error_message = "the cache client reads REDIS_TLS, and Azure Cache for Redis serves only TLS on its SSL port"
+  }
+}
