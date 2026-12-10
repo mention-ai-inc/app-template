@@ -1,13 +1,7 @@
 # Remove the sample: the Python backend
 
-The decisions, section 4 and section 6 of `docs/remove-sample.md`, for a backend written in
+Sections 4 to 6 of `docs/remove-sample.md`, for a backend written in
 Python. The section numbers match that file.
-
-## Decisions
-
-- **The membership-role cache key.** `library/library/application/auth.py` namespaces the
-  organization membership cache under `Service.NOTES`. Point it at the service that owns users, or
-  at whichever service every deployment includes.
 
 ## 4. Shared kernel
 

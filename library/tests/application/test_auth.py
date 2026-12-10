@@ -1,3 +1,5 @@
+import pytest
+
 from control_plane._testutils.cache import FakeAsyncCache
 from control_plane._testutils.users_client import FakeUsersClient
 from control_plane.application.ports.users import OrganizationMembership, PublicUserData, User
@@ -96,3 +98,12 @@ def test_get_organization_membership_role_cache_key_is_scoped_to_user_and_org() 
     key = get_organization_membership_role_cache_key(user_id=_user_id(), organization_id=_org())
 
     assert str(key).endswith(f"org_membership_role:{_user_id()}")
+
+
+def test_every_service_reads_and_clears_the_same_membership_role_cache_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys: set[str] = set()
+    for service in ("first", "second"):
+        monkeypatch.setenv("SERVICE", service)
+        keys.add(str(get_organization_membership_role_cache_key(user_id=_user_id(), organization_id=_org())))
+
+    assert len(keys) == 1
