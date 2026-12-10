@@ -41,6 +41,10 @@ def template(tmp_path: Path, request: pytest.FixtureRequest) -> tuple[Path, str]
             "apps/web/index.html": "<title>acme</title>",
             "apps/mobile/app.json": '{"expo":{"name":"Acme","slug":"acme"}}',
             "README.md": "Acme uses acme at mention-ai-inc/app-template",
+            ".github/workflows/pull-request-checks.yaml": "jobs:\n  run-checks: {}\n",
+            ".github/workflows/template-checks.yaml": "jobs:\n  launcher: {}\n",
+            ".github/workflows/template-release.yaml": "jobs:\n  build: {}\n",
+            "docs/template-releases.md": "# Template launcher releases\n",
         },
     )
     setup.run(root, "git", "branch", "lang/python")
@@ -119,6 +123,30 @@ def test_export_uses_committed_snapshot_without_credentials_or_history(
     assert [path.parent.name for path in (product / "control-plane/providers").glob("*/pyproject.toml")] == [cloud]
     assert (product / "library/settings.py").is_file()
     assert f"using python on {cloud}" in (product / "docs/setup-verification.md").read_text()
+
+
+MAINTAINER_TARGETS = (
+    "test-template-launcher",
+    "test-template-release",
+    "build-template-release",
+    "test-project-exports",
+    "sync-branches",
+    "check-branches",
+)
+
+
+def test_a_generated_product_leaves_out_the_template_maintainer_material(product: Path) -> None:
+    for relative in setup.TEMPLATE_ONLY:
+        assert not (product / relative).exists(), relative
+    assert (product / ".github/workflows/pull-request-checks.yaml").is_file()
+
+
+def test_every_workflow_that_runs_a_maintainer_target_is_left_out_of_products() -> None:
+    root = Path(__file__).resolve().parents[3]
+    for workflow in sorted((root / ".github/workflows").glob("*.y*ml")):
+        relative = workflow.relative_to(root).as_posix()
+        targets = [target for target in MAINTAINER_TARGETS if f"m {target}" in workflow.read_text()]
+        assert not targets or relative in setup.TEMPLATE_ONLY, f"{relative} runs {', '.join(targets)}"
 
 
 def test_missing_leaf_is_reported(template: tuple[Path, str], tmp_path: Path) -> None:

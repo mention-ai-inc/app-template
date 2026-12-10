@@ -29,7 +29,11 @@ DEFAULT_LANGUAGE = "python"
 TYPESCRIPT_PROVIDER = "library/providers/{cloud}/package.json"
 BACKEND_APP_MANIFEST = "pyproject.toml"
 DECLARED_DEPLOYABLES = "infrastructure/cli/provider/declared-deployables"
-TEMPLATE_ONLY = (".github/workflows/template-release.yaml", "docs/template-releases.md")
+TEMPLATE_ONLY = (
+    ".github/workflows/template-checks.yaml",
+    ".github/workflows/template-release.yaml",
+    "docs/template-releases.md",
+)
 PRODUCT_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PRODUCT_NAME_RULE = "lowercase letters, digits and single hyphens, starting with a letter (my-product, north-star-2)"
 SCOPES = [
