@@ -47,6 +47,13 @@ never edit the shared file here.
   listener that share a name never poll each other's queues. Listener subscriptions deliver the SNS
   envelope (raw message delivery off): `SnsMessageParser` reads the message id, timestamp and
   attributes from it, and the pool posts the queue's body to the listener as it is.
+- **JSON-valued attributes travel as Binary.** SNS treats a String message attribute whose value is a
+  JSON object as invalid for filtering and drops the whole message from every filtered subscription
+  (`NumberOfNotificationsFilteredOut-InvalidAttributes`). `SnsEventBus` therefore publishes any
+  attribute value starting with `{` or `[` (the `actor`) as a Binary attribute, and
+  `SnsMessageAttribute.text()` decodes it on receipt. Filter policies only ever match the String
+  attributes (`service`, `event`, `model_name`). In the archived events Athena reads, such an
+  attribute's `Value` is base64.
 - **The change feed takes a hop.** DynamoDB Streams cannot deliver to a queue on their own, so
   `modules/dynamodb-stream-trigger` runs the stream through an EventBridge Pipe into SQS, and the
   pool reads it like any other source.

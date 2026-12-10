@@ -13,6 +13,7 @@ from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
 from control_plane.infrastructure.persistence.storage import BucketName
 from control_plane_provider_aws import operators
 from control_plane_provider_aws.clients import get_collection_index_name
+from control_plane_provider_aws.events import SnsMessageAttribute
 from control_plane_provider_aws.identity import reset_verifying_keys
 from control_plane_provider_aws.operators import OIDC_DATA_HEADER
 from control_plane_provider_aws.provider import PROVIDER as AWS_PROVIDER
@@ -70,7 +71,7 @@ class AwsEstate:
                     topic_name=str(notification["TopicArn"]).rsplit(":", 1)[-1],
                     data=notification["Message"],
                     attributes={
-                        name: attribute["Value"]
+                        name: SnsMessageAttribute.model_validate(attribute).text()
                         for name, attribute in notification.get("MessageAttributes", {}).items()
                     },
                     message_id=notification["MessageId"],

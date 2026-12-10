@@ -25,6 +25,7 @@ from control_plane_provider_aws.serialization import to_attribute_value, to_epoc
 from control_plane_provider_aws.transactions import PARTITION_KEY_ATTRIBUTE, ROOT_SORT_KEY, SORT_KEY_ATTRIBUTE
 
 PUBLISH_BATCH_LIMIT = 10
+JSON_SHAPED_PREFIXES = ("{", "[")
 MAXIMUM_DELAY_SECONDS = 900
 POOL_HOST_SUFFIX = "ecs.internal"
 TASK_NAME_WINDOW = timedelta(hours=1)
@@ -70,12 +71,16 @@ class SnsEventBus:
                 "Id": str(position),
                 "Message": base64.b64encode(message.get("data", "").encode()).decode(),
                 "MessageAttributes": {
-                    name: {"DataType": "String", "StringValue": value}
-                    for name, value in message.get("attributes", {}).items()
+                    name: self.__attribute(value) for name, value in message.get("attributes", {}).items()
                 },
             }
             for position, message in enumerate(messages)
         ]
+
+    def __attribute(self, value: str, /) -> dict[str, Any]:
+        if value.startswith(JSON_SHAPED_PREFIXES):
+            return {"DataType": "Binary", "BinaryValue": value.encode()}
+        return {"DataType": "String", "StringValue": value}
 
 
 class SqsTaskQueue:
