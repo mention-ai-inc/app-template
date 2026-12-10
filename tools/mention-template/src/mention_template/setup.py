@@ -27,6 +27,7 @@ PROVIDER = "infrastructure/cli/provider/project.json"
 LANGUAGE = "infrastructure/cli/language/project.json"
 DEFAULT_LANGUAGE = "python"
 TYPESCRIPT_PROVIDER = "library/providers/{cloud}/package.json"
+DECLARED_DEPLOYABLES = "infrastructure/cli/provider/declared-deployables"
 TEMPLATE_ONLY = (".github/workflows/template-release.yaml", "docs/template-releases.md")
 PRODUCT_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PRODUCT_NAME_RULE = "lowercase letters, digits and single hyphens, starting with a letter (my-product, north-star-2)"
@@ -561,6 +562,41 @@ def provider_diagnostics(root: Path, stage: str) -> list[dict[str, str]]:
         ]
 
 
+def deployment_declarations(root: Path) -> list[dict[str, str]]:
+    hook = root / DECLARED_DEPLOYABLES
+    if not hook.exists():
+        return []
+    from mention_template.deployment import deployables
+
+    try:
+        declared = set(run(root, str(hook), timeout=30).split())
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        return [
+            {
+                "check": "deployment-declarations",
+                "status": "blocked",
+                "detail": f"{DECLARED_DEPLOYABLES} failed; run it to see why.",
+            }
+        ]
+    present = set(deployables(root))
+    undeclared = sorted(present - declared)
+    stale = sorted(declared - present)
+    problems = [
+        *([f"not declared for deployment: {', '.join(undeclared)}"] if undeclared else []),
+        *([f"declared but no such service or backend app: {', '.join(stale)}"] if stale else []),
+    ]
+    return [
+        {
+            "check": "deployment-declarations",
+            "status": "blocked" if problems else "pass",
+            "detail": "; ".join(problems)
+            + " (the services Terraform configuration; docs/add-service.md section 4, docs/add-app.md section 6)"
+            if problems
+            else "Every service and backend app is declared for deployment",
+        }
+    ]
+
+
 def doctor(root: Path, stage: str, as_json: bool) -> int:
     checks: list[dict[str, str]] = []
     for executable in ("git", "python3", "node", "uv", "pnpm"):
@@ -607,6 +643,7 @@ def doctor(root: Path, stage: str, as_json: bool) -> int:
             }
         )
         checks.extend(provider_diagnostics(root, stage))
+        checks.extend(deployment_declarations(root))
         if stage in ("cloud", "demo"):
             metadata = provider(root)
             values = {

@@ -130,6 +130,7 @@ the API contract described below.
 | `infrastructure/cli/provider/helpers/` | Provider-specific helpers used only by those scripts. |
 | `infrastructure/cli/provider/envrc` | Credentials, SDK on `PATH`, and any `PROVIDER_REQUIRED_PACKAGES`. Sourced by `.envrc`. |
 | `infrastructure/cli/provider/feature-environment` | Maps `$FEATURE_ENVIRONMENT` onto a provider account or project. Sourced by `infrastructure/cli/_helpers/set-feature-environment`. |
+| `infrastructure/cli/provider/declared-deployables` | Prints the name of every service and backend app the cloud's Terraform declares for deployment (the `services` and `apps` maps of the services configuration), one per line, read from the committed configuration without calling the cloud. `m doctor` blocks on a service or backend app it does not name, and on a name with no such directory. |
 | `infrastructure/cli/provider/project.json` | `{"cloud": "<c>", ...}`: nonsecret field mappings and read-only onboarding checks. |
 | `infrastructure/cli/provider/pyright.json` | A partial pyright configuration for the provider package, merged like the language one. |
 | `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `apps`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |

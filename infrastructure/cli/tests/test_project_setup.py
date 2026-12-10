@@ -370,3 +370,45 @@ def test_a_hyphenated_name_with_digits_is_a_valid_directory(template: tuple[Path
 )
 def test_the_verification_checkpoint_never_records_a_local_path(source: str, recorded: str) -> None:
     assert setup.published_source(source) == recorded
+
+
+def _declare(product: Path, *names: str) -> None:
+    hook = product / setup.DECLARED_DEPLOYABLES
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/bash\n" + "".join(f"echo {name}\n" for name in names))
+    hook.chmod(0o755)
+
+
+def _service(product: Path, name: str) -> None:
+    (product / "services" / name).mkdir(parents=True, exist_ok=True)
+    (product / "services" / name / "README.md").write_text(f"{name}\n")
+
+
+def _declaration_check(product: Path) -> dict[str, str]:
+    [check] = setup.deployment_declarations(product)
+    return check
+
+
+def test_every_service_and_backend_app_declared_for_deployment_passes(product: Path) -> None:
+    _service(product, "billing")
+    (product / "apps/channels").mkdir(parents=True)
+    (product / "apps/channels/pyproject.toml").write_text("[project]\n")
+    _declare(product, "billing", "channels")
+
+    assert _declaration_check(product)["status"] == "pass"
+
+
+def test_a_service_missing_from_the_deployment_declarations_blocks(product: Path) -> None:
+    _service(product, "billing")
+    _service(product, "ledger")
+    _declare(product, "billing", "notes")
+
+    check = _declaration_check(product)
+
+    assert check["status"] == "blocked"
+    assert "not declared for deployment: ledger" in check["detail"]
+    assert "declared but no such service or backend app: notes" in check["detail"]
+
+
+def test_without_the_cloud_hook_there_is_no_declaration_check(product: Path) -> None:
+    assert setup.deployment_declarations(product) == []
