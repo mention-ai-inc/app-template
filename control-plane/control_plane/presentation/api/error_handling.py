@@ -60,6 +60,7 @@ from control_plane.presentation.idempotency import (
     declared_idempotency,
 )
 from control_plane.presentation.withheld_words import declares_withheld_words
+from control_plane.providers.registry import get_cloud_provider
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -301,8 +302,7 @@ class ExceptionHandlingRoute(APIRoute):
         if source is not None:
             set_source(source)
 
-        trace_header = request.headers.get("X-Cloud-Trace-Context", "")
-        trace_id = trace_header.split("/")[0] or None
+        trace_id = get_cloud_provider().runtime_context().request_trace_id(request.headers)
         if trace_id is not None:
             set_correlation_id(trace_id)
 
@@ -343,10 +343,7 @@ class ExceptionHandlingRoute(APIRoute):
             set_causation_id(causation_id)
 
     def __listener_attributes(self, *, body: bytes) -> dict[str, str]:
-        try:
-            return json.loads(body).get("message", {}).get("attributes", {})
-        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
-            return {}
+        return get_cloud_provider().event_bus().delivered_attributes(body)
 
     def __get_organization_id(self, *, request: Request, body: bytes) -> OrganizationID | None:
         component_type = ComponentType(os.getenv("COMPONENT_TYPE", ""))

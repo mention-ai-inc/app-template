@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Protocol
 
 
@@ -7,3 +8,5 @@ class IRuntimeContext(Protocol):
     def get_region(self) -> str: ...
 
     def scope_resource_name(self, resource_name: str, /) -> str: ...
+
+    def request_trace_id(self, headers: Mapping[str, str], /) -> str | None: ...
