@@ -489,3 +489,50 @@ class TestFailedCreates:
         )
 
         assert result.returncode == 1
+
+
+CLEAR_CLERK = f"{DEPLOYMENT}/clear-feature-environment/clerk"
+
+
+@pytest.fixture
+def clerk(repository: Repository) -> Repository:
+    repository.copy(
+        CLEAR_CLERK,
+        f"{HELPERS}/environment-resources",
+        f"{HELPERS}/refuse-production",
+        f"{HELPERS}/load-secret",
+    )
+    repository.write("infrastructure/cli/_helpers/set-feature-environment", "export AZURE_RESOURCE_GROUP=feature-0000\n")
+    repository.write(
+        "control-plane/providers/azure/.venv/bin/activate",
+        f'python() {{ echo "clear-clerk CLERK_SECRET_KEY=$CLERK_SECRET_KEY REDIS_PASSWORD=${{REDIS_PASSWORD:-}}" >> "{repository.calls}"; }}\n',
+    )
+    repository.fake(
+        "az",
+        'case "$*" in\n'
+        '    "keyvault list"*) echo "acme-feat-kv" ;;\n'
+        '    "keyvault secret show --vault-name acme-feat-kv --name CLERK-SECRET-KEY"*) echo "sk_test_from_vault" ;;\n'
+        "    *) exit 1 ;;\n"
+        "esac\n",
+    )
+    return repository
+
+
+class TestClearClerk:
+    def test_the_clerk_key_comes_from_the_feature_vault_alone(self, clerk: Repository) -> None:
+        result = clerk.run(CLEAR_CLERK, FEATURE_ENVIRONMENT="demo")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "clear-clerk CLERK_SECRET_KEY=sk_test_from_vault REDIS_PASSWORD=" in clerk.recorded()
+        assert not any("REDIS-PASSWORD" in call or "GEMINI" in call for call in clerk.recorded())
+
+    def test_production_clerk_is_never_cleared(self, clerk: Repository) -> None:
+        result = clerk.run(CLEAR_CLERK, FEATURE_ENVIRONMENT="")
+
+        assert result.returncode != 0
+        assert not any(call.startswith("clear-clerk") for call in clerk.recorded())
+
+
+@pytest.mark.parametrize("workflow", ["create-feature-environment.yaml", "destroy-feature-environment.yaml"])
+def test_feature_environment_workflows_hold_no_clerk_secret(workflow: str) -> None:
+    assert "CLERK_SECRET_KEY" not in (ROOT / ".github/workflows" / workflow).read_text()

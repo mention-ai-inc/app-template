@@ -6,7 +6,9 @@ source infrastructure/cli/provider/helpers/refuse-production
 
 refuse_production "clear Clerk" || exit 1
 
-source infrastructure/cli/provider/helpers/load-feature-environment-secrets
+source infrastructure/cli/provider/helpers/load-secret
+VAULT_NAME=$(key_vault_name) || exit 1
+load_secret CLERK_SECRET_KEY "$VAULT_NAME" CLERK-SECRET-KEY || exit 1
 
 source control-plane/providers/azure/.venv/bin/activate
 python infrastructure/cli/_helpers/clear_feature_clerk.py

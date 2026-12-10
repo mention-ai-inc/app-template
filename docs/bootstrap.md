@@ -199,7 +199,9 @@ with an identity of its own. Backfills do not run as the CI identity: see `backf
 `PROVIDER.md`. Install the containerapp CLI extension manually before deployment; shell activation no
 longer installs it implicitly.
 
-`GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
+The feature-environment workflows read Clerk's secret key from the feature vault's `CLERK-SECRET-KEY`
+as the CI identity, so the repository holds no Clerk secret. `GEMINI_API_KEY` is needed by integration
+tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 
 PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
