@@ -1,5 +1,13 @@
+module "deployables" {
+  source = "../../modules/deployables"
+
+  services = var.services
+  apps     = var.apps
+  topics   = var.topics
+}
+
 locals {
-  deployables = merge(var.services, var.apps)
+  deployables = module.deployables.deployables
   env_variables = {
     "CLERK_JWKS_URL"            = module.environment.settings.tokens.clerk_jwks_url
     "AWS_REGION"                = var.preferred_region

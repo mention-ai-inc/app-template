@@ -17,5 +17,13 @@ for configuration in operations services web admin mcp; do
         cd "$directory"
         terraform init -backend=false -input=false
         terraform validate
+        if [ -d tests ]; then
+            terraform test
+        fi
     )
 done
+(
+    cd infrastructure/terraform/modules/deployables
+    terraform init -backend=false -input=false
+    terraform test
+)

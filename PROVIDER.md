@@ -100,6 +100,14 @@ never edit the shared file here.
   `terraform init`, a state without `local_environment`); with `-- --if-created` it prints nothing
   and succeeds only when the environment has no services outputs at all, because it was never
   created.
+- **The services map is checked offline.** `modules/deployables` holds the validation of the
+  services configuration's `services` and `apps` maps: known component keys only, no triggers on an
+  app, every executor on a declared pool, every listener subscribed with an event, a source and a
+  declared topic, every trigger on a collection, no name in both maps. The configuration passes
+  its maps through it, so a plan refuses a malformed entry, and `m check-cloud-onboarding` runs
+  `terraform test` over the committed `terraform.tfvars` and the module's own cases with no AWS
+  call. A service or app missing from the maps is `m doctor`'s check, through
+  `declared-deployables`.
 - **Running without AWS takes `CLOUD_PROVIDER=local`.** The AWS provider is installed in every
   environment, so a process selects it by default and needs an environment's settings to start:
   `DYNAMODB_TABLE_NAME` for every store, and `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON`
