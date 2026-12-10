@@ -68,6 +68,22 @@ m admin -- seed run                                   # org from FEATURE_ENVIRON
 m admin -- seed run --organization-id org_XXXX
 ```
 
+What the CLI does on your machine, in order: it starts the job with your cloud credentials; it writes
+the launch's audit record into admin's own collection with the same credentials, one record per
+organization when there is no `--organization-id`, listing the organizations from Clerk; then it polls
+the execution and prints the job's logs from the cloud's log store. The backfill itself runs only in
+the job, as the job's identity. So an operator needs:
+
+- the cloud settings the provider's job runner, log reader and document store read: each cloud's
+  `PROVIDER.md` names them, and where only Terraform knows them its `m environment-settings` prints
+  them as `export` lines (`eval "$(m environment-settings)"`);
+- `CLERK_SECRET_KEY` for the environment, for a run without `--organization-id`. It is a secret, so
+  `m environment-settings` does not print it; export it from the environment's secret store. The
+  record is written after the job starts, so without the key the command fails with the job already
+  running and nothing audited;
+- the roles to start the job, read its logs and write to admin's collection, which each cloud's
+  `PROVIDER.md` lists.
+
 The same commands work against production (`git checkout main`, or `FEATURE_ENVIRONMENT=`): the API
 at `admin.acme.example.com` serves only `backfill`, `/organizations`, `/runs`, and `/operations`;
 the seed route does not exist there. `GET /organizations` lists every Clerk organization in the
