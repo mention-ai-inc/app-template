@@ -17,7 +17,7 @@ data "aws_iam_policy_document" "assume-role" {
     condition {
       test     = "StringLike"
       variable = "${var.oidc_provider_host}:sub"
-      values   = [for pattern in var.subject_patterns : "repo:${var.github_repo}:${pattern}"]
+      values   = [for pattern in var.subject_patterns : "${var.subject_prefix}:${pattern}"]
     }
   }
 

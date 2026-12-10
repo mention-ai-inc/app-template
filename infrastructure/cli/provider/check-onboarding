@@ -22,8 +22,11 @@ for configuration in operations services web admin mcp; do
         fi
     )
 done
-(
-    cd infrastructure/terraform/modules/deployables
-    terraform init -backend=false -input=false
-    terraform test
-)
+for tests in infrastructure/terraform/modules/*/tests; do
+    (
+        cd "$(dirname "$tests")"
+        terraform init -backend=false -input=false
+        terraform test
+        git ls-files --error-unmatch .terraform.lock.hcl >/dev/null 2>&1 || rm -f .terraform.lock.hcl
+    )
+done

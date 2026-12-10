@@ -15,7 +15,7 @@ module "github-actions-role" {
 
   role_name         = "github-actions"
   oidc_provider_arn = aws_iam_openid_connect_provider.github.arn
-  github_repo       = var.github_repo
+  subject_prefix    = var.github_subject_prefix
   actions = concat(
     module.permissions.github_actions_actions.host,
     module.permissions.github_actions_actions.feature_only,
@@ -28,10 +28,15 @@ module "terraform-role" {
 
   role_name         = "terraform"
   oidc_provider_arn = aws_iam_openid_connect_provider.github.arn
-  github_repo       = var.github_repo
+  subject_prefix    = var.github_subject_prefix
   policy_arns       = ["arn:aws:iam::aws:policy/AdministratorAccess"]
 
   additionally_assumable_by = ["arn:aws:iam::${var.account_id}:root"]
+}
+
+import {
+  to = module.terraform-role.aws_iam_role.role
+  id = "terraform"
 }
 
 resource "aws_iam_group" "engineers" {

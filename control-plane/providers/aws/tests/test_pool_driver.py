@@ -11,7 +11,7 @@ from conftest import REGION
 from fastapi import FastAPI, Request, Response
 
 from control_plane._testutils.deployables import a_service
-from control_plane.conventions import COMMAND_PATH_PREFIX, TRIGGER_PATH_PREFIX
+from control_plane.conventions import COMMAND_PATH_PREFIX, EVENT_PATH_PREFIX, TRIGGER_PATH_PREFIX
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane_provider_aws.pools import SqsPoolDriver
 
@@ -19,6 +19,7 @@ SERVICE = a_service().value
 COMMAND_QUEUE = f"pool-{SERVICE}-c-summarize-note"
 TRIGGER_QUEUE = f"pool-{SERVICE}-t-index-note"
 DRAIN_TIMEOUT_SECONDS = 20
+LISTENER_QUEUES = json.dumps({f"{SERVICE}:summarize_note": ["listener-queue"]})
 
 
 class Pool:
@@ -104,6 +105,30 @@ class TestSubscriptions:
         subscriptions = SqsPoolDriver().subscriptions({"summarize_note": f"{COMMAND_PATH_PREFIX}/summarize_note"})
 
         assert [subscription.queue_url for subscription in subscriptions] == [queues["executor"]]
+
+    def test_an_executor_pool_never_polls_a_listener_queue_of_the_same_name(
+        self, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", LISTENER_QUEUES)
+
+        subscriptions = SqsPoolDriver().subscriptions({"summarize_note": f"{COMMAND_PATH_PREFIX}/summarize_note"})
+
+        assert [(subscription.queue_url, subscription.kind) for subscription in subscriptions] == [
+            (queues["executor"], "executor")
+        ]
+
+    def test_a_listener_pool_never_polls_an_executor_queue_of_the_same_name(
+        self,
+        queues: dict[str, str],  # noqa: ARG002
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("SQS_LISTENER_QUEUES_JSON", LISTENER_QUEUES)
+
+        subscriptions = SqsPoolDriver().subscriptions({"summarize_note": f"{EVENT_PATH_PREFIX}/summarize_note"})
+
+        assert [(subscription.queue_url, subscription.kind) for subscription in subscriptions] == [
+            ("listener-queue", "listener")
+        ]
 
     def test_a_pool_with_no_queue_for_any_route_refuses_to_start(self, queues: dict[str, str]) -> None:  # noqa: ARG002
         with pytest.raises(InfrastructureError):

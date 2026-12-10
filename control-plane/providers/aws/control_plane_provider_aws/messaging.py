@@ -25,6 +25,7 @@ from control_plane_provider_aws.serialization import to_attribute_value, to_epoc
 from control_plane_provider_aws.transactions import PARTITION_KEY_ATTRIBUTE, ROOT_SORT_KEY, SORT_KEY_ATTRIBUTE
 
 PUBLISH_BATCH_LIMIT = 10
+JSON_SHAPED_PREFIXES = ("{", "[")
 MAXIMUM_DELAY_SECONDS = 900
 POOL_HOST_SUFFIX = "ecs.internal"
 TASK_NAME_WINDOW = timedelta(hours=1)
@@ -58,10 +59,11 @@ class SnsEventBus:
         return message_ids
 
     def topic_arn(self, *, topic_name: str) -> str:
-        configured = json.loads(os.getenv("EVENT_TOPIC_ARNS_JSON", "{}")).get(topic_name)
+        declared_name = topic_name.removeprefix(os.getenv("FEATURE_ENVIRONMENT", ""))
+        configured = json.loads(os.getenv("EVENT_TOPIC_ARNS_JSON", "{}")).get(declared_name)
         if configured is not None:
             return str(configured)
-        return f"arn:aws:sns:{get_region()}:{get_account_id()}:{scope_resource_name(topic_name)}"
+        return f"arn:aws:sns:{get_region()}:{get_account_id()}:{topic_name.replace('_', '-')}"
 
     def __entries(self, messages: list[OutboundMessage], /) -> list[dict[str, Any]]:
         return [
@@ -69,12 +71,16 @@ class SnsEventBus:
                 "Id": str(position),
                 "Message": base64.b64encode(message.get("data", "").encode()).decode(),
                 "MessageAttributes": {
-                    name: {"DataType": "String", "StringValue": value}
-                    for name, value in message.get("attributes", {}).items()
+                    name: self.__attribute(value) for name, value in message.get("attributes", {}).items()
                 },
             }
             for position, message in enumerate(messages)
         ]
+
+    def __attribute(self, value: str, /) -> dict[str, Any]:
+        if value.startswith(JSON_SHAPED_PREFIXES):
+            return {"DataType": "Binary", "BinaryValue": value.encode()}
+        return {"DataType": "String", "StringValue": value}
 
 
 class SqsTaskQueue:

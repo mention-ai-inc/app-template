@@ -1,0 +1,38 @@
+#!/bin/bash
+set -e
+set -o pipefail
+
+CONFIGURATION=infrastructure/terraform/configurations/operations
+BUCKET_MODULES=(static-assets load-balancer-logs)
+
+if [ -z "$OPERATIONS_ACCOUNT_ID" ] || [ "${CONFIRM_DESTROY_OPERATIONS:-}" != "$OPERATIONS_ACCOUNT_ID" ]; then
+    echo "m destroy-operations deletes every shared operations resource: the VPC, the ECS cluster, the hosted zone, the ECR repositories with their images, the operations buckets with their objects, REDIS_PASSWORD, the GitHub OIDC provider, the github-actions role and the engineers group." >&2
+    echo "It keeps the terraform role it runs as and the state bucket; delete those by hand last." >&2
+    echo "Destroy production and every feature environment first, follow docs/bootstrap.md section 11, review m terraform-plan-destroy-operations, then run:" >&2
+    echo "CONFIRM_DESTROY_OPERATIONS=$OPERATIONS_ACCOUNT_ID m destroy-operations" >&2
+    exit 1
+fi
+
+cd "$CONFIGURATION"
+terraform init
+terraform workspace select default
+
+MANAGED=$(terraform state list)
+
+BUCKET_TARGETS=()
+for module in "${BUCKET_MODULES[@]}"; do
+    if grep -q "^module\.$module\.aws_s3_bucket\.bucket$" <<< "$MANAGED"; then
+        BUCKET_TARGETS+=("-target=module.$module")
+    fi
+done
+if [ ${#BUCKET_TARGETS[@]} -gt 0 ]; then
+    echo "Letting terraform destroy delete the operations buckets with their objects..."
+    terraform apply -auto-approve -var=destroy_bucket_contents=true "${BUCKET_TARGETS[@]}"
+fi
+
+if grep -q '^module\.terraform-role\.' <<< "$MANAGED"; then
+    echo "Keeping the terraform role this destroy runs as: it leaves Terraform's state and stays in the account."
+    terraform state rm module.terraform-role
+fi
+
+terraform destroy -auto-approve -var=destroy_bucket_contents=true

@@ -120,7 +120,7 @@ at-least-once: a crash after the send and before the delete delivers the command
 | `AWS_ENDPOINT_URL` | Points every client at a local emulator. Presigning ignores it. |
 | `DYNAMODB_TABLE_NAME` | The one document table, which also holds named-task claims; required. Terraform sets it to `{env}acme` on every deployable. |
 | `DYNAMODB_COLLECTION_INDEX` | The collection GSI; `gsi1` by default. |
-| `EVENT_TOPIC_ARNS_JSON` | Topic name to topic ARN, for the event bus. |
+| `EVENT_TOPIC_ARNS_JSON` | Topic name as `topics` in the services configuration declares it, without the environment prefix, to topic ARN, for the event bus. Publishers pass the environment's own name (`demodomain_events`); the bus looks it up without the prefix. |
 | `SQS_EXECUTOR_QUEUES_JSON` | `"<service>:<command>"` to queue URL. |
 | `SQS_LISTENER_QUEUES_JSON` | `"<service>:<listener>"` to the list of queue URLs. |
 | `SQS_TRIGGER_QUEUES_JSON` | `"<service>:<trigger>"` to queue URL. |

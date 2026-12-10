@@ -14,14 +14,19 @@ variable "oidc_provider_host" {
   default     = "token.actions.githubusercontent.com"
 }
 
-variable "github_repo" {
+variable "subject_prefix" {
   type        = string
-  description = "The repository allowed to assume the role, in owner/repo form."
+  description = "The prefix of the sub claim GitHub issues for the repository allowed to assume the role: repo:<owner>/<repo>, or repo:<owner>@<owner id>/<repo>@<repo id> when the repository uses immutable subject claims."
+
+  validation {
+    condition     = can(regex("^repo:[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$", var.subject_prefix))
+    error_message = "subject_prefix is repo:<owner>/<repo> or repo:<owner>@<owner id>/<repo>@<repo id>."
+  }
 }
 
 variable "subject_patterns" {
   type        = list(string)
-  description = "Subject claims allowed to assume the role, relative to the repository."
+  description = "Subject claims allowed to assume the role, after the subject prefix."
   default     = ["*"]
 }
 

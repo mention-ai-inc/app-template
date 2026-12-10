@@ -7,22 +7,9 @@ zone, the shared ECR repositories, the state bucket's siblings, and the roles CI
 ## Before the first apply
 
 Terraform cannot create the account it runs in, the bucket it keeps its state in, or the role it
-assumes to do either. Those three come first, by hand, exactly once.
-
-1. Create the AWS account, or pick the existing one. Every environment lives in it; feature
-   environments are name-prefixed resources, not accounts.
-1. Create an S3 bucket named `[account-id]--terraform-state` in `us-east-1`, with versioning on and
-   public access blocked. State locking uses the bucket's own lock files, so there is no DynamoDB
-   table to create.
-1. Create an IAM role named `terraform` with `AdministratorAccess`, trusted by the account root so
-   that an engineer can assume it, and note its ARN. Terraform takes the role over on the first
-   apply, including the GitHub trust policy that lets CI assume it.
-1. Register the domain, or delegate it. `terraform apply` creates the hosted zone; point the
-   registrar at the name servers it outputs before anything asks for a certificate, because ACM
-   validates by DNS and will wait forever otherwise.
-1. Create the secrets the other configurations read: `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`,
-   `GEMINI_API_KEY`, `LOGFIRE_WRITE_TOKEN`, `SENTRY_DSN`, `VERCEL_TERRAFORM_API_KEY`,
-   `ADMIN_OIDC_CLIENT_ID`, and `ADMIN_OIDC_CLIENT_SECRET`. `REDIS_PASSWORD` is created here.
+assumes to do either. `docs/bootstrap.md` section 1 lists them and section 6 the secrets the other
+configurations read; this configuration creates `REDIS_PASSWORD` itself and adopts the hand-made
+`terraform` role on its first apply. Destroy it only with `m destroy-operations` (section 11).
 
 ## Service quotas worth raising first
 

@@ -13,6 +13,11 @@ variable "github_repo" {
   description = "The name of the GitHub repository to connect roles to. Provided in the form `owner/repo`."
 }
 
+variable "github_subject_prefix" {
+  type        = string
+  description = "The prefix of the sub claim in the repository's GitHub Actions OIDC tokens, which CI's roles trust: `m github-subject-prefix` prints it. repo:<owner>/<repo> for a repository with the default subject format, repo:<owner>@<owner id>/<repo>@<repo id> for one with immutable subject claims."
+}
+
 variable "preferred_region" {
   type        = string
   description = "Region in which to deploy resources. This should be the same for all configurations."
@@ -48,4 +53,10 @@ variable "container_insights" {
   type        = string
   description = "Container Insights setting for the shared ECS cluster. The pools' backlog autoscaling reads the RunningTaskCount metric it publishes."
   default     = "enhanced"
+}
+
+variable "destroy_bucket_contents" {
+  type        = bool
+  description = "Whether destroying the static-assets and load-balancer-logs buckets deletes the objects in them too. Only m destroy-operations sets it."
+  default     = false
 }

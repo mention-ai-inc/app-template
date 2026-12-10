@@ -4,7 +4,7 @@
     {
       "key": "engineer_email",
       "pattern": "[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+",
-      "description": "An existing engineer account, before the first apply",
+      "description": "The engineer's email: admin's staff allowlist and production's alarm address",
       "foundation": true,
       "mappings": [
         {
@@ -146,7 +146,7 @@
         "text"
       ],
       "requires": [],
-      "remedy": "Configure AWS SSO and sign in",
+      "remedy": "Sign in with the profile AWS_PROFILE names (aws sso login), and set AWS_PROFILE when not using direnv; see docs/bootstrap.md section 4",
       "stage": "cloud",
       "equals": "{account_id}"
     },
@@ -165,7 +165,7 @@
         "bucket_prefix",
         "account_id"
       ],
-      "remedy": "Create the versioned state bucket in this account",
+      "remedy": "Read the AWS error that follows; create the versioned state bucket in this account only if it is missing (docs/bootstrap.md section 1)",
       "stage": "cloud"
     },
     {
@@ -182,7 +182,7 @@
         "text"
       ],
       "requires": [],
-      "remedy": "Create the initial terraform role and grant assume-role access",
+      "remedy": "Read the AWS error that follows; create the terraform role only if it is missing (docs/bootstrap.md section 1)",
       "stage": "cloud"
     },
     {

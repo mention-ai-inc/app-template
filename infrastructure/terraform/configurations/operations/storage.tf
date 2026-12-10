@@ -4,7 +4,7 @@ module "static-assets" {
   name_prefix         = local.bucket_name_prefix
   feature_environment = ""
   bucket_name         = "static-assets"
-  force_destroy       = false
+  force_destroy       = var.destroy_bucket_contents
 }
 
 module "load-balancer-logs" {
@@ -13,7 +13,7 @@ module "load-balancer-logs" {
   name_prefix         = local.bucket_name_prefix
   feature_environment = ""
   bucket_name         = "load-balancer-logs"
-  force_destroy       = false
+  force_destroy       = var.destroy_bucket_contents
 }
 
 data "aws_elb_service_account" "current" {}

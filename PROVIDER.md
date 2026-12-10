@@ -42,7 +42,18 @@ never edit the shared file here.
   resources it creates, and `""` is production.
 - **Pools pull.** SQS has no push delivery, so a pool long-polls its queue and replays the message
   into its own FastAPI app in process. `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON` and
-  `SQS_TRIGGER_QUEUES_JSON` are how it finds its sources.
+  `SQS_TRIGGER_QUEUES_JSON` are how it finds its sources. Every pool task gets all three, and a queue
+  binds to a route of its own kind only (`/commands`, `/events`, `/triggers`), so an executor and a
+  listener that share a name never poll each other's queues. Listener subscriptions deliver the SNS
+  envelope (raw message delivery off): `SnsMessageParser` reads the message id, timestamp and
+  attributes from it, and the pool posts the queue's body to the listener as it is.
+- **JSON-valued attributes travel as Binary.** SNS treats a String message attribute whose value is a
+  JSON object as invalid for filtering and drops the whole message from every filtered subscription
+  (`NumberOfNotificationsFilteredOut-InvalidAttributes`). `SnsEventBus` therefore publishes any
+  attribute value starting with `{` or `[` (the `actor`) as a Binary attribute, and
+  `SnsMessageAttribute.text()` decodes it on receipt. Filter policies only ever match the String
+  attributes (`service`, `event`, `model_name`). In the archived events Athena reads, such an
+  attribute's `Value` is base64.
 - **The change feed takes a hop.** DynamoDB Streams cannot deliver to a queue on their own, so
   `modules/dynamodb-stream-trigger` runs the stream through an EventBridge Pipe into SQS, and the
   pool reads it like any other source.
@@ -65,10 +76,19 @@ never edit the shared file here.
   `DOCKER_PLATFORM` to `linux/arm64`. An amd64 image reaches ECR and then fails at pull time.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for the role in
   `modules/github-oidc-role`. That role is also assumable by the engineers group, so the same
-  Terraform runs from a laptop.
+  Terraform runs from a laptop. The role trusts the `sub` claim prefix in the operations
+  configuration's `github_subject_prefix`, which is exactly what GitHub issues for the repository:
+  `repo:<owner>/<repo>` by default, `repo:<owner>@<owner id>/<repo>@<repo id>` for a repository with
+  immutable subject claims (every new repository). `m github-subject-prefix` prints it. Only that
+  prefix is trusted, so a repository later created under the same name never matches.
 - **Engineer permissions are one policy.** IAM caps a group at ten managed policies, so
   `modules/permissions` builds a single customer-managed policy from a list of service actions
   rather than attaching AWS's.
+- **Operations is destroyed by its own target.** The `terraform` role every configuration assumes is
+  managed by operations (the hand-made one is adopted by an import block), so a plain destroy would
+  delete it mid-run and leave the state unwritable. `m destroy-operations` takes the role out of
+  state first and lets the operations buckets go with their objects; `run-terraform` refuses to
+  destroy operations. The role and the state bucket are deleted by hand, last.
 - **The control plane launches raw tasks.** `IJobRunner` is `ecs:RunTask` against the job's task
   definition, not a scheduler, so admin must be told its cluster, subnets and security group, and
   must hold `iam:PassRole` on the two task roles. ECS task ids carry no job name, so the adapter
@@ -105,7 +125,7 @@ never edit the shared file here.
   app, every executor on a declared pool, every listener subscribed with an event, a source and a
   declared topic, every trigger on a collection, no name in both maps. The configuration passes
   its maps through it, so a plan refuses a malformed entry, and `m check-cloud-onboarding` runs
-  `terraform test` over the committed `terraform.tfvars` and the module's own cases with no AWS
+  `terraform test` over the committed `terraform.tfvars` and every module's own tests with no AWS
   call. A service or app missing from the maps is `m doctor`'s check, through
   `declared-deployables`.
 - **Running without AWS takes `CLOUD_PROVIDER=local`.** The AWS provider is installed in every
