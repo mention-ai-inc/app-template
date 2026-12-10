@@ -43,6 +43,30 @@ if [ -z "$FOLDER" ] || [ -z "$OPERATION" ]; then
     exit 1
 fi
 
+__failed_creates() {
+    grep -Eo '[Aa] resource with the ID "[^"]*/providers/Microsoft.App/(containerApps|jobs)/[^"]*" already exists' "$1" \
+        | sed -E 's/^[Aa] resource with the ID "//; s/" already exists$//' \
+        | sort -u
+}
+
+__remove_failed_creates() {
+    local log=$1
+    local id
+    local state
+
+    [ -n "$FEATURE_ENVIRONMENT" ] && [ "$OPERATION" = "apply" ] || return 0
+
+    for id in $(__failed_creates "$log"); do
+        state=$(az resource show --ids "$id" --query properties.provisioningState --output tsv 2>/dev/null) || continue
+        if [ "$state" = "Failed" ]; then
+            echo "Deleting ${id##*/}, whose first revision failed and which Terraform never recorded..."
+            az resource delete --ids "$id"
+        fi
+    done
+}
+
+TERRAFORM_LOG=$(mktemp)
+
 cd infrastructure/terraform/configurations/$FOLDER
 
 echo "Initializing Terraform..."
@@ -63,21 +87,24 @@ for attempt in $(seq 1 $NUM_ATTEMPTS)
 do
   if [[ -n "$TARGET" ]]
   then
-    if terraform $OPERATION $AUTO_APPROVE_FLAG -target $TARGET; then
-      SUCCESS=1
-      break
-    fi
+    terraform $OPERATION $AUTO_APPROVE_FLAG -target $TARGET 2>&1 | tee "$TERRAFORM_LOG"
+    TERRAFORM_STATUS=${PIPESTATUS[0]}
   else
-    if terraform $OPERATION $AUTO_APPROVE_FLAG; then
-      SUCCESS=1
-      break
-    fi
+    terraform $OPERATION $AUTO_APPROVE_FLAG 2>&1 | tee "$TERRAFORM_LOG"
+    TERRAFORM_STATUS=${PIPESTATUS[0]}
+  fi
+  if [ "$TERRAFORM_STATUS" -eq 0 ]; then
+    SUCCESS=1
+    break
   fi
   echo "Failed to run terraform $OPERATION for $FOLDER. Attempt $attempt"
+  __remove_failed_creates "$TERRAFORM_LOG"
   if [ $attempt -ne $NUM_ATTEMPTS ]; then
     sleep 3
   fi
 done
+
+rm -f "$TERRAFORM_LOG"
 
 if [ $SUCCESS -eq 0 ]; then
   echo "Failed to run terraform $OPERATION for $FOLDER after $NUM_ATTEMPTS attempts"

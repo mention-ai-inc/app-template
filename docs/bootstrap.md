@@ -164,8 +164,14 @@ m doctor -- --stage demo
 
 Terraform validates the complete configuration and permissions; doctor checks prerequisites and read-only
 access, not every cloud permission. Deploy only after requesting/reviewing the infrastructure changes.
-The create command deploys configured surfaces, stops on failed commands, and limits health polling to ten
-minutes. Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
+The create command builds every image the registry lacks before Terraform creates the apps that name it,
+deploys configured surfaces, stops on failed commands, and prints the API and web addresses. A first
+create takes about an hour: Azure Cache for Redis takes about 35 minutes to create, and a new Front Door
+endpoint about 20 minutes to serve its routes, so health polling waits up to thirty minutes
+(`HEALTH_TIMEOUT_SECONDS`). Running it again after a failure is safe: a Container App whose first
+revision failed is left in Azure outside Terraform's state, and the services apply deletes it in a
+feature environment before its next attempt (never in production, where it stops and names the app).
+Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
 
 A backend app a product adds under `apps/` goes in the `apps` map of the services `terraform.tfvars`,
 beside `services`, before its first `m deploy-<app>`.

@@ -422,3 +422,70 @@ class TestImagesBeforeInfrastructure:
         applies = [number for number, line in enumerate(lines) if "run-terraform" in line]
 
         assert applies and build < min(applies)
+
+
+FAILED_APP = (
+    "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feature-0000"
+    "/providers/Microsoft.App/containerApps/demonotes-s-rest"
+)
+FAKE_TERRAFORM = f"""case "$1" in
+    apply)
+        if [ -f "{{marker}}" ]; then echo "Apply complete!"; exit 0; fi
+        touch "{{marker}}"
+        echo 'Error: A resource with the ID "{FAILED_APP}" already exists - to be managed via Terraform this resource needs to be imported into the State.'
+        exit 1 ;;
+esac
+"""
+
+
+@pytest.fixture
+def terraform(repository: Repository) -> Repository:
+    repository.copy(f"{DEPLOYMENT}/run-terraform")
+    (repository.root / "infrastructure/terraform/configurations/services").mkdir(parents=True)
+    repository.fake("terraform", FAKE_TERRAFORM.format(marker=repository.root.parent / "applied-once"))
+    return repository
+
+
+def provisioning(state: str) -> str:
+    return f'case "$*" in\n    "resource show"*) echo "{state}" ;;\nesac\n'
+
+
+class TestFailedCreates:
+    def test_a_feature_apply_deletes_an_app_azure_left_failed_and_retries(self, terraform: Repository) -> None:
+        terraform.fake("az", provisioning("Failed"))
+
+        result = terraform.run(
+            f"{DEPLOYMENT}/run-terraform", "-f", "services", "-o", "apply", "-a", "2", FEATURE_ENVIRONMENT="demo"
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"az resource delete --ids {FAILED_APP}" in terraform.recorded()
+
+    def test_an_app_that_did_not_fail_is_left_alone(self, terraform: Repository) -> None:
+        terraform.fake("az", provisioning("Succeeded"))
+
+        result = terraform.run(
+            f"{DEPLOYMENT}/run-terraform", "-f", "services", "-o", "apply", "-a", "2", FEATURE_ENVIRONMENT="demo"
+        )
+
+        assert result.returncode == 0
+        assert not any("resource delete" in call for call in terraform.recorded())
+
+    def test_production_never_deletes_what_terraform_did_not_record(self, terraform: Repository) -> None:
+        terraform.fake("az", provisioning("Failed"))
+
+        result = terraform.run(
+            f"{DEPLOYMENT}/run-terraform", "-f", "services", "-o", "apply", "-a", "2", FEATURE_ENVIRONMENT=""
+        )
+
+        assert result.returncode == 0
+        assert not any(call.startswith("az ") for call in terraform.recorded())
+
+    def test_a_failed_apply_still_fails_after_its_attempts(self, terraform: Repository) -> None:
+        terraform.fake("az", provisioning("Succeeded"))
+
+        result = terraform.run(
+            f"{DEPLOYMENT}/run-terraform", "-f", "services", "-o", "apply", "-a", "1", FEATURE_ENVIRONMENT="demo"
+        )
+
+        assert result.returncode == 1
