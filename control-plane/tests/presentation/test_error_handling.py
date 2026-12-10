@@ -121,6 +121,24 @@ async def test_a_refusal_before_authentication_is_audited_for_the_organization_t
     assert [call.kwargs["organization_id"] for call in record.call_args_list] == [__TOKEN_ORGANIZATION]
 
 
+@pytest.mark.parametrize("body", [b"eyJub3RlX2lkIjogIm5vdGVfMSJ9", b"[]", b'{"message": "text"}'])
+async def test_a_listener_answers_a_body_that_carries_no_attributes(mocker: MockerFixture, body: bytes) -> None:
+    mocker.patch.dict(os.environ, {"COMPONENT_TYPE": "listener", "COMPONENT_NAME": f"listener-{A_SERVICE}"})
+
+    async def endpoint() -> dict[str, str]:
+        return {}
+
+    router = APIRouter(route_class=ExceptionHandlingRoute)
+    router.add_api_route("/events/summarize_note", endpoint, methods=["POST"])
+    app = FastAPI()
+    app.include_router(router)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/events/summarize_note", content=body)
+
+    assert response.status_code == 200
+
+
 __TOKEN_ORGANIZATION = OrganizationID("org_token")
 __ACTING_ORGANIZATION = OrganizationID("org_acting")
 
