@@ -113,6 +113,12 @@ never edit the shared file here.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
   `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
+- **A custom domain's certificate is bound outside the provider.** Azure issues a managed certificate
+  only for a hostname an app already carries, and azurerm has no resource that binds one, so
+  `modules/container-app-server` adds the hostname unbound, then creates the certificate, then binds
+  it with `az containerapp hostname bind` from a `terraform_data` provisioner (and removes the
+  hostname with `az containerapp hostname delete` before the certificate is destroyed). Wherever
+  admin or MCP Terraform runs needs `az` and its `containerapp` extension.
 - **The gate is the platform's.** `IOperatorAuth` reads the `X-MS-CLIENT-PRINCIPAL` header the
   container app's built-in auth injects after terminating Entra sign-in. `admin_ip_allowlist` narrows
   who can reach the login page; it is not the thing keeping anyone out.
