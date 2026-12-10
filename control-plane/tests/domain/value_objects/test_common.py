@@ -1,8 +1,11 @@
 import pytest
 from pydantic import BaseModel
 
+from control_plane._testutils.deployables import a_service
 from control_plane.domain.errors import DomainError
 from control_plane.domain.value_objects.common import App, EntitySet, PresignedURL, Service
+
+A_SERVICE = a_service()
 
 
 class _Widget(BaseModel):
@@ -44,7 +47,7 @@ class _Routed(BaseModel):
 
 
 def test_a_handler_parses_as_a_service_while_no_app_is_declared() -> None:
-    assert _Routed(handled_by=Service.NOTES).handled_by is Service.NOTES
+    assert _Routed(handled_by=A_SERVICE).handled_by is A_SERVICE
 
     with pytest.raises(ValueError):
         _Routed.model_validate({"handled_by": "unknown"})
