@@ -44,7 +44,9 @@ never edit the shared file here.
   into its own FastAPI app in process. `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON` and
   `SQS_TRIGGER_QUEUES_JSON` are how it finds its sources. Every pool task gets all three, and a queue
   binds to a route of its own kind only (`/commands`, `/events`, `/triggers`), so an executor and a
-  listener that share a name never poll each other's queues.
+  listener that share a name never poll each other's queues. Listener subscriptions deliver the SNS
+  envelope (raw message delivery off): `SnsMessageParser` reads the message id, timestamp and
+  attributes from it, and the pool posts the queue's body to the listener as it is.
 - **The change feed takes a hop.** DynamoDB Streams cannot deliver to a queue on their own, so
   `modules/dynamodb-stream-trigger` runs the stream through an EventBridge Pipe into SQS, and the
   pool reads it like any other source.
@@ -107,7 +109,7 @@ never edit the shared file here.
   app, every executor on a declared pool, every listener subscribed with an event, a source and a
   declared topic, every trigger on a collection, no name in both maps. The configuration passes
   its maps through it, so a plan refuses a malformed entry, and `m check-cloud-onboarding` runs
-  `terraform test` over the committed `terraform.tfvars` and the module's own cases with no AWS
+  `terraform test` over the committed `terraform.tfvars` and every module's own tests with no AWS
   call. A service or app missing from the maps is `m doctor`'s check, through
   `declared-deployables`.
 - **Running without AWS takes `CLOUD_PROVIDER=local`.** The AWS provider is installed in every
