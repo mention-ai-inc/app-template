@@ -5,8 +5,8 @@ override_data {
   target = data.terraform_remote_state.operations
   values = {
     outputs = {
-      feature_resource_group_name              = "acme-feature-0000"
-      production_resource_group_name           = "acme-production-0000"
+      feature_resource_group_name              = "feature-0000"
+      production_resource_group_name           = "production-0000"
       operations_resource_group_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops"
       operations_key_vault_uri                 = "https://ops.vault.azure.net/"
       production_resource_group_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod"
@@ -29,11 +29,11 @@ override_data {
       feature_cosmos_endpoint                  = "https://f.documents.azure.com:443/"
       production_storage_account_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/p"
       feature_storage_account_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.Storage/storageAccounts/f"
-      production_storage_account_name          = "acmep"
-      feature_storage_account_name             = "acmef"
+      production_storage_account_name          = "storagep"
+      feature_storage_account_name             = "storagef"
       production_container_app_environment_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.App/managedEnvironments/p"
       feature_container_app_environment_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.App/managedEnvironments/f"
-      container_registry_login_server          = "acmeoperations0000.azurecr.io"
+      container_registry_login_server          = "operations0000.azurecr.io"
       dns_zone_name                            = "acme.example.com"
       dns_zone_resource_group_name             = "ops"
       dns_zone_id                              = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops/providers/Microsoft.Network/dnsZones/acme.example.com"
@@ -81,7 +81,7 @@ run "one_app" {
     error_message = "every deployable has a signing key named after its identity"
   }
   assert {
-    condition     = local.deployable_images["channels"] == "acmeoperations0000.azurecr.io/apps/channels:main" && local.deployable_images["ledger"] == "acmeoperations0000.azurecr.io/services/ledger:main"
+    condition     = local.deployable_images["channels"] == "operations0000.azurecr.io/apps/channels:main" && local.deployable_images["ledger"] == "operations0000.azurecr.io/services/ledger:main"
     error_message = "apps and services build into their own repositories"
   }
   assert {
@@ -125,7 +125,7 @@ run "one_app" {
     error_message = "production names the secret without a prefix"
   }
   assert {
-    condition     = output.local_environment["COSMOS_ENDPOINT"] == "https://p.documents.azure.com:443/" && output.local_environment["AZURE_RESOURCE_GROUP"] == "acme-production-0000" && output.local_environment["FEATURE_ENVIRONMENT"] == ""
+    condition     = output.local_environment["COSMOS_ENDPOINT"] == "https://p.documents.azure.com:443/" && output.local_environment["AZURE_RESOURCE_GROUP"] == "production-0000" && output.local_environment["FEATURE_ENVIRONMENT"] == ""
     error_message = "m environment-settings exports the environment's Cosmos DB endpoint, resource group and feature environment"
   }
   assert {
@@ -165,7 +165,7 @@ run "feature_environment_keys" {
     target = module.environment
     outputs = {
       settings = {
-        resource_group_name = "acme-feature-0000"
+        resource_group_name = "feature-0000"
         feature_environment = "issue12"
         tokens = {
           clerk_jwks_url        = "https://feature.clerk.example.com/.well-known/jwks.json"

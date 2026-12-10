@@ -6,8 +6,8 @@ override_data {
   target = data.terraform_remote_state.operations
   values = {
     outputs = {
-      feature_resource_group_name              = "acme-feature-0000"
-      production_resource_group_name           = "acme-production-0000"
+      feature_resource_group_name              = "feature-0000"
+      production_resource_group_name           = "production-0000"
       operations_resource_group_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops"
       operations_key_vault_uri                 = "https://ops.vault.azure.net/"
       production_resource_group_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod"
@@ -22,13 +22,13 @@ override_data {
       feature_cosmos_account_id                = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.DocumentDB/databaseAccounts/f"
       production_cosmos_endpoint               = "https://p.documents.azure.com:443/"
       feature_cosmos_endpoint                  = "https://f.documents.azure.com:443/"
-      production_storage_account_name          = "acmep"
-      feature_storage_account_name             = "acmef"
+      production_storage_account_name          = "storagep"
+      feature_storage_account_name             = "storagef"
       production_servicebus_namespace_hostname = "p.servicebus.windows.net"
       feature_servicebus_namespace_hostname    = "f.servicebus.windows.net"
       production_container_app_environment_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.App/managedEnvironments/p"
       feature_container_app_environment_id     = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.App/managedEnvironments/f"
-      container_registry_login_server          = "acmeoperations0000.azurecr.io"
+      container_registry_login_server          = "operations0000.azurecr.io"
       production_log_analytics_workspace_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.OperationalInsights/workspaces/p"
       feature_log_analytics_workspace_id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.OperationalInsights/workspaces/f"
       production_log_analytics_customer_id     = "00000000-0000-0000-0000-000000000003"

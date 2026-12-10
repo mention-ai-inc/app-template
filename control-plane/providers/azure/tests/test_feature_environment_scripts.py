@@ -10,8 +10,8 @@ import pytest
 REPOSITORY = Path(__file__).resolve().parents[4]
 HELPERS = REPOSITORY / "infrastructure/cli/provider/helpers"
 CLEAR = REPOSITORY / "infrastructure/cli/provider/deployment/clear-feature-environment"
-PRODUCTION_RESOURCE_GROUP = "acme-production-0000"
-FEATURE_RESOURCE_GROUP = "acme-feature-0000"
+PRODUCTION_RESOURCE_GROUP = "production-0000"
+FEATURE_RESOURCE_GROUP = "feature-0000"
 
 
 def bash(
@@ -169,13 +169,21 @@ class TestDatabaseDeletion:
     def test_the_environment_s_own_database_may_be_emptied(self) -> None:
         helper = load_helper("delete_feature_database")
 
-        assert helper.refusal(feature_environment="issue1", database_name="issue1acme") is None
+        assert (
+            helper.refusal(feature_environment="issue1", database_name=f"issue1{helper.DATABASE_NAME_SUFFIX}") is None
+        )
 
     @pytest.mark.parametrize(
         ("feature_environment", "database_name"),
-        [("issue1", "issue12acme"), ("issue1", "issue1acme2"), ("", "acme"), ("", "issue1acme")],
+        [("issue1", "issue12{}"), ("issue1", "issue1{}2"), ("", "{}"), ("", "issue1{}")],
     )
     def test_any_other_database_is_refused(self, feature_environment: str, database_name: str) -> None:
         helper = load_helper("delete_feature_database")
 
-        assert helper.refusal(feature_environment=feature_environment, database_name=database_name) is not None
+        assert (
+            helper.refusal(
+                feature_environment=feature_environment,
+                database_name=database_name.format(helper.DATABASE_NAME_SUFFIX),
+            )
+            is not None
+        )

@@ -1,9 +1,9 @@
 export SUBSCRIPTION_ID := 00000000-0000-0000-0000-000000000000
 export TENANT_ID := 00000000-0000-0000-0000-000000000000
-export OPERATIONS_RESOURCE_GROUP := acme-operations-0000
-export PRODUCTION_RESOURCE_GROUP := acme-production-0000
-export FEATURE_RESOURCE_GROUP := acme-feature-0000
-export CONTAINER_REGISTRY_NAME := acmeoperations0000
+export OPERATIONS_RESOURCE_GROUP := operations-0000
+export PRODUCTION_RESOURCE_GROUP := production-0000
+export FEATURE_RESOURCE_GROUP := feature-0000
+export CONTAINER_REGISTRY_NAME := operations0000
 export AZURE_REGION ?= eastus
 PROVIDER_PYTHON_APPS := $(patsubst apps/%/pyproject.toml,%,$(wildcard apps/*/pyproject.toml))
 

@@ -2,7 +2,7 @@
 
 refuse_production() {
     local action=$1
-    if [ -z "$FEATURE_ENVIRONMENT" ] || [ "$DEPLOY_ENVIRONMENT" = production ] || [ "$AZURE_RESOURCE_GROUP" = "${PRODUCTION_RESOURCE_GROUP:-acme-production-0000}" ]; then
+    if [ -z "$FEATURE_ENVIRONMENT" ] || [ "$DEPLOY_ENVIRONMENT" = production ] || [ "$AZURE_RESOURCE_GROUP" = "${PRODUCTION_RESOURCE_GROUP:-production-0000}" ]; then
         echo "Refusing to $action: that is production, not a feature environment." >&2
         return 1
     fi
