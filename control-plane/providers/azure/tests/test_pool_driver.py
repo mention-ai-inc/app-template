@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import os
@@ -5,15 +6,15 @@ import signal
 from typing import Any
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from mocks import FakeLockRenewer, FakeMessage, FakeReceiver, FakeServiceBusClient
 from pytest_mock import MockerFixture
 
 from control_plane._testutils.deployables import a_service
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane.presentation.api.environment import ComponentType
-from control_plane_provider_azure.messaging import ServiceBusEventBus, ServiceBusTaskQueue
-from control_plane_provider_azure.pools import AzurePoolDriver, ServiceBusSource
+from control_plane_provider_azure.messaging import DELIVERY_COUNT_HEADER, ServiceBusEventBus, ServiceBusTaskQueue
+from control_plane_provider_azure.pools import AzurePoolDriver, ServiceBusSource, service_bus_retry_delay_seconds
 from control_plane_provider_azure.settings import (
     CHANGE_FEED_TRIGGERS_JSON,
     SERVICE_BUS_QUEUES_JSON,
@@ -74,6 +75,18 @@ def failing_pool() -> FastAPI:
     @app.post("/commands/reindex", name="reindex")
     async def reindex() -> None:
         raise RuntimeError("the handler blew up")
+
+    return app
+
+
+@pytest.fixture
+def unavailable_pool(received: list[dict[str, Any]]) -> FastAPI:
+    app = FastAPI()
+
+    @app.post("/commands/reindex", name="reindex")
+    async def reindex(request: Request) -> Response:
+        received.append({"attempt": int(request.headers[DELIVERY_COUNT_HEADER])})
+        return Response(status_code=503)
 
     return app
 
@@ -268,6 +281,66 @@ class TestDelivery:
 
         assert receiver.completed == []
         assert len(receiver.abandoned) == 1
+
+    async def test_a_failed_delivery_is_held_longer_the_more_attempts_it_has_had_before_it_is_abandoned(
+        self,
+        unavailable_pool: FastAPI,
+        received: list[dict[str, Any]],
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+    ) -> None:
+        receiver = FakeReceiver(
+            messages=[FakeMessage(delivery_count=0), FakeMessage(delivery_count=1), FakeMessage(delivery_count=3)],
+            on_empty=terminate_this_process,
+        )
+        self.__install(mocker, monkeypatch, receiver)
+        held: list[float] = []
+
+        async def recorded_pause(_: asyncio.Event, seconds: float, /) -> None:
+            held.append(seconds)
+
+        mocker.patch("control_plane_provider_azure.pools.pause", side_effect=recorded_pause)
+
+        await AzurePoolDriver()(app=unavailable_pool, routes={"reindex": "/commands/reindex"})
+
+        assert sorted(entry["attempt"] for entry in received) == [1, 2, 4]
+        assert sorted(held) == [2, 4, 16]
+        assert len(receiver.abandoned) == 3
+        assert receiver.completed == []
+
+    async def test_a_message_is_not_abandoned_until_its_delay_has_passed(
+        self, unavailable_pool: FastAPI, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        receiver = FakeReceiver(messages=[FakeMessage(delivery_count=2)])
+        renewers = self.__install(mocker, monkeypatch, receiver)
+        during_the_delay: list[tuple[int, int]] = []
+
+        async def recorded_pause(stopping: asyncio.Event, seconds: float, /) -> None:  # noqa: ARG001
+            during_the_delay.append((len(receiver.abandoned), len(renewers[0].registered)))
+            terminate_this_process()
+            await stopping.wait()
+
+        mocker.patch("control_plane_provider_azure.pools.pause", side_effect=recorded_pause)
+
+        await asyncio.wait_for(
+            AzurePoolDriver()(app=unavailable_pool, routes={"reindex": "/commands/reindex"}), timeout=5
+        )
+
+        assert during_the_delay == [(0, 1)]
+        assert len(receiver.abandoned) == 1
+
+    async def test_a_stopping_pool_abandons_a_delayed_message_at_once(
+        self, failing_pool: FastAPI, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        receiver = FakeReceiver(messages=[FakeMessage(delivery_count=9)], on_empty=terminate_this_process)
+        self.__install(mocker, monkeypatch, receiver)
+
+        await asyncio.wait_for(AzurePoolDriver()(app=failing_pool, routes={"reindex": "/commands/reindex"}), timeout=5)
+
+        assert len(receiver.abandoned) == 1
+
+    def test_the_retry_delay_doubles_from_two_seconds_and_stops_at_a_minute(self) -> None:
+        assert [service_bus_retry_delay_seconds(attempt) for attempt in range(1, 9)] == [2, 4, 8, 16, 32, 60, 60, 60]
 
     async def test_every_message_has_its_lock_renewed_while_the_handler_runs(
         self, pool: FastAPI, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture

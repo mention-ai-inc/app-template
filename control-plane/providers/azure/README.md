@@ -127,6 +127,22 @@ returns a driver that receives from the queue or subscription, then replays the 
 arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handlers, dependencies,
 `publish_command_result` and the exception wrapping all run unchanged.
 
+**A failed command or event waits before it is retried.** Service Bus redelivers an abandoned message
+at once, and `abandon_message` in the pinned `azure-servicebus` (7.15) takes no delay, so the driver
+holds a failed message before abandoning it: 2 seconds after attempt 1, doubling per attempt to at
+most 60 (2, 4, 8, 16, 32 seconds across the default 5 attempts), the attempt being the message's
+`delivery_count` plus one, as the route was told. Throughout, the message stays locked: the
+`AutoLockRenewer` it was registered with at receive renews its lock (queue locks are at most the
+300 seconds Service Bus allows, a listener's subscription lock is its `timeout_seconds`), well
+inside the renewer's one-hour ceiling. Nothing is re-sent and nothing is deferred, so
+`delivery_count` and the queue's or subscription's `max_delivery_count` keep counting real
+deliveries and the last attempt still dead-letters. If the process dies during the delay its lock
+expires and Service Bus redelivers the message with its count raised, as it does for a crash in the
+handler; a pool that is told to stop abandons a waiting message at once. A waiting message keeps its
+place among the pool's 8 concurrent deliveries, so an outage slows receiving rather than piling
+locked messages up. An abandon or completion that Service Bus refuses (its lock already lost) is
+logged, and the message comes back when its lock expires.
+
 **A trigger delivers its change feed in order, one page at a time.** The pool reads the feed in pages
 of 100 with `by_page()` and posts each item of the trigger's `documentType` to the trigger route.
 Once every item of a page is delivered it records that page's continuation token (the page

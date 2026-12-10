@@ -44,6 +44,12 @@ never edit the shared file here.
   names a collection in the services `terraform.tfvars` (`publish_event = { collection = "events" }`),
   and `modules/cosmos-change-feed-trigger` turns it into the `documentType` the document store writes,
   `<env><service>_<collection>`, which is what the pool filters the container's change feed on.
+- **A failed delivery is held before it is abandoned.** An executor or listener post that fails is
+  kept under its renewed lock for 2 seconds after attempt 1, doubling to at most a minute, then
+  abandoned, so a short dependency outage does not spend every attempt at once. Service Bus counts
+  the deliveries and dead-letters at `max_task_attempts` / `max_delivery_attempts` as before; a crash
+  during the wait lets the lock expire and the message return
+  (`control-plane/providers/azure/README.md`).
 - **One replica reads each trigger's change feed.** A trigger's continuation lives in one lease
   document in its lease container, and a pool replica reads the feed only while it owns that lease:
   it takes the lease when it is free, released or not renewed for thirty seconds, renews it before

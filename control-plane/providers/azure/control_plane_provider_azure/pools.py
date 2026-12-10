@@ -38,6 +38,8 @@ POOL_BASE_URL = "http://pool.invalid"
 MAX_CONCURRENT_MESSAGES = 8
 MAX_LOCK_RENEWAL_SECONDS = 3600
 RECEIVE_WAIT_SECONDS = 5
+SERVICE_BUS_RETRY_DELAY_SECONDS = 2
+SERVICE_BUS_MAX_RETRY_DELAY_SECONDS = 60
 CHANGE_FEED_POLL_SECONDS = 2
 CHANGE_FEED_MAX_BACKOFF_SECONDS = 60
 CHANGE_FEED_PAGE_SIZE = 100
@@ -74,6 +76,10 @@ class ChangeDeliveryError(Exception):
         self.version = parked_change_id(item)
         self.reason = reason
         super().__init__(f"{self.item_id}: {reason}")
+
+
+def service_bus_retry_delay_seconds(attempt: int, /) -> float:
+    return min(SERVICE_BUS_RETRY_DELAY_SECONDS * 2 ** (attempt - 1), SERVICE_BUS_MAX_RETRY_DELAY_SECONDS)
 
 
 def change_feed_backoff_seconds(consecutive_failures: int, /) -> float:
@@ -308,6 +314,7 @@ class AzurePoolDriver:
                             source=source,
                             component=component,
                             semaphore=semaphore,
+                            stopping=stopping,
                         )
                     )
                     inflight.add(task)
@@ -338,21 +345,45 @@ class AzurePoolDriver:
         source: ServiceBusSource,
         component: ComponentType,
         semaphore: asyncio.Semaphore,
+        stopping: asyncio.Event,
     ) -> None:
+        try:
+            failure = await self.__post(client=client, message=message, source=source, component=component)
+            if failure is None:
+                await receiver.complete_message(message)
+                return
+            attempt = (message.delivery_count or 0) + 1
+            delay = service_bus_retry_delay_seconds(attempt)
+            logger.error(
+                f"{source.route_name} {failure} on attempt {attempt}; holding the message {delay} seconds "
+                "under its renewed lock, then abandoning it for redelivery"
+            )
+            await pause(stopping, delay)
+            await receiver.abandon_message(message)
+        except Exception as error:
+            logger.error(
+                f"{source.route_name} could not settle message {message.message_id} ({error}); Service Bus "
+                "redelivers it once its lock expires"
+            )
+        finally:
+            semaphore.release()
+
+    async def __post(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        message: ServiceBusReceivedMessage,
+        source: ServiceBusSource,
+        component: ComponentType,
+    ) -> str | None:
         try:
             path, content, headers = self.to_request(message=message, source=source, component=component)
             response = await client.post(path, content=content, headers=headers)
-
-            if response.is_success:
-                await receiver.complete_message(message)
-            else:
-                logger.error(f"{source.route_name} returned {response.status_code}; abandoning for redelivery")
-                await receiver.abandon_message(message)
         except Exception as error:
-            logger.error(f"{source.route_name} raised {error}; abandoning for redelivery")
-            await receiver.abandon_message(message)
-        finally:
-            semaphore.release()
+            return f"raised {error}"
+        if response.is_success:
+            return None
+        return f"returned {response.status_code}"
 
     async def __consume_change_feeds(
         self, *, client: httpx.AsyncClient, routes: dict[str, str], stopping: asyncio.Event
