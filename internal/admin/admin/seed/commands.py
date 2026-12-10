@@ -1,7 +1,7 @@
 """Typer commands for seeding a feature environment.
 
-Outside the job container `run` launches `admin-j-seed` through the cloud provider and follows its
-execution; inside the job it drives the seed directly.
+Outside the job container `run` launches `admin-j-seed` through the cloud provider with
+`--requested-by` and follows its execution; inside the job it audits the run and drives the seed.
 """
 
 from __future__ import annotations
@@ -10,10 +10,10 @@ from typing import Annotated
 
 import typer
 
-from admin.client.api import launch_and_follow, runs_in_job
+from admin.client.api import launch_self_auditing_and_follow, runs_in_job
 from admin.common.environment import SEED_ORGANIZATION_VARIABLE, default_seed_organization_id
 from admin.common.options import run_async
-from admin.seed.runner import run_seed
+from admin.seed.audited import run_audited_seed
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -28,6 +28,13 @@ def run(
             "when neither is set the seed creates an organization.",
         ),
     ] = None,
+    requested_by: Annotated[
+        str | None,
+        typer.Option(
+            "--requested-by",
+            help="Who the launcher says asked for the run; recorded as claimed unless the cloud attests it.",
+        ),
+    ] = None,
 ) -> None:
     """Seed the feature environment with an organization, an admin user, and a few notes."""
     resolved_organization_id = organization_id or default_seed_organization_id()
@@ -35,14 +42,6 @@ def run(
         args = ["run"]
         if resolved_organization_id is not None:
             args.extend(["--organization-id", resolved_organization_id])
-        run_async(
-            launch_and_follow(
-                group="seed",
-                operation="seed.run",
-                args=args,
-                organization_id=resolved_organization_id,
-                parameters={},
-            )
-        )
+        run_async(launch_self_auditing_and_follow(group="seed", args=args))
         return
-    run_async(run_seed(organization_id=resolved_organization_id))
+    run_async(run_audited_seed(organization_id=resolved_organization_id, requested_by=requested_by))

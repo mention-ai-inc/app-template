@@ -1,8 +1,8 @@
 """Typer launchers for the schema-change backfills.
 
 The backfills themselves live in the language slot's `backfills` image, not in admin. `list` asks the
-deployed job for its catalogue and `run` launches the job with the bare `backfill` arguments, then
-follows the execution to a terminal status. Backfills legitimately target production (empty
+deployed job for its catalogue and `run` launches the job with the bare `backfill` arguments and
+`--requested-by`, then follows the execution to a terminal status; the job audits the run itself. Backfills legitimately target production (empty
 `FEATURE_ENVIRONMENT`), so neither command applies the feature-only guard the seed uses.
 """
 
@@ -12,7 +12,7 @@ from typing import Annotated
 
 import typer
 
-from admin.client.api import deployed_job_image, launch_and_follow
+from admin.client.api import deployed_job_image, launch_self_auditing_and_follow
 from admin.client.api import list_backfills as deployed_backfills
 from admin.common.environment import feature_environment
 from admin.common.options import ApplyOption, run_async
@@ -49,12 +49,4 @@ def run(
         args.append("--apply")
     if organization_id is not None:
         args.extend(["--organization-id", organization_id])
-    run_async(
-        launch_and_follow(
-            group=BACKFILL_GROUP,
-            operation="backfill.run",
-            args=args,
-            organization_id=organization_id,
-            parameters={"backfill": name, "apply": apply},
-        )
-    )
+    run_async(launch_self_auditing_and_follow(group=BACKFILL_GROUP, args=args))
