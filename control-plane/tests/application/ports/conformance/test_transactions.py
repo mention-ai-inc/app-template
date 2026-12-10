@@ -7,7 +7,7 @@ import pytest
 
 from control_plane._testutils.concurrency import race
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
-from control_plane.application.ports.documents import DocumentID, Increment, QueryFilter
+from control_plane.application.ports.documents import ArrayUnion, DocumentID, Increment, QueryFilter
 from control_plane.application.ports.provider import ICloudProvider
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane.infrastructure.unit_of_work import active_uow, after_commit, unit_of_work
@@ -172,6 +172,17 @@ class TestOptimisticConcurrency:
         assert (await simple_store.get(document_id=document_id)).name == "updated"
 
 
+async def _add_a_member_in_a_block(
+    provider: ICloudProvider, store: SimpleStore, barrier: asyncio.Barrier, *, document_id: DocumentID, member: str
+) -> bool:
+    async with provider.unit_of_work():
+        await store.update_fields(
+            document_id=document_id, field_updates={"tags": ArrayUnion([member])}, uow=provider.current_transaction()
+        )
+        await barrier.wait()
+    return True
+
+
 class TestUpdateFields:
     def test_update_fields_demands_a_unit_of_work(self, simple_store: SimpleStore) -> None:
         parameter = inspect.signature(simple_store.update_fields).parameters["uow"]
@@ -221,6 +232,23 @@ class TestUpdateFields:
                 raise RuntimeError("use case failed")
 
         assert (await simple_store.get(document_id=document_id)).name == "before"
+
+    async def test_blocks_adding_array_members_to_one_document_keep_every_member_once_conflicts_rerun(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _store_document(simple_store, name="tagged")
+        contenders = [
+            partial(_add_a_member_in_a_block, provider, simple_store, document_id=document_id, member=member)
+            for member in ("x", "y")
+        ]
+
+        outcomes = await race(*contenders)
+        settled = await _rerun_the_conflicted(contenders, outcomes)
+
+        assert all(outcome is True or _is_conflict(outcome) for outcome in outcomes), outcomes
+        assert settled == [True, True]
+        [stored] = await simple_store.query_fields(fields=["tags"])
+        assert sorted(stored["tags"]) == ["x", "y"]
 
 
 class TestWritesOutsideTheTransaction:
