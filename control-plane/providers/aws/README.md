@@ -160,7 +160,10 @@ dead-letter queue the Terraform provisions. `SIGTERM` stops the pollers so ECS c
   counting condition checks on documents that were only read.
 - **`ArrayUnion` and `ArrayRemove` cost a read.** DynamoDB cannot deduplicate a list server side, so
   the adapter reads the document, computes the new list, and writes it back under a version
-  condition. `Increment` and plain assignments are native `ADD` and `SET` and cost nothing extra.
+  condition. Outside a unit of work `mutate_fields` rereads and retries when the condition fails,
+  up to `MUTATE_ATTEMPTS` (10) times, and then raises `ApplicationError(TRANSACTION_CONFLICT)`;
+  inside one the read is pinned, so a concurrent change aborts the commit with `TRANSACTION_CONFLICT`.
+  `Increment` and plain assignments are native `ADD` and `SET` and cost nothing extra.
 - **A task scheduled further out than 15 minutes costs a round trip per 15 minutes.**
   `DelaySeconds` caps there, so the pool driver re-sends an early command with the remaining delay
   until its time arrives.
