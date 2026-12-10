@@ -39,7 +39,7 @@ to guide setup. Install uv, Git, and your chosen agent, then run:
 uvx mention-template
 ```
 
-Version `0.1.0b2` is published on PyPI with public cloud snapshots. Follow
+Version `0.1.0b3` is published on PyPI with public cloud snapshots. Follow
 [Getting started](docs/getting-started.md) for prerequisites, resuming, and the checkout-based
 contributor route. See [Template releases](docs/template-releases.md) for maintainer release steps.
 
