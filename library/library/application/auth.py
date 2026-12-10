@@ -1,9 +1,9 @@
 from control_plane.application.ports.cache import CacheKey, IAsyncCache, get_organizational_cache_key
 from control_plane.application.ports.users import IUsersClient
-from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.users import OrganizationID, UserID, UserRole
 
 ORG_MEMBERSHIP_ROLE_CACHE_TTL_SECONDS = 300
+MEMBERSHIP_CACHE_NAMESPACE = "memberships"
 
 
 async def get_organization_membership_role(
@@ -37,5 +37,5 @@ def get_organization_membership_role_cache_key(*, user_id: UserID, organization_
     return get_organizational_cache_key(
         organization_id=organization_id,
         component=f"org_membership_role:{user_id}",
-        service=Service.NOTES,
+        service=MEMBERSHIP_CACHE_NAMESPACE,
     )

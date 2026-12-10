@@ -10,14 +10,11 @@ from control_plane.application.ports.taskqueue import ITaskQueue
 from control_plane.application.ports.transactions import ITransaction
 from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.users import OrganizationID
-from control_plane.infrastructure.persistence.cache.base import AsyncCache, get_global_cache_key
 from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.presentation.api.app import trigger
 from control_plane.presentation.dependencies import get_task_queue
 from control_plane.providers.registry import get_cloud_provider
 from library.domain.commands.base import CommandRead
-
-CACHE_TTL = 30
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -33,24 +30,23 @@ async def submit_command(
     command: Annotated[CommandRead | None, Depends(get_cloud_provider().change_feed(CommandRead))],
     command_store: Annotated[IDocumentStore[CommandRead, OrganizationID, ITransaction], Depends(get_command_store)],
     task_queue: Annotated[ITaskQueue, Depends(get_task_queue)],
-    cache: Annotated[AsyncCache, Depends()],
     service: Annotated[Service, Depends(lambda: os.getenv("SERVICE", ""))],
 ) -> None:
     if command is None or command.dispatched_at is not None:
         return
 
-    cache_key = get_global_cache_key(component="command_submitter", service=service, name=command.id)
-    is_new = await cache.set(cache_key, b"1", nx=True, ex=CACHE_TTL)
-    if not is_new:
-        return
-
-    headers = {"x-invoking-service": service, **_audit_headers(command)}
+    headers = {
+        "x-invoking-service": service,
+        "x-organization-id": command.organization_id,
+        **_audit_headers(command),
+    }
 
     if command.delay_seconds > 0:
         scheduled_time = datetime.now(UTC) + timedelta(seconds=command.delay_seconds)
         await task_queue.add_task(
-            service=command.service,
+            handled_by=command.handled_by,
             task=command.executor_name,
+            name=command.id,
             body=command.payload,
             scheduled_time=scheduled_time,
             params={"command_id": command.id},
@@ -58,8 +54,9 @@ async def submit_command(
         )
     else:
         await task_queue.add_task(
-            service=command.service,
+            handled_by=command.handled_by,
             task=command.executor_name,
+            name=command.id,
             body=command.payload,
             params={"command_id": command.id},
             headers=headers,

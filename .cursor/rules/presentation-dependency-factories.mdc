@@ -1,5 +1,5 @@
 ---
-globs: "services/*/*/presentation/**/*.py"
+globs: "services/*/*/**/presentation/**/*.py"
 alwaysApply: false
 ---
 

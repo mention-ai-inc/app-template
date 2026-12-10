@@ -9,6 +9,7 @@ from notes_service.application.notes.queries import INoteQueryService
 from notes_service.application.notes.use_cases.create import CreateNoteUseCase
 from notes_service.application.notes.use_cases.list import ListNotesUseCase
 from notes_service.application.notes.use_cases.purge import PurgeNotesUseCase
+from notes_service.application.notes.use_cases.remove import RemoveNoteUseCase
 from notes_service.application.notes.use_cases.request_summary import RequestNoteSummaryUseCase
 from notes_service.application.notes.use_cases.summarize import SummarizeNoteUseCase
 from notes_service.domain.interfaces.summarizer import ISummarizer
@@ -29,6 +30,13 @@ def get_list_notes_use_case(
     note_query_service: Annotated[INoteQueryService, Depends(get_note_query_service)],
 ) -> ListNotesUseCase:
     return ListNotesUseCase(note_query_service=note_query_service)
+
+
+def get_remove_note_use_case(
+    note_repository: Annotated[INoteRepository, Depends(get_note_repository)],
+    unit_of_work: Annotated[IUnitOfWork, Depends(get_unit_of_work)],
+) -> RemoveNoteUseCase:
+    return RemoveNoteUseCase(note_repository=note_repository, unit_of_work=unit_of_work)
 
 
 def get_request_note_summary_use_case(

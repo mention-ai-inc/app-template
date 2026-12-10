@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from control_plane.domain.audit.actor import AuditActor
 from control_plane.domain.entities import Entity
-from control_plane.domain.value_objects.common import Service
+from control_plane.domain.value_objects.common import App, Service
 from control_plane.domain.value_objects.core import IDValueObject
 from control_plane.domain.value_objects.users import OrganizationID
 
@@ -17,7 +17,7 @@ COMMAND_TTL_EXPIRY_DAYS = 1
 class CommandPayload(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    SERVICE: ClassVar[Service]
+    HANDLED_BY: ClassVar[Service | App]
 
 
 class CommandID(IDValueObject):
@@ -40,7 +40,7 @@ class Command[CommandPayloadT: CommandPayload](Entity[CommandID]):
     ttl: datetime = Field(default_factory=lambda: datetime.now(UTC) + timedelta(days=COMMAND_TTL_EXPIRY_DAYS))
     success: bool | None = None
     attempt_count: int = 0
-    service: Service = Field(default_factory=lambda: Service(os.environ["SERVICE"]))
+    handled_by: Service | App = Field(default_factory=lambda: Service(os.environ["SERVICE"]))
 
     @computed_field
     @property
@@ -73,7 +73,7 @@ class CommandRead(BaseModel):
     ttl: datetime
     success: bool | None
     attempt_count: int = 0
-    service: str
+    handled_by: str
 
     @classmethod
     def get_subentity_names(cls) -> list[str]:

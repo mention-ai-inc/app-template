@@ -6,6 +6,15 @@ service_packages() {
     done
 }
 
+contracted_service_packages() {
+    local service
+    for service in $(service_packages); do
+        if grep -q '^\[tool\.importlinter\]' "$service/pyproject.toml"; then
+            echo "$service"
+        fi
+    done
+}
+
 language_packages() {
     echo library
     echo backfills

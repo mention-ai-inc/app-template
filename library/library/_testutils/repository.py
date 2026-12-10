@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
@@ -5,7 +6,7 @@ from control_plane.domain.events.base import Event, EventID, EventPayload
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from library._testutils.unit_of_work import active_transaction
+from library._testutils.unit_of_work import FakeTransactionState, active_transaction, require_transaction
 from library.domain.aggregates import Aggregate
 from library.domain.commands.base import Command, CommandPayload
 from library.domain.repositories import IRepository
@@ -36,12 +37,24 @@ class InMemoryRepository[
     - A subclass's custom query method gets the same requirement by calling
       `_guard_transactional_read()`, which it should whenever its production counterpart queries
       with `uow=self.uow`.
+    - Reads inside a unit of work (`exists()`, `get()`, `get_many()`, `get_many_existing()`) record the
+      version they saw, missing documents included, and yield to the event loop. A `save()` or `delete()`
+      of a document another transaction wrote after this one read it raises `TRANSACTION_CONFLICT`,
+      and so does a write to a document an older still-open transaction has read. A write to a document
+      a younger open transaction has read wounds that transaction, whose next write raises
+      `TRANSACTION_CONFLICT`. This mirrors the lock a transactional document store takes on every
+      document a transaction reads and its wound-wait resolution, so concurrent handlers that
+      check-then-create, or that decide from a document another handler is changing, can be tested
+      with `asyncio.gather`.
     """
 
     def __init__(self) -> None:
         self._aggregates: dict[tuple[OrganizationID, IdentityT], AggregateT] = {}
         self.published_events: list[Event[EventPayloadT]] = []
         self.published_commands: list[Command[CommandPayloadT]] = []
+        self.__versions: dict[tuple[OrganizationID, IdentityT], int] = {}
+        self.__reads: dict[tuple[FakeTransactionState, OrganizationID, IdentityT], int] = {}
+        self.__readers: dict[tuple[OrganizationID, IdentityT], set[FakeTransactionState]] = {}
 
     async def seed(self, aggregate: AggregateT, /, *, organization_id: OrganizationID) -> None:
         """Persist an aggregate for test setup without a unit of work.
@@ -56,17 +69,26 @@ class InMemoryRepository[
         """
         aggregate.mark_published()
         self._aggregates[(organization_id, aggregate.id)] = aggregate
+        self.__bump((organization_id, aggregate.id))
 
     async def exists(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> bool:
-        return (organization_id, aggregate_id) in self._aggregates
+        if active_transaction() is not None:
+            self.__guard_read()
+            self.__record_read((organization_id, aggregate_id))
+        found = (organization_id, aggregate_id) in self._aggregates
+        await asyncio.sleep(0)
+        return found
 
     async def list_ids(self, *, organization_id: OrganizationID) -> list[IdentityT]:
         return [aggregate_id for (org, aggregate_id) in self._aggregates if org == organization_id]
 
     async def get(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> AggregateT:
-        self.__guard_uow()
+        require_transaction()
         self.__guard_read()
-        return self.__fetch(aggregate_id, organization_id=organization_id)
+        self.__record_read((organization_id, aggregate_id))
+        fetched = self.__fetch(aggregate_id, organization_id=organization_id)
+        await asyncio.sleep(0)
+        return fetched
 
     async def quick_get(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> AggregateT:
         return self.__fetch(aggregate_id, organization_id=organization_id)
@@ -81,17 +103,32 @@ class InMemoryRepository[
     async def get_many(self, aggregate_ids: list[IdentityT], /, *, organization_id: OrganizationID) -> list[AggregateT]:
         return [await self.get(aggregate_id, organization_id=organization_id) for aggregate_id in aggregate_ids]
 
-    async def get_many_existing(
+    async def quick_get_many_existing(
         self, aggregate_ids: list[IdentityT], /, *, organization_id: OrganizationID
     ) -> list[AggregateT]:
         return [
-            await self.get(aggregate_id, organization_id=organization_id)
+            await self.quick_get(aggregate_id, organization_id=organization_id)
             for aggregate_id in aggregate_ids
             if (organization_id, aggregate_id) in self._aggregates
         ]
 
+    async def get_many_existing(
+        self, aggregate_ids: list[IdentityT], /, *, organization_id: OrganizationID
+    ) -> list[AggregateT]:
+        require_transaction()
+        self.__guard_read()
+        for aggregate_id in aggregate_ids:
+            self.__record_read((organization_id, aggregate_id))
+        found = [
+            await self.get(aggregate_id, organization_id=organization_id)
+            for aggregate_id in aggregate_ids
+            if (organization_id, aggregate_id) in self._aggregates
+        ]
+        await asyncio.sleep(0)
+        return found
+
     async def get_all(self, *, organization_id: OrganizationID) -> list[AggregateT]:
-        self.__guard_uow()
+        require_transaction()
         self.__guard_read()
         return [
             aggregate.model_copy(deep=True)
@@ -100,8 +137,7 @@ class InMemoryRepository[
         ]
 
     async def save(self, aggregate: AggregateT, /) -> None:
-        self.__guard_uow()
-        self.__record_write()
+        self.__record_write(require_transaction(), (aggregate.organization_id, aggregate.id))
         self._aggregates[(aggregate.organization_id, aggregate.id)] = aggregate
         self.published_events.extend(aggregate.events)
         self.published_commands.extend(aggregate.commands)
@@ -126,8 +162,7 @@ class InMemoryRepository[
             )
 
     async def delete(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> None:
-        self.__guard_uow()
-        self.__record_write()
+        self.__record_write(require_transaction(), (organization_id, aggregate_id))
         self._aggregates.pop((organization_id, aggregate_id), None)
 
     async def quick_delete(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> None:
@@ -140,6 +175,7 @@ class InMemoryRepository[
                 ),
             )
         self._aggregates.pop((organization_id, aggregate_id), None)
+        self.__bump((organization_id, aggregate_id))
 
     def _guard_transactional_read(self) -> None:
         """Apply the `get()` guards to a subclass's custom query method.
@@ -149,7 +185,7 @@ class InMemoryRepository[
         read follows a write in the same transaction). Stub methods mirroring a production query
         that omits `uow=` read outside the transaction and must not call this.
         """
-        self.__guard_uow()
+        require_transaction()
         self.__guard_read()
 
     def __fetch(self, aggregate_id: IdentityT, /, *, organization_id: OrganizationID) -> AggregateT:
@@ -162,17 +198,39 @@ class InMemoryRepository[
             ) from None
         return stored.model_copy(deep=True)
 
-    def __guard_uow(self) -> None:
-        if active_transaction() is None:
-            raise InfrastructureError(
-                error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
-                message="Unit of work not initialized",
-            )
-
-    def __record_write(self) -> None:
+    def __record_read(self, key: tuple[OrganizationID, IdentityT], /) -> None:
         transaction = active_transaction()
         if transaction is not None:
-            transaction.has_written = True
+            self.__reads.setdefault((transaction, *key), self.__versions.get(key, 0))
+            self.__readers.setdefault(key, set()).add(transaction)
+
+    def __record_write(self, transaction: FakeTransactionState, key: tuple[OrganizationID, IdentityT], /) -> None:
+        read = self.__reads.get((transaction, *key))
+        if read is not None and read != self.__versions.get(key, 0):
+            raise ApplicationError(
+                error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+                message=f"{key[1]} was written by another transaction after this one read it",
+            )
+        if transaction.is_wounded:
+            raise ApplicationError(
+                error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+                message="an older transaction wrote a document this one read",
+            )
+        readers = [reader for reader in self.__readers.get(key, ()) if reader is not transaction and reader.is_open]
+        if any(reader.started < transaction.started for reader in readers):
+            raise ApplicationError(
+                error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+                message=f"{key[1]} is locked by an older open transaction that read it",
+            )
+        for reader in readers:
+            reader.is_wounded = True
+        transaction.has_written = True
+        self.__reads[(transaction, *key)] = self.__bump(key)
+
+    def __bump(self, key: tuple[OrganizationID, IdentityT], /) -> int:
+        version = self.__versions.get(key, 0) + 1
+        self.__versions[key] = version
+        return version
 
     def __guard_read(self) -> None:
         transaction = active_transaction()

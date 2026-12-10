@@ -20,7 +20,7 @@ from notes_service.domain.aggregates.note.value_objects import NoteBody, NoteSta
 
 FIXTURES = Path(__file__).resolve().parents[3] / "control-plane/tests/fixtures/documents"
 
-FIXED_TIME = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+FIXED_TIME = datetime(2099, 1, 2, 3, 4, 5, tzinfo=UTC)
 ORGANIZATION_ID = OrganizationID("org_golden")
 NOTE_ID = NoteID("note-golden")
 

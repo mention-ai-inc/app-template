@@ -4,7 +4,7 @@ from control_plane.domain.value_objects.users import OrganizationID
 from library.domain.value_objects.notes import NoteID
 from notes_service.application.notes.dtos import NoteRead
 from notes_service.application.notes.use_cases.list import ListNotesUseCase
-from notes_service.domain.aggregates.note.value_objects import NoteStatus, NoteTitle
+from notes_service.domain.aggregates.note.value_objects import NoteTitle
 from tests.stubs.queries import InMemoryNoteQueryService
 
 
@@ -28,7 +28,7 @@ def __note_read(title: str) -> NoteRead:
     return NoteRead(
         id=NoteID(),
         title=NoteTitle(title),
-        status=NoteStatus.PENDING,
+        is_summarizing=True,
         summary=None,
         created_at=datetime(2026, 9, 11, tzinfo=UTC),
     )

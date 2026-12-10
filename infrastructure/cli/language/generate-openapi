@@ -4,9 +4,17 @@ set -e
 source infrastructure/cli/language/helpers/packages.sh
 
 ROOT_DIR=$(pwd)
-SERVICE_PATHS=""
+SITE_DIRECTORIES=()
 for service in $(service_packages); do
-    SERVICE_PATHS="$SERVICE_PATHS:$ROOT_DIR/$service:$ROOT_DIR/$service/.venv/lib/python3.13/site-packages"
+    SITE_DIRECTORIES+=("$ROOT_DIR/$service/.venv/lib/python3.13/site-packages")
 done
 
-PYTHONPATH="${SERVICE_PATHS#:}${PYTHONPATH:+:$PYTHONPATH}" uv run python infrastructure/cli/language/helpers/generate_openapi.py
+uv run python -c '
+import runpy
+import site
+import sys
+
+for directory in sys.argv[1:]:
+    site.addsitedir(directory)
+runpy.run_path("infrastructure/cli/language/helpers/generate_openapi.py", run_name="__main__")
+' "${SITE_DIRECTORIES[@]}"

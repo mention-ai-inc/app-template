@@ -1,6 +1,6 @@
 ---
 paths:
-  - "services/*/*/domain/aggregates/**/aggregate.py"
+  - "services/*/*/**/domain/aggregates/**/aggregate.py"
 ---
 
 ## Aggregate public API lives on the class
