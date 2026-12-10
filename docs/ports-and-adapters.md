@@ -382,6 +382,13 @@ call names takes its value, and the fields only an earlier call names are kept. 
 transactional batch allows one operation per item merges them. `mutate_fields` applies each
 `Increment` atomically at the store, so concurrent increments lose no update.
 
+Field updates never create a document. `update_fields` of a document that is absent, or that the
+same block deleted, raises `ApplicationError(RESOURCE_NOT_FOUND)` and the block writes nothing,
+whether the adapter finds out when the call is made or at commit. A `set` earlier in the block makes
+the document present for the `update_fields` after it. Outside a unit of work, `field_set` and
+`mutate_fields` of an absent document raise the same error and store nothing. `set_merge` is the
+write that creates a document from some of its fields.
+
 `ArrayUnion` and `ArrayRemove` lose no concurrent update either. Outside a unit of work,
 `mutate_fields` lands every member it adds and every removal it makes however many writers race it;
 an adapter that cannot transform an array at the store reads, computes and writes under a version
