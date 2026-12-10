@@ -3,13 +3,14 @@ import os
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from pydantic_core import to_jsonable_python
 from pytest_mock import MockerFixture
 
 from control_plane._testutils.cache import FakeAsyncCache
+from control_plane._testutils.deployables import a_service
 from control_plane.application.audit.context import (
     flush_audit_context,
     init_audit_context,
@@ -24,8 +25,8 @@ from control_plane.domain.audit.action import AuditAction
 from control_plane.domain.audit.actor import AuditActor, AuditActorType
 from control_plane.domain.audit.change import FieldChange
 from control_plane.domain.audit.event import AuditEventID, AuditSource
-from control_plane.domain.events.base import EventID, EventRead
-from control_plane.domain.value_objects.common import Service
+from control_plane.domain.events.base import EventID, EventPayload, EventRead
+from control_plane.domain.value_objects.common import App, Service
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.audit.publisher import AuditEventPublisher
 from control_plane.infrastructure.unit_of_work import unit_of_work
@@ -33,10 +34,7 @@ from control_plane.providers.local.database import LocalDatabase
 from control_plane.providers.local.messaging import LocalTaskQueue
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
 from control_plane.providers.registry import reset_cloud_provider, set_cloud_provider
-from library.domain.commands.base import CommandID, CommandRead
-from library.domain.commands.notes import SummarizeNote
-from library.domain.events.notes import NoteCreated
-from library.domain.value_objects.notes import NoteID
+from library.domain.commands.base import CommandID, CommandPayload, CommandRead
 from library.infrastructure.outbox import CommandDispatcher, EventPublisher
 from library.presentation.service.triggers.publish_event import publish_event
 from library.presentation.service.triggers.submit_command import submit_command
@@ -45,7 +43,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "control-plane/tests/fixtures/d
 
 FIXED_TIME = datetime(2099, 1, 2, 3, 4, 5, tzinfo=UTC)
 ORGANIZATION_ID = OrganizationID("org_golden")
-NOTE_ID = NoteID("note-golden")
+NOTE_ID = "note-golden"
 COMMAND_ID = CommandID("command-golden")
 EVENT_ID = EventID("event-golden")
 AUDIT_EVENT_ID = AuditEventID("audit-golden")
@@ -64,6 +62,18 @@ CLOCK_MODULES = [
 ]
 
 
+class SummarizeNote(CommandPayload):
+    HANDLED_BY: ClassVar[Service | App] = a_service()
+
+    organization_id: OrganizationID
+    note_id: str
+
+
+class NoteCreated(EventPayload):
+    organization_id: OrganizationID
+    note_id: str
+
+
 class RecordingEventBus:
     def __init__(self) -> None:
         self.published: list[tuple[str, OutboundMessage]] = []
@@ -75,7 +85,7 @@ class RecordingEventBus:
 
 @pytest.fixture(autouse=True)
 def _golden_environment(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> Generator[None]:  # pyright: ignore[reportUnusedFunction]
-    monkeypatch.setenv("SERVICE", Service.NOTES)
+    monkeypatch.setenv("SERVICE", a_service())
     monkeypatch.delenv("FEATURE_ENVIRONMENT", raising=False)
     for module in CLOCK_MODULES:
         mocker.patch(module, wraps=datetime).now.return_value = FIXED_TIME
@@ -103,7 +113,7 @@ def golden(name: str, /) -> bytes:
 
 
 def stored(collection: str, document_id: str, /) -> dict[str, Any]:
-    document = LocalDatabase.read(collection_id=f"{Service.NOTES}_{collection}", document_id=document_id)
+    document = LocalDatabase.read(collection_id=f"{a_service()}_{collection}", document_id=document_id)
     assert document is not None
     return {key: value for key, value in document.data.items() if key != "_subcollection_metadata"}
 
@@ -146,10 +156,10 @@ async def emit_task() -> dict[str, Any]:
     await submit_command.handler(
         command=command,
         command_store=LOCAL_PROVIDER.document_store(
-            collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=Service.NOTES
+            collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=a_service()
         ),
         task_queue=task_queue,
-        service=Service.NOTES,
+        service=a_service(),
     )
     (task,) = task_queue.enqueued
     return {
@@ -169,10 +179,10 @@ async def emit_outbound_message() -> dict[str, Any]:
         event=event,
         event_bus=event_bus,
         event_store=LOCAL_PROVIDER.document_store(
-            collection="events", model=EventRead, partition_key_type=OrganizationID, service=Service.NOTES
+            collection="events", model=EventRead, partition_key_type=OrganizationID, service=a_service()
         ),
         cache=FakeAsyncCache(),
-        service=Service.NOTES,
+        service=a_service(),
         topic_name=os.getenv("FEATURE_ENVIRONMENT", "") + "domain_events",
     )
     ((topic_name, message),) = event_bus.published
