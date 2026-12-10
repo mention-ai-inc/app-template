@@ -154,7 +154,8 @@ A request through the ALB carries `X-Amzn-Trace-Id`; `AwsRuntimeContext.request_
 `Root`.
 
 A message is deleted only after the route answers 2xx; anything else leaves it for redrive to the
-dead-letter queue the Terraform provisions.
+dead-letter queue the Terraform provisions. `CONTAINER_CONCURRENCY` bounds how many messages are in
+flight.
 
 From the moment a message is received until its handler finishes, the driver keeps it invisible:
 every third of the queue's `VisibilityTimeout` (read once per queue with `GetQueueAttributes`) it
@@ -168,8 +169,14 @@ invisibility at twelve hours from its first receipt.
 `HANDLER_TIMEOUT` is enforced by the driver, not by HTTP: `httpx.ASGITransport` applies no timeout,
 so each attempt runs under `asyncio.timeout(HANDLER_TIMEOUT)`. A handler that overruns is cancelled
 and its message left for redelivery. Cancellation reaches an `async def` route; a plain `def` route
-runs in a worker thread, which the driver stops waiting for but cannot stop. `SIGTERM` stops the pollers so ECS can drain a task, and
-`CONTAINER_CONCURRENCY` bounds how many messages are in flight.
+runs in a worker thread, which the driver stops waiting for but cannot stop.
+
+`SIGTERM` stops the pollers so ECS can drain a task. A poller does not abandon a long poll that is
+already waiting: SQS may hand messages to a request whose caller has gone, and those would stay
+hidden for a visibility timeout and use up a receive. It lets the receive return, within the
+20-second wait, handles what it returned, and then exits. ECS allows a stopping task 30 seconds by
+default before it kills it, so a handler still running then is cut off and its message delivered
+again.
 
 An SQS call that fails never stops the pool. A failed receive is logged and that queue's poller
 pauses, from one second doubling up to twenty, before it receives again; the other queues carry on.

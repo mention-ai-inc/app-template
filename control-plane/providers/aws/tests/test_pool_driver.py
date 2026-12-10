@@ -76,6 +76,11 @@ def sqs(moto_endpoint: str) -> Any:
     return boto3.client("sqs", endpoint_url=moto_endpoint, region_name=REGION)  # pyright: ignore[reportUnknownMemberType]
 
 
+@pytest.fixture(autouse=True)
+def short_receive_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pools, "RECEIVE_WAIT_SECONDS", 1)
+
+
 @pytest.fixture
 def queues(sqs: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     suffix = uuid.uuid4().hex
@@ -415,3 +420,24 @@ class TestKeepingMessagesInvisible:
 
         assert [command["attempt"] for command in pool.commands] == [1, 2]
         assert pool.abandoned == 2
+
+
+class TestStopping:
+    async def test_a_message_received_while_the_pool_stops_is_handled_before_it_exits(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(pools, "RECEIVE_WAIT_SECONDS", 3)
+        pool = Pool()
+        driver = asyncio.ensure_future(SqsPoolDriver()(app=pool.app, routes=pool.routes))
+        await asyncio.sleep(0.5)
+
+        signal.raise_signal(signal.SIGTERM)
+        await asyncio.to_thread(
+            sqs.send_message,
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+        await asyncio.wait_for(driver, timeout=DRAIN_TIMEOUT_SECONDS)
+
+        assert len(pool.commands) == 1
+        assert _remaining(sqs, queues["executor"]) == 0

@@ -111,7 +111,7 @@ class SqsPoolDriver:
             try:
                 if visibility_timeout is None:
                     visibility_timeout = await self.__visibility_timeout(subscription)
-                messages = await self.__receive(subscription, stopping=stopping)
+                messages = await self.__receive(subscription)
             except Exception as error:
                 failures += 1
                 self._logger.error(
@@ -143,26 +143,16 @@ class SqsPoolDriver:
             )
         return int(answer["Attributes"]["VisibilityTimeout"])
 
-    async def __receive(self, subscription: QueueSubscription, /, *, stopping: asyncio.Event) -> list[dict[str, Any]]:
+    async def __receive(self, subscription: QueueSubscription, /) -> list[dict[str, Any]]:
         async with client("sqs") as sqs:
-            receiving = asyncio.ensure_future(
-                sqs.receive_message(
-                    QueueUrl=subscription.queue_url,
-                    MaxNumberOfMessages=RECEIVE_BATCH_SIZE,
-                    WaitTimeSeconds=RECEIVE_WAIT_SECONDS,
-                    MessageAttributeNames=["All"],
-                    MessageSystemAttributeNames=[RECEIVE_COUNT_ATTRIBUTE],
-                )
+            received = await sqs.receive_message(
+                QueueUrl=subscription.queue_url,
+                MaxNumberOfMessages=RECEIVE_BATCH_SIZE,
+                WaitTimeSeconds=RECEIVE_WAIT_SECONDS,
+                MessageAttributeNames=["All"],
+                MessageSystemAttributeNames=[RECEIVE_COUNT_ATTRIBUTE],
             )
-            stopped = asyncio.ensure_future(stopping.wait())
-            await asyncio.wait({receiving, stopped}, return_when=asyncio.FIRST_COMPLETED)
-
-            stopped.cancel()
-            if not receiving.done():
-                receiving.cancel()
-                return []
-
-            return list((await receiving).get("Messages", []))
+        return list(received.get("Messages", []))
 
     async def __handle(
         self,
