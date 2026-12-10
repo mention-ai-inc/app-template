@@ -189,8 +189,9 @@ mobile distribution. Keep all secret values out of the repository.
 A PR merged into main deploys to demo: it applies services Terraform (and MCP and admin Terraform
 for enabled surfaces), runs `m deploy-changes`, which deploys only the services and backend apps
 changed since the last complete demo deploy (tag `demo-deployed`, or the previous commit when there
-is none) and every one when `library/` or `control-plane/` changed, then deploys every enabled
-surface (web, MCP, admin). It does **not** deploy production. Production uses
+is none) and every one when `library/` or `control-plane/` changed, and web and MCP when they are
+enabled and their files changed; admin deploys whenever it is enabled. It does **not** deploy
+production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.

@@ -179,10 +179,10 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services terraform (and MCP and admin terraform for enabled surfaces), deploys
-the services and backend apps changed since `demo-deployed` (all of them if `library/` or
-`control-plane/` changed) with `m deploy-changes`, and then deploys every enabled surface — web, MCP
-and admin — whether or not it changed. Report what actually deployed from the run log rather than from the plan.
+The demo leg applies services terraform (and MCP and admin terraform for enabled surfaces), then
+`m deploy-changes` deploys the services and backend apps changed since `demo-deployed` (all of them
+if `library/` or `control-plane/` changed) and web and MCP when enabled and their files changed;
+admin deploys whenever it is enabled. Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
 demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
