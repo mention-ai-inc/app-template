@@ -138,6 +138,7 @@ the API contract described below.
 | `.agents/skills/` | `deploy-branch/` and `investigate-systems/`. Skills are discovered by directory, so no manifest edit is needed. |
 | `docs/bootstrap.md` | Taking an empty account to a first deploy. |
 | `docs/rename.provider.md` | The account, project or subscription ids this cloud names, and where they live. |
+| `docs/remove-sample.provider.md` | The cloud's sections of `docs/remove-sample.md`, under its section numbers: 3, every place the cloud's Terraform, onboarding targets and helpers name `notes`; 4, the provider tests that use `notes` as their service; 7, the stored collections or tables the sample leaves behind. |
 | `PROVIDER.md` | The branch's own checklist of what it adds and what is shaped differently. |
 | Root ignore file | `.gcloudignore` or the provider's equivalent, when a build uploads a source context. |
 
@@ -170,7 +171,7 @@ Some base files cannot take additions by directory, so they compose from the slo
 | `.gitignore`, `.dockerignore`, `osv-scanner.toml` | Nested beside the files they govern instead of edited at the root: per-Dockerfile `Dockerfile.dockerignore`, per-lockfile `osv-scanner.toml`. |
 | `.agents/rules.json` | `rules.language.json` and `rules.provider.json` are merged in; overlap is an error. |
 | `.agents/skills/*/SKILL.md` | Reads `LANGUAGE.md` beside it first, when it exists. |
-| `docs/add-service.md`, `docs/remove-sample.md` | Their language-specific sections point at `docs/<doc>.language.md`. |
+| `docs/add-service.md`, `docs/remove-sample.md` | Their language-specific sections point at `docs/<doc>.language.md`, and `docs/remove-sample.md`'s cloud-specific ones at `docs/remove-sample.provider.md`. |
 
 Adding a service still needs one `main` edit: the `Service` enum in
 `control-plane/control_plane/domain/value_objects/common.py` (`docs/add-service.md` section 2).
