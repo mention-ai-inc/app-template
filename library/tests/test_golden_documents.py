@@ -82,6 +82,13 @@ class RecordingEventBus:
         self.published.extend((topic_name, message) for message in messages)
         return [str(index) for index in range(len(messages))]
 
+    def delivered_attributes(
+        self,
+        body: bytes,  # noqa: ARG002
+        /,
+    ) -> dict[str, str]:
+        return {}
+
 
 @pytest.fixture(autouse=True)
 def _golden_environment(monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> Generator[None]:  # pyright: ignore[reportUnusedFunction]
