@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 from mention_template import deployment
-from mention_template.deployment import backend_apps, deployables, plan
-from mention_template.setup import services
+from mention_template.deployment import plan
+from mention_template.setup import backend_apps, deployables, services
 
 
 @pytest.mark.parametrize("auto", [True, False])

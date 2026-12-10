@@ -27,6 +27,7 @@ PROVIDER = "infrastructure/cli/provider/project.json"
 LANGUAGE = "infrastructure/cli/language/project.json"
 DEFAULT_LANGUAGE = "python"
 TYPESCRIPT_PROVIDER = "library/providers/{cloud}/package.json"
+BACKEND_APP_MANIFEST = "pyproject.toml"
 DECLARED_DEPLOYABLES = "infrastructure/cli/provider/declared-deployables"
 TEMPLATE_ONLY = (".github/workflows/template-release.yaml", "docs/template-releases.md")
 PRODUCT_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
@@ -562,12 +563,26 @@ def provider_diagnostics(root: Path, stage: str) -> list[dict[str, str]]:
         ]
 
 
+def backend_apps(root: Path) -> list[str]:
+    directory = root / "apps"
+    if not directory.is_dir():
+        return []
+    return sorted(manifest.parent.name for manifest in directory.glob(f"*/{BACKEND_APP_MANIFEST}"))
+
+
+def deployables(root: Path) -> list[str]:
+    service_names = services(root)
+    app_names = backend_apps(root)
+    both = sorted(set(service_names) & set(app_names))
+    if both:
+        raise ValueError(f"Both a service and an app: {', '.join(both)}")
+    return sorted(service_names + app_names)
+
+
 def deployment_declarations(root: Path) -> list[dict[str, str]]:
     hook = root / DECLARED_DEPLOYABLES
     if not hook.exists():
         return []
-    from mention_template.deployment import deployables
-
     try:
         declared = set(run(root, str(hook), timeout=30).split())
     except (ValueError, OSError, subprocess.TimeoutExpired):

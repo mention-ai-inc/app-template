@@ -6,25 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mention_template.setup import configuration, services
-
-BACKEND_APP_MANIFEST = "pyproject.toml"
-
-
-def backend_apps(root: Path) -> list[str]:
-    directory = root / "apps"
-    if not directory.is_dir():
-        return []
-    return sorted(manifest.parent.name for manifest in directory.glob(f"*/{BACKEND_APP_MANIFEST}"))
-
-
-def deployables(root: Path) -> list[str]:
-    service_names = services(root)
-    app_names = backend_apps(root)
-    both = sorted(set(service_names) & set(app_names))
-    if both:
-        raise ValueError(f"Both a service and an app: {', '.join(both)}")
-    return sorted(service_names + app_names)
+from mention_template.setup import configuration, deployables
 
 
 def plan(config: dict[str, Any], event_name: str, event: dict[str, Any], available: list[str]) -> dict[str, str]:
