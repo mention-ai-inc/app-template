@@ -22,6 +22,7 @@ def repository(tmp_path: Path) -> Path:
     shutil.copy2(ROOT / SCRIPT, repository / SCRIPT)
     for app in ("web", "mcp", "mobile"):
         (repository / "apps" / app).mkdir(parents=True)
+        (repository / "apps" / app / "package.json").write_text('{"scripts": {}}')
     fake = tmp_path / "bin" / "pnpm"
     fake.parent.mkdir()
     fake.write_text(FAKE_PNPM)
@@ -63,3 +64,13 @@ def test_an_unreadable_package_manifest_fails_the_checks(repository: Path) -> No
 
     assert result.returncode == 1
     assert "Reading the scripts of packages/broken failed." in result.stdout
+
+
+def test_an_app_that_can_check_its_bundle_has_it_checked(repository: Path) -> None:
+    (repository / "apps/web/package.json").write_text('{"scripts": {"check-bundle": "vite build"}}')
+
+    result = run(repository)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "web run check-bundle" in calls(repository)
+    assert not any(call.startswith(("mcp", "mobile")) and "check-bundle" in call for call in calls(repository))
