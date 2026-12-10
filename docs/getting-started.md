@@ -15,14 +15,14 @@ uvx mention-template
 ```
 
 The equivalent form is `uv run --no-project --with mention-template mention-template`.
-For a reproducible version, use `uvx --from mention-template==0.1.0b3 mention-template`.
+For a reproducible version, use `uvx --from mention-template==0.1.0b4 mention-template`.
 The launcher asks for agent, backend language, cloud, and destination, downloads the pinned
 snapshot of that language-and-cloud leaf, creates the independent repository, and opens the agent
 in it. You can supply answers as flags:
 
 ```sh
-uvx --from mention-template==0.1.0b3 mention-template --agent claude --language python --cloud aws --directory ./my-product
-uvx --from mention-template==0.1.0b3 mention-template resume ./my-product --agent codex
+uvx --from mention-template==0.1.0b4 mention-template --agent claude --language python --cloud aws --directory ./my-product
+uvx --from mention-template==0.1.0b4 mention-template resume ./my-product --agent codex
 ```
 
 The language decides what the product backend is written in: `library/`, `services/*` and
