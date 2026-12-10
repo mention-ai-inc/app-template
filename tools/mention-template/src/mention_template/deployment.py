@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +83,16 @@ def main(root: Path) -> None:
         if (root / "project.json").exists()
         else {"surfaces": dict.fromkeys(("web", "mcp", "admin"), True), "deployment": {"auto_demo": True}}
     )
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        print(
+            "No GitHub event (GITHUB_EVENT_PATH is unset), so this is not a deployment plan. "
+            "The services and backend apps a deployment can name:",
+            file=sys.stderr,
+        )
+        for name in deployables(root):
+            print(name)
+        return
+    event = json.loads(Path(event_path).read_text())
     for key, value in plan(config, os.environ["GITHUB_EVENT_NAME"], event, deployables(root)).items():
         print(f"{key}={value}")
