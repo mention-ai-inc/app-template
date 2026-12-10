@@ -2,7 +2,7 @@ from control_plane.domain.value_objects.users import OrganizationID, UserID
 from library._testutils.unit_of_work import FakeUnitOfWork
 from library.domain.events.notes import NoteCreated
 from notes_service.application.notes.use_cases.create import CreateNoteUseCase
-from notes_service.domain.aggregates.note.value_objects import NoteBody, NoteStatus, NoteTitle
+from notes_service.domain.aggregates.note.value_objects import NoteBody, NoteTitle
 from tests.stubs.repositories import InMemoryNoteRepository
 
 
@@ -19,9 +19,9 @@ async def test_create_saves_the_note_and_publishes_note_created() -> None:
 
     saved = await note_repository.quick_get(read.id, organization_id=__org())
     assert (saved.title, saved.body, saved.author_id) == ("Release plan", "Ship on Tuesday.", "user_1")
-    assert (read.title, read.status, read.summary, read.created_at) == (
+    assert (read.title, read.is_summarizing, read.summary, read.created_at) == (
         saved.title,
-        NoteStatus.PENDING,
+        True,
         None,
         saved.created_at,
     )

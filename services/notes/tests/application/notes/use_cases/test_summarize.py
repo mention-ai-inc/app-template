@@ -42,6 +42,49 @@ async def test_summarize_returns_early_when_already_summarized() -> None:
     assert note_repository.published_events == []
 
 
+async def test_summarize_keeps_the_first_summary_when_another_lands_during_the_call() -> None:
+    note_repository = InMemoryNoteRepository()
+    note = __make_note()
+    note.request_summary()
+    await note_repository.seed(note, organization_id=__org())
+    first = await note_repository.quick_get(note.id, organization_id=__org())
+    first.record_summary(summary=NoteSummary("First."))
+    summarizer = FakeSummarizer(
+        response=NoteSummary("Second."), during_call=lambda: note_repository.seed(first, organization_id=__org())
+    )
+    use_case = __build_use_case(note_repository=note_repository, summarizer=summarizer)
+
+    await use_case.execute(organization_id=__org(), note_id=note.id)
+
+    saved = await note_repository.quick_get(note.id, organization_id=__org())
+    assert saved.summary == NoteSummary("First.")
+
+
+async def test_summarize_returns_early_when_the_note_was_removed() -> None:
+    note_repository = InMemoryNoteRepository()
+    summarizer = FakeSummarizer()
+    use_case = __build_use_case(note_repository=note_repository, summarizer=summarizer)
+
+    await use_case.execute(organization_id=__org(), note_id=__make_note().id)
+
+    assert summarizer.call_count == 0
+    assert note_repository.published_events == []
+
+
+async def test_summarize_records_nothing_when_the_note_is_removed_during_the_call() -> None:
+    note_repository = InMemoryNoteRepository()
+    note = __make_note()
+    note.request_summary()
+    await note_repository.seed(note, organization_id=__org())
+    summarizer = FakeSummarizer(during_call=lambda: note_repository.quick_delete(note.id, organization_id=__org()))
+    use_case = __build_use_case(note_repository=note_repository, summarizer=summarizer)
+
+    await use_case.execute(organization_id=__org(), note_id=note.id)
+
+    assert not await note_repository.exists(note.id, organization_id=__org())
+    assert note_repository.published_events == []
+
+
 def __build_use_case(
     *,
     note_repository: InMemoryNoteRepository,

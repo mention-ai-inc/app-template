@@ -10,8 +10,8 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-library = { path = "../../library" }
-control-plane = { path = "../../control-plane" }
+library = { path = "../../library", editable = true }
+control-plane = { path = "../../control-plane", editable = true }
 
 [build-system]
 requires = ["hatchling"]

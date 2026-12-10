@@ -1,7 +1,7 @@
 ---
 paths:
-  - "services/*/*/application/**/*.py"
-  - "services/*/tests/application/**/*.py"
+  - "services/*/*/**/application/**/*.py"
+  - "services/*/tests/**/application/**/*.py"
 ---
 
 ## Unit-of-work scope in Python services

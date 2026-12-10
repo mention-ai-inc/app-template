@@ -78,6 +78,35 @@ class CommandDispatcher(ICommandDispatcher):
             payload, organization_id=organization_id, command_id=command_id, delay_seconds=delay_seconds, uow=None
         )
 
+    async def save_if_absent(
+        self,
+        payload: CommandPayload,
+        /,
+        *,
+        organization_id: OrganizationID,
+        command_id: CommandID,
+        delay_seconds: int,
+    ) -> bool:
+        return await self._store.create(
+            document_id=self._store.to_document_id(command_id),
+            document_data=self.__command(
+                payload, organization_id=organization_id, command_id=command_id, delay_seconds=delay_seconds
+            ),
+        )
+
+    @classmethod
+    def __command(
+        cls, payload: CommandPayload, /, *, organization_id: OrganizationID, command_id: CommandID, delay_seconds: int
+    ) -> Command[Any]:
+        return Command[Any](
+            id=command_id,
+            organization_id=organization_id,
+            payload=payload,
+            delay_seconds=delay_seconds,
+            handled_by=payload.HANDLED_BY,
+            **_audit_envelope_fields(),
+        )
+
     async def __write(
         self,
         payload: CommandPayload,
@@ -91,13 +120,8 @@ class CommandDispatcher(ICommandDispatcher):
         command_id = command_id or CommandID()
         await self._store.set(
             document_id=self._store.to_document_id(command_id),
-            document_data=Command[Any](
-                id=command_id,
-                organization_id=organization_id,
-                payload=payload,
-                delay_seconds=delay_seconds,
-                service=payload.SERVICE,
-                **_audit_envelope_fields(),
+            document_data=self.__command(
+                payload, organization_id=organization_id, command_id=command_id, delay_seconds=delay_seconds
             ),
             uow=uow,
         )
@@ -139,6 +163,16 @@ class EventPublisher(IEventPublisher):
         # Non-transactional publish (direct write, no transaction lease). Use only when the event
         # is the sole write of the operation -- there is no aggregate to keep atomic with it.
         return await self.__write(payload, organization_id=organization_id, event_id=event_id, uow=None)
+
+    async def save_if_absent(
+        self, payload: EventPayload, /, *, organization_id: OrganizationID, event_id: EventID
+    ) -> bool:
+        return await self._store.create(
+            document_id=self._store.to_document_id(event_id),
+            document_data=Event[Any](
+                id=event_id, organization_id=organization_id, payload=payload, **_audit_envelope_fields()
+            ),
+        )
 
     async def __write(
         self,

@@ -63,6 +63,32 @@ def test_request_summary_after_summarized_does_nothing() -> None:
     assert note.commands == []
 
 
+def test_record_summary_after_summarized_does_nothing() -> None:
+    note = __make_note()
+    note.request_summary()
+    note.record_summary(summary=NoteSummary("Done."))
+    note.mark_published()
+
+    note.record_summary(summary=NoteSummary("Written again."))
+
+    assert note.summary == NoteSummary("Done.")
+    assert note.events == []
+
+
+def test_check_removable_by_lets_the_author_or_an_admin_remove_it() -> None:
+    note = __make_note()
+
+    note.check_removable_by(UserID("user_1"), is_admin=False)
+    note.check_removable_by(UserID("user_2"), is_admin=True)
+
+
+def test_check_removable_by_refuses_another_member() -> None:
+    note = __make_note()
+
+    with pytest.raises(DomainError):
+        note.check_removable_by(UserID("user_2"), is_admin=False)
+
+
 def test_purge_cutoff_is_retention_before_the_given_moment() -> None:
     as_of = datetime(2026, 9, 11, tzinfo=UTC)
 

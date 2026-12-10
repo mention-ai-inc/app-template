@@ -8,9 +8,11 @@ from notes_service.domain.repositories import INoteRepository
 
 
 class InMemoryNoteRepository(InMemoryRepository[Note, NoteID, NoteEvent, NoteCommand], INoteRepository):
-    async def list_created_before(self, *, organization_id: OrganizationID, cutoff: datetime, limit: int) -> list[Note]:
+    async def list_ids_created_before(
+        self, *, organization_id: OrganizationID, cutoff: datetime, limit: int
+    ) -> list[NoteID]:
         expired = [
-            note.model_copy(deep=True)
+            note.id
             for (org, _), note in self._aggregates.items()
             if org == organization_id and note.created_at < cutoff
         ]

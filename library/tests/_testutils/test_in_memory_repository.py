@@ -1,9 +1,11 @@
+import asyncio
+
 import pytest
 from pydantic import ConfigDict
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.domain.events.base import EventPayload
-from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
@@ -24,7 +26,7 @@ class _SampleEvent(EventPayload):
 
 
 class _SampleCommand(CommandPayload):
-    SERVICE = Service.NOTES
+    HANDLED_BY = a_service()
     organization_id: OrganizationID
     instruction: str
 
@@ -143,6 +145,66 @@ async def test_exists_reflects_save() -> None:
     assert await repo.exists(aggregate.id, organization_id=_org()) is True
 
 
+async def test_two_concurrent_creates_guarded_by_exists_conflict_instead_of_both_creating() -> None:
+    repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    aggregate_id = _SampleId()
+
+    async def create_if_missing(name: str) -> None:
+        async with in_uow():
+            if not await repo.exists(aggregate_id, organization_id=_org()):
+                await repo.save(_SampleAggregate(id=aggregate_id, organization_id=_org(), name=name))
+
+    results = await asyncio.gather(create_if_missing("first"), create_if_missing("second"), return_exceptions=True)
+
+    conflicts = [
+        result
+        for result in results
+        if isinstance(result, ApplicationError) and result.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+    ]
+    assert len(conflicts) == 1
+    assert (await repo.quick_get(aggregate_id, organization_id=_org())).name == "first"
+
+
+async def test_two_concurrent_creates_guarded_by_get_many_existing_conflict() -> None:
+    repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    aggregate_id = _SampleId()
+
+    async def create_if_missing(name: str) -> None:
+        async with in_uow():
+            if not await repo.get_many_existing([aggregate_id], organization_id=_org()):
+                await repo.save(_SampleAggregate(id=aggregate_id, organization_id=_org(), name=name))
+
+    results = await asyncio.gather(create_if_missing("first"), create_if_missing("second"), return_exceptions=True)
+
+    assert results[0] is None
+    assert isinstance(results[1], ApplicationError)
+    assert results[1].error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+
+
+async def test_saving_twice_in_one_unit_of_work_after_reading_is_not_a_conflict() -> None:
+    repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    aggregate = _aggregate("first")
+
+    async with in_uow():
+        assert not await repo.exists(aggregate.id, organization_id=_org())
+        await repo.save(aggregate)
+        aggregate.name = "second"
+        await repo.save(aggregate)
+
+    assert (await repo.quick_get(aggregate.id, organization_id=_org())).name == "second"
+
+
+async def test_exists_after_a_write_inside_unit_of_work_raises() -> None:
+    repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+
+    with pytest.raises(InfrastructureError) as exc_info:
+        async with in_uow():
+            await repo.save(_aggregate("first"))
+            await repo.exists(_SampleId(), organization_id=_org())
+
+    assert exc_info.value.error_type == InfrastructureErrorType.CLOUD_ERROR
+
+
 async def test_list_ids_returns_only_current_organization() -> None:
     repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
     a = _aggregate()
@@ -207,7 +269,7 @@ async def test_save_captures_events_into_published_events() -> None:
 
 
 async def test_save_captures_commands_into_published_commands(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SERVICE", Service.NOTES.value)
+    monkeypatch.setenv("SERVICE", a_service().value)
     repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
     aggregate = _aggregate()
     aggregate.add_command(_SampleCommand(organization_id=_org(), instruction="do the thing"))
@@ -333,6 +395,75 @@ async def test_quick_get_works_outside_unit_of_work() -> None:
     fetched = await repo.quick_get(aggregate.id, organization_id=_org())
 
     assert fetched.name == "thing"
+
+
+async def test_a_decision_from_a_document_another_transaction_writes_meanwhile_conflicts() -> None:
+    decided_from = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    decided = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    source_id, target_id = _SampleId(), _SampleId()
+    await decided_from.seed(_SampleAggregate(id=source_id, organization_id=_org(), name="open"), organization_id=_org())
+    read = asyncio.Event()
+    written = asyncio.Event()
+
+    async def decide() -> None:
+        async with in_uow():
+            source = await decided_from.get(source_id, organization_id=_org())
+            read.set()
+            await written.wait()
+            await decided.save(_SampleAggregate(id=target_id, organization_id=_org(), name=source.name))
+
+    async def change() -> None:
+        await read.wait()
+        async with in_uow():
+            source = await decided_from.get(source_id, organization_id=_org())
+            source.name = "closed"
+            try:
+                await decided_from.save(source)
+            finally:
+                written.set()
+
+    results = await asyncio.gather(decide(), change(), return_exceptions=True)
+
+    assert [
+        isinstance(result, ApplicationError) and result.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        for result in results
+    ] == [False, True]
+    assert (await decided.quick_get(target_id, organization_id=_org())).name == "open"
+
+
+async def test_a_younger_transaction_that_read_what_an_older_one_wrote_conflicts_on_its_own_write() -> None:
+    decided_from = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    decided = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
+    source_id, target_id = _SampleId(), _SampleId()
+    await decided_from.seed(_SampleAggregate(id=source_id, organization_id=_org(), name="open"), organization_id=_org())
+    started = asyncio.Event()
+    read = asyncio.Event()
+    written = asyncio.Event()
+
+    async def change() -> None:
+        async with in_uow():
+            started.set()
+            await read.wait()
+            source = await decided_from.get(source_id, organization_id=_org())
+            source.name = "closed"
+            await decided_from.save(source)
+            written.set()
+
+    async def decide() -> None:
+        await started.wait()
+        async with in_uow():
+            source = await decided_from.get(source_id, organization_id=_org())
+            read.set()
+            await written.wait()
+            await decided.save(_SampleAggregate(id=target_id, organization_id=_org(), name=source.name))
+
+    results = await asyncio.gather(change(), decide(), return_exceptions=True)
+
+    assert [
+        isinstance(result, ApplicationError) and result.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        for result in results
+    ] == [False, True]
+    assert not await decided.exists(target_id, organization_id=_org())
 
 
 async def test_two_organizations_are_isolated() -> None:

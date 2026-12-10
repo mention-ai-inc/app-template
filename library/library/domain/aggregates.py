@@ -1,14 +1,12 @@
-import os
 from datetime import UTC, datetime
 from types import UnionType
 from typing import get_args
 
 from control_plane.domain.entities import Entity
 from control_plane.domain.events.base import Event, EventPayload
-from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import EnumValueObject, IDValueObject, ModelValueObject, StringValueObject
 from control_plane.domain.value_objects.users import OrganizationID
-from library.domain.commands.base import Command, CommandPayload
+from library.domain.commands.base import Command, CommandID, CommandPayload
 
 
 class Aggregate[
@@ -62,14 +60,17 @@ class Aggregate[
         /,
         *,
         delay_seconds: int = 0,
-        service: Service | None = None,
+        command_id: CommandID | None = None,
     ) -> None:
+        if command_id is not None and any(pending.id == command_id for pending in self._commands):
+            return
         command = Command[type(payload)](
+            id=command_id or CommandID(),
             payload=payload,
             organization_id=self.organization_id,
             delay_seconds=delay_seconds,
             created_at=datetime.now(UTC),
-            service=service or Service(os.environ["SERVICE"]),
+            handled_by=payload.HANDLED_BY,
         )
         self._commands.add(command)
 

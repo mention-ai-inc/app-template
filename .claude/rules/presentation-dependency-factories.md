@@ -1,6 +1,6 @@
 ---
 paths:
-  - "services/*/*/presentation/**/*.py"
+  - "services/*/*/**/presentation/**/*.py"
 ---
 
 ## Every FastAPI dependency is a `get_` factory that returns an interface

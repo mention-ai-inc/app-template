@@ -1,8 +1,8 @@
 {
   "executionEnvironments": [
-    { "root": "library", "extraPaths": ["library/.venv/lib/python3.13/site-packages"] },
-    { "root": "backfills", "extraPaths": ["backfills/.venv/lib/python3.13/site-packages"], "reportUnknownArgumentType": "none", "reportUnknownLambdaType": "none" },
-    { "root": "services/notes", "extraPaths": ["services/notes/.venv/lib/python3.13/site-packages"] },
-    { "root": "infrastructure/cli/language/helpers", "extraPaths": ["library/.venv/lib/python3.13/site-packages"] }
+    { "root": "library", "extraPaths": ["control-plane", "control-plane/.venv/lib/python3.13/site-packages", "library/.venv/lib/python3.13/site-packages"] },
+    { "root": "backfills", "extraPaths": ["control-plane", "control-plane/.venv/lib/python3.13/site-packages", "backfills/.venv/lib/python3.13/site-packages"], "reportUnknownArgumentType": "none", "reportUnknownLambdaType": "none" },
+    { "root": "services/notes", "extraPaths": ["control-plane", "control-plane/.venv/lib/python3.13/site-packages", "library", "library/.venv/lib/python3.13/site-packages", "services/notes/.venv/lib/python3.13/site-packages"] },
+    { "root": "infrastructure/cli/language/helpers", "extraPaths": ["control-plane", "control-plane/.venv/lib/python3.13/site-packages", "library", "library/.venv/lib/python3.13/site-packages"] }
   ]
 }

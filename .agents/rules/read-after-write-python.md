@@ -11,7 +11,7 @@ async with self._unit_of_work():
         if note is None:
             note = await self._note_repository.get(note_id, organization_id=organization_id)  # READ
         note.record_summary(summary=summary)
-        await self._note_repository.save(note, organization_id=organization_id)           # WRITE
+        await self._note_repository.save(note)                                            # WRITE
         # next iteration's get() is now a read-after-write → runtime error
 ```
 
@@ -28,7 +28,7 @@ async with self._unit_of_work():
         note_updates.append(note)
 
     for note in note_updates:                                                                 # WRITE phase
-        await self._note_repository.save(note, organization_id=organization_id)
+        await self._note_repository.save(note)
 ```
 
 `Repository.quick_get(...)` is the non-transactional read (`store.get(document_id=...)` with no `uow`).

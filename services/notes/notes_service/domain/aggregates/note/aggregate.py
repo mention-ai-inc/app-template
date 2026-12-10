@@ -54,6 +54,13 @@ class Note(Aggregate[NoteID, NoteEvent, NoteCommand]):
         note.add_event(NoteCreated(organization_id=organization_id, note_id=note.id))
         return note
 
+    def check_removable_by(self, user_id: UserID, /, *, is_admin: bool) -> None:
+        if not is_admin and user_id != self.author_id:
+            raise DomainError(
+                message=f"{user_id} may not remove {self.id}.",
+                public_message="Only an admin or the member who wrote this note may remove it.",
+            )
+
     def request_summary(self) -> None:
         if self.status != NoteStatus.PENDING:
             return
@@ -62,6 +69,9 @@ class Note(Aggregate[NoteID, NoteEvent, NoteCommand]):
         self.add_command(SummarizeNote(organization_id=self.organization_id, note_id=self.id))
 
     def record_summary(self, *, summary: NoteSummary) -> None:
+        if self.status == NoteStatus.SUMMARIZED:
+            return
+
         self.summary = summary
         self.status = NoteStatus.SUMMARIZED
         self.add_event(NoteSummarized(organization_id=self.organization_id, note_id=self.id))

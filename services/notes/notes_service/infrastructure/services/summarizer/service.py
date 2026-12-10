@@ -3,6 +3,7 @@ from pydantic_ai import Agent
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.service import InfrastructureService
 from library.domain.value_objects.llm import LLMModelName
+from library.infrastructure.llm.model import llm_model
 from library.infrastructure.llm.run import run_llm
 from library.infrastructure.llm.settings import model_settings
 from library.infrastructure.llm.telemetry import LLMTelemetry
@@ -29,7 +30,7 @@ class Summarizer(ISummarizer, InfrastructureService):
             trace_id="",
         )
         agent = Agent(
-            model=self.MODEL,
+            model=llm_model(self.MODEL),
             output_type=GeneratedSummary,
             instructions=SUMMARIZER_INSTRUCTIONS,
             model_settings=model_settings(temperature=self.TEMPERATURE),
