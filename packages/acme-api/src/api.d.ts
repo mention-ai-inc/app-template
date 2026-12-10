@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/rest/notes/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/rest/notes/notes": {
         parameters: {
             query?: never;
@@ -68,13 +51,6 @@ export interface components {
             body: string;
             title: string;
         };
-        HealthResponse: {
-            /**
-             * @default ok
-             * @constant
-             */
-            status: "ok";
-        };
         ListNotesResponse: {
             notes: components["schemas"]["NoteRead"][];
         };
@@ -102,26 +78,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HealthResponse"];
-                };
-            };
-        };
-    };
     list_notes: {
         parameters: {
             query?: never;

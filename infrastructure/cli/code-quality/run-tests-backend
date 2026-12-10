@@ -1,7 +1,11 @@
 #!/bin/bash
 
 unset VIRTUAL_ENV
-CHANGED=$(.venv/bin/python infrastructure/cli/_helpers/get_changed.py --compare-to=main --include-uncommitted)
+if ! CHANGED=$(.venv/bin/python infrastructure/cli/_helpers/get_changed.py --compare-to=main --include-uncommitted)
+then
+    echo "Could not work out which backend packages changed; no tests were run."
+    exit 1
+fi
 export CHANGED
 
 TESTS_FAILED=0

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 from mention_template import deployment
-from mention_template.deployment import backend_apps, deployables, plan
-from mention_template.setup import services
+from mention_template.deployment import plan
+from mention_template.setup import backend_apps, deployables, services
 
 
 @pytest.mark.parametrize("auto", [True, False])
@@ -220,3 +220,18 @@ def test_main_refuses_a_directory_that_is_not_a_backend_app(tmp_path: Path, monk
     monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
     with pytest.raises(ValueError, match="Unknown services or apps: web"):
         deployment.main(tmp_path)
+
+
+def test_main_outside_github_lists_the_deployables_and_says_it_is_not_a_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _service(tmp_path, "notes")
+    _app(tmp_path, "channels")
+    monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+
+    deployment.main(tmp_path)
+
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == ["channels", "notes"]
+    assert "not a deployment plan" in captured.err

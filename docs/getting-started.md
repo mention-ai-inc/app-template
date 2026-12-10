@@ -33,6 +33,8 @@ the web, mobile and MCP apps are TypeScript on every leaf. The cloud decides the
 the deployment targets and the provider package behind the control plane's ports; the application
 code is the same on every cloud.
 
+The destination's directory name becomes the product's slug (`project.json` `slug`, the `packages/<slug>-*` names and every renamed identifier), so it must use lowercase letters, digits and single hyphens, starting with a letter: `north-star-2` is accepted; `north-star 2`, `North-Star-2` and `north_star2` are refused, and the error names the directory. The display name is set separately in `project.json` and may be anything.
+
 Resume preserves configuration and can switch agents. It starts a new conversation that
 inspects actual progress. Missing agent installations produce guidance before any project
 is created. Sign-in failures or exiting the agent leave the project available for resume.
@@ -49,7 +51,7 @@ Clone this template with its leaf branches available, then run from the template
 ./infrastructure/cli/_bin/m new-project -- --language python --cloud aws --directory ../my-product
 ```
 
-Choose `python` and one of `gcp`, `aws`, or `azure`; the export comes from the leaf branch `<language>/<cloud>`. The destination must be absent or empty and outside the template checkout. If the leaf branch is unavailable, fetch it from the template remote first. The command exports the selected committed revision, creates a fresh Git repository on `main`, and records its origin, language and cloud in `project.json`. Uncommitted template edits are not included. No remote is configured and nothing is published or deployed.
+Choose `python` and one of `gcp`, `aws`, or `azure`; the export comes from the leaf branch `<language>/<cloud>`. The destination must be absent or empty and outside the template checkout. The leaf must exist in the checkout as a local branch `<language>/<cloud>` or as the remote-tracking branch `origin/<language>/<cloud>`; a single-branch clone has neither, so fetch it first with `git fetch origin <language>/<cloud>:<language>/<cloud>`. The same naming rule applies to the destination's directory name. The command exports the selected committed revision, creates a fresh Git repository on `main`, and records its origin, language and cloud in `project.json`. Uncommitted template edits are not included. No remote is configured and nothing is published or deployed.
 
 Continue all subsequent steps inside the new repository. Its `main` contains the selected backend and provider. Edit application and infrastructure files normally; this template's rules for maintaining its language and cloud branches do not apply to your product. Future template changes are adopted selectively, without a promised upstream merge workflow.
 

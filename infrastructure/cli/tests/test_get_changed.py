@@ -118,3 +118,46 @@ def test_the_keys_the_deploy_scripts_read_are_kept(repository: Path) -> None:
     assert diff["admin"] is True
     assert diff["internal"] == ["admin"]
     assert set(diff) >= {"services", "library", "control_plane", "web", "mcp", "admin", "backfills", "providers"}
+
+
+def detect(repository: Path, compare_to: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(GET_CHANGED), "--compare-to", compare_to, "--include-uncommitted"],
+        cwd=repository,
+        text=True,
+        capture_output=True,
+    )
+
+
+def test_without_a_remote_main_is_compared_with_the_local_main_branch(repository: Path) -> None:
+    git(repository, "checkout", "-q", "-b", "feature")
+    write(repository, "internal/admin/admin/cli.py", "changed\n")
+
+    result = detect(repository, "main")
+
+    assert result.returncode == 0, result.stderr
+    diff = json.loads(result.stdout)
+    assert diff["admin"] is True
+    assert diff["control_plane"] is False
+
+
+def test_without_any_main_every_package_counts_as_changed(repository: Path) -> None:
+    git(repository, "branch", "-q", "-m", "main", "trunk")
+
+    result = detect(repository, "main")
+
+    assert result.returncode == 0, result.stderr
+    diff = json.loads(result.stdout)
+    assert diff["control_plane"] is True
+    assert diff["admin"] is True
+    assert diff["backfills"] is True
+    assert diff["services"] == ["notes"]
+    assert diff["internal"] == ["admin", "review"]
+    assert "treating every file as changed" in result.stderr
+
+
+def test_a_first_commit_has_no_previous_and_counts_everything_as_changed(repository: Path) -> None:
+    result = detect(repository, "previous")
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["services"] == ["notes"]

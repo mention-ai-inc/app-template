@@ -162,3 +162,51 @@ def test_canonicalization_is_idempotent() -> None:
     once = canonical(spec())
 
     assert canonical(once) == once
+
+
+TWO_SERVICES = """
+import json
+import os
+import sys
+
+from fastapi import APIRouter
+
+from control_plane.presentation.api.app import create_server_app
+
+combined = None
+for service in sys.argv[1:]:
+    os.environ["SERVICE"] = service
+    router = APIRouter(prefix=f"/{service}", tags=[service.title()])
+
+    @router.get("", summary=f"List {service}", name=f"list_{service}")
+    async def listing() -> list[str]:
+        return []
+
+    spec = create_server_app(description=service, routers=[router]).openapi()
+    if combined is None:
+        combined = spec
+    else:
+        combined["paths"].update(spec["paths"])
+print(json.dumps(combined))
+"""
+
+
+def test_two_services_built_on_the_control_plane_make_one_valid_contract() -> None:
+    control_plane = Path(__file__).resolve().parents[3] / "control-plane"
+    interpreter = control_plane / ".venv" / "bin" / "python"
+    if not interpreter.exists():
+        pytest.skip("control-plane has no environment; run m init")
+    generated = subprocess.run(
+        [str(interpreter), "-c", TWO_SERVICES, "notes", "tasks"],
+        cwd=control_plane,
+        text=True,
+        capture_output=True,
+    )
+    assert generated.returncode == 0, generated.stderr
+
+    result = subprocess.run(
+        ["python3", "-I", str(CANONICALIZER)], input=generated.stdout, text=True, capture_output=True
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(json.loads(result.stdout)["paths"]) == ["/rest/notes/notes", "/rest/tasks/tasks"]
