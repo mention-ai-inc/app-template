@@ -8,9 +8,11 @@ from typing import Any
 
 import pytest
 from azure.core.exceptions import ResourceNotFoundError
+from azure.cosmos import PartitionKey
 from local_key_vault import LocalCredential, LocalKeyVault
 
 from control_plane.application.ports.documents import EXPIRY_FIELD, DocumentID
+from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.persistence.storage import BucketName
 from control_plane.providers.registry import reset_cloud_provider, set_cloud_provider
 from control_plane_provider_azure import identity as identity_module
@@ -22,6 +24,7 @@ from control_plane_provider_azure.settings import (
     BLOB_ACCOUNT_URL,
     COSMOS_DATABASE,
     COSMOS_ENDPOINT,
+    COSMOS_KEY,
     KEY_VAULT_URI,
     SERVICE_BUS_NAMESPACE,
     SERVICE_BUS_QUEUES_JSON,
@@ -196,7 +199,17 @@ def reset_blobs() -> None:
     AzureClients.reset()
 
 
+async def _create_emulator_containers() -> None:
+    database = await AzureClients.cosmos().create_database_if_not_exists(id=os.environ[COSMOS_DATABASE])
+    for service in Service:
+        await database.create_container_if_not_exists(
+            id=service.value, partition_key=PartitionKey(path=f"/{PARTITION_KEY_FIELD}", kind="Hash"), default_ttl=-1
+        )
+
+
 async def _empty_container() -> None:
+    if os.getenv(COSMOS_KEY):
+        await _create_emulator_containers()
     container = AzureClients.container(CONFORMANCE_SERVICE.value)
     items = [item async for item in container.query_items(query=f"SELECT c.id, c.{PARTITION_KEY_FIELD} FROM c")]
     for item in items:

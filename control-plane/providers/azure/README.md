@@ -124,8 +124,9 @@ docker run -d --name cosmos-emulator -p 8081:8081 -e PROTOCOL=https \
 ```
 
 with `COSMOS_ENDPOINT=https://localhost:8081`, `COSMOS_DATABASE=acme`, `COSMOS_TLS_VERIFY=false`
-and `COSMOS_KEY` set to the emulator's well-known key. The database and one container per service
-have to exist first; the estate's Terraform creates them in a real environment.
+and `COSMOS_KEY` set to the emulator's well-known key. With `COSMOS_KEY` set the tests create the
+database and one container per `Service` member when they are missing; in a real environment, where
+no key is set, the estate's Terraform creates them and the tests create nothing.
 
 Azurite, which covers `test_blob_store.py` apart from signing:
 
