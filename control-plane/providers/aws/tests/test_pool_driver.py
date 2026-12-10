@@ -34,6 +34,8 @@ class Pool:
         self.triggers: list[Any] = []
         self.refuse = False
         self.refusals = 0
+        self.held: asyncio.Event | None = None
+        self.abandoned = 0
 
         @self.app.post(f"{COMMAND_PATH_PREFIX}/summarize_note", name="summarize_note")
         async def summarize_note(request: Request) -> Response:
@@ -45,6 +47,12 @@ class Pool:
                     "attempt": SqsTaskQueue().delivery_attempt(request.headers),
                 }
             )
+            if self.held is not None:
+                try:
+                    await self.held.wait()
+                except asyncio.CancelledError:
+                    self.abandoned += 1
+                    raise
             if self.refusals > 0:
                 self.refusals -= 1
                 return Response(status_code=503)
@@ -129,6 +137,14 @@ def _fail_sqs(monkeypatch: pytest.MonkeyPatch, *, operation: str, times: int) ->
             yield FailingSqs(opened, operation=operation, fails=fails)
 
     monkeypatch.setattr(pools, "client", failing)
+
+
+async def _competing_receive(sqs: Any, queue_url: str, *, once: Callable[[], bool], after: float) -> list[Any]:
+    while not once():
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(after)
+    received = await asyncio.to_thread(sqs.receive_message, QueueUrl=queue_url, WaitTimeSeconds=0)
+    return list(received.get("Messages", []))
 
 
 def _remaining(sqs: Any, queue_url: str) -> int:
@@ -333,3 +349,69 @@ class TestSurvivingSqsFailures:
         await _drain_pool(pool, until=lambda: len(pool.commands) == 1)
 
         assert pool.commands[0]["body"] == {"note_id": "note_1"}
+
+
+class TestKeepingMessagesInvisible:
+    async def test_a_message_being_handled_stays_invisible_past_its_visibility_timeout(
+        self, sqs: Any, queues: dict[str, str]
+    ) -> None:
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "2"})
+        pool = Pool()
+        held = pool.held = asyncio.Event()
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+
+        competing = asyncio.ensure_future(
+            _competing_receive(sqs, queues["executor"], once=lambda: len(pool.commands) == 1, after=3)
+        )
+        competing.add_done_callback(lambda _: held.set())
+        await _drain_pool(pool, until=lambda: competing.done() and _remaining(sqs, queues["executor"]) == 0)
+
+        assert competing.result() == []
+        assert len(pool.commands) == 1
+
+    async def test_a_message_waiting_for_a_free_handler_stays_invisible_past_its_visibility_timeout(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CONTAINER_CONCURRENCY", "1")
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "2"})
+        pool = Pool()
+        held = pool.held = asyncio.Event()
+        sqs.send_message_batch(
+            QueueUrl=queues["executor"],
+            Entries=[
+                {
+                    "Id": note_id,
+                    "MessageBody": json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+                }
+                for note_id in ("note_1", "note_2")
+            ],
+        )
+
+        competing = asyncio.ensure_future(
+            _competing_receive(sqs, queues["executor"], once=lambda: len(pool.commands) == 1, after=3)
+        )
+        competing.add_done_callback(lambda _: held.set())
+        await _drain_pool(pool, until=lambda: competing.done() and _remaining(sqs, queues["executor"]) == 0)
+
+        assert competing.result() == []
+        assert len(pool.commands) == 2
+
+    async def test_a_handler_that_outlives_the_handler_timeout_is_abandoned_and_its_message_delivered_again(
+        self, sqs: Any, queues: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("HANDLER_TIMEOUT", "0.5")
+        sqs.set_queue_attributes(QueueUrl=queues["executor"], Attributes={"VisibilityTimeout": "1"})
+        pool = Pool()
+        pool.held = asyncio.Event()
+        sqs.send_message(
+            QueueUrl=queues["executor"],
+            MessageBody=json.dumps({"handled_by": SERVICE, "task": "summarize_note", "body": {}}),
+        )
+
+        await _drain_pool(pool, until=lambda: len(pool.commands) == 2)
+
+        assert [command["attempt"] for command in pool.commands] == [1, 2]
+        assert pool.abandoned == 2

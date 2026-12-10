@@ -37,6 +37,7 @@ RECEIVE_WAIT_SECONDS = 20
 RECEIVE_BATCH_SIZE = 10
 RECEIVE_RETRY_SECONDS = 1.0
 RECEIVE_RETRY_MAXIMUM_SECONDS = 20.0
+VISIBILITY_EXTENSIONS_PER_TIMEOUT = 3
 
 
 @dataclass(frozen=True)
@@ -66,9 +67,7 @@ class SqsPoolDriver:
         permits = asyncio.Semaphore(self.concurrency())
 
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url=POOL_BASE_URL, timeout=self.handler_timeout()
-        ) as dispatcher:
+        async with httpx.AsyncClient(transport=transport, base_url=POOL_BASE_URL) as dispatcher:
             async with asyncio.TaskGroup() as pollers:
                 for subscription in subscriptions:
                     pollers.create_task(
@@ -107,8 +106,11 @@ class SqsPoolDriver:
         permits: asyncio.Semaphore,
     ) -> None:
         failures = 0
+        visibility_timeout: int | None = None
         while not stopping.is_set():
             try:
+                if visibility_timeout is None:
+                    visibility_timeout = await self.__visibility_timeout(subscription)
                 messages = await self.__receive(subscription, stopping=stopping)
             except Exception as error:
                 failures += 1
@@ -125,8 +127,21 @@ class SqsPoolDriver:
             async with asyncio.TaskGroup() as handlers:
                 for message in messages:
                     handlers.create_task(
-                        self.__handle(message, subscription=subscription, dispatcher=dispatcher, permits=permits)
+                        self.__handle(
+                            message,
+                            subscription=subscription,
+                            dispatcher=dispatcher,
+                            permits=permits,
+                            visibility_timeout=visibility_timeout,
+                        )
                     )
+
+    async def __visibility_timeout(self, subscription: QueueSubscription, /) -> int:
+        async with client("sqs") as sqs:
+            answer = await sqs.get_queue_attributes(
+                QueueUrl=subscription.queue_url, AttributeNames=["VisibilityTimeout"]
+            )
+        return int(answer["Attributes"]["VisibilityTimeout"])
 
     async def __receive(self, subscription: QueueSubscription, /, *, stopping: asyncio.Event) -> list[dict[str, Any]]:
         async with client("sqs") as sqs:
@@ -157,18 +172,55 @@ class SqsPoolDriver:
         subscription: QueueSubscription,
         dispatcher: httpx.AsyncClient,
         permits: asyncio.Semaphore,
+        visibility_timeout: int,
     ) -> None:
-        async with permits:
-            try:
-                if subscription.kind == "executor" and await self.__defer_if_early(message, subscription=subscription):
-                    return
-                delivered = await self.__deliver(message, subscription=subscription, dispatcher=dispatcher)
-            except Exception as error:
-                self._logger.error(f"{subscription.path} raised while handling an SQS message: {error}")
-                return
+        extending = asyncio.create_task(
+            self.__keep_invisible(message, subscription=subscription, visibility_timeout=visibility_timeout)
+        )
+        try:
+            async with permits:
+                finished = await self.__attempt(message, subscription=subscription, dispatcher=dispatcher)
+        finally:
+            extending.cancel()
+            await asyncio.wait({extending})
 
-        if delivered:
+        if finished:
             await self.__acknowledge(message, subscription=subscription)
+
+    async def __attempt(
+        self, message: dict[str, Any], /, *, subscription: QueueSubscription, dispatcher: httpx.AsyncClient
+    ) -> bool:
+        handler_timeout = self.handler_timeout()
+        try:
+            async with asyncio.timeout(handler_timeout):
+                if subscription.kind == "executor" and await self.__defer_if_early(message, subscription=subscription):
+                    return True
+                return await self.__deliver(message, subscription=subscription, dispatcher=dispatcher)
+        except TimeoutError:
+            self._logger.error(
+                f"{subscription.path} did not finish within {handler_timeout} seconds; leaving the message for redrive"
+            )
+        except Exception as error:
+            self._logger.error(f"{subscription.path} raised while handling an SQS message: {error}")
+        return False
+
+    async def __keep_invisible(
+        self, message: dict[str, Any], /, *, subscription: QueueSubscription, visibility_timeout: int
+    ) -> None:
+        if visibility_timeout <= 0:
+            return
+
+        while True:
+            await asyncio.sleep(visibility_timeout / VISIBILITY_EXTENSIONS_PER_TIMEOUT)
+            try:
+                async with client("sqs") as sqs:
+                    await sqs.change_message_visibility(
+                        QueueUrl=subscription.queue_url,
+                        ReceiptHandle=message["ReceiptHandle"],
+                        VisibilityTimeout=visibility_timeout,
+                    )
+            except Exception as error:
+                self._logger.warning(f"Extending a message's visibility on {subscription.queue_url} failed: {error}")
 
     async def __deliver(
         self, message: dict[str, Any], /, *, subscription: QueueSubscription, dispatcher: httpx.AsyncClient
@@ -209,7 +261,6 @@ class SqsPoolDriver:
                 MessageBody=body,
                 DelaySeconds=min(remaining, MAXIMUM_DELAY_SECONDS),
             )
-        await self.__acknowledge(message, subscription=subscription)
         return True
 
     async def __post_command(
