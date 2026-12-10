@@ -118,6 +118,18 @@ returns a driver that receives from the queue or subscription, then replays the 
 arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handlers, dependencies,
 `publish_command_result` and the exception wrapping all run unchanged.
 
+**A delivery's context is read back by the provider** (`docs/ports-and-adapters.md`, section 12).
+A listener's post is the flat `data`/`attributes`/`message_id`/`publish_time` body the driver builds;
+`ServiceBusEventBus.delivered_attributes` reads it with `ServiceBusMessageBody`, the model
+`ServiceBusMessageParser` takes, so the shared error handler keeps a failing listener's actor,
+correlation id, causation id and organization id. A command's post carries the message's
+`delivery_count` as `x-servicebus-delivery-count`, which `ServiceBusTaskQueue.delivery_attempt`
+reads as its attempt; the driver used to send Cloud Tasks' `x-cloudtasks-taskretrycount` instead.
+`AzureRuntimeContext.request_trace_id` answers Front Door's `X-Azure-Ref`.
+`tests/test_conformance_delivered_attributes.py` runs `TestDeliveredAttributes` with no namespace:
+it captures what `ServiceBusEventBus.publish` sends and turns each message into the listener's post
+with the pool driver's own `to_request`.
+
 ## Running the suite without a subscription
 
 `m test-provider-azure` runs the unit tests and skips every behavioural conformance module whose

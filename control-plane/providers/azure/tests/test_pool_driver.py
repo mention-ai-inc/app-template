@@ -12,6 +12,7 @@ from pytest_mock import MockerFixture
 from control_plane._testutils.deployables import a_service
 from control_plane.infrastructure.errors import InfrastructureError
 from control_plane.presentation.api.environment import ComponentType
+from control_plane_provider_azure.messaging import ServiceBusEventBus, ServiceBusTaskQueue
 from control_plane_provider_azure.pools import AzurePoolDriver, ServiceBusSource
 from control_plane_provider_azure.settings import (
     CHANGE_FEED_TRIGGERS_JSON,
@@ -169,7 +170,7 @@ class TestReplayingThePushThatNeverArrived:
         assert path == "/commands/reindex?command_id=cmd_1"
         assert content == '{"note_id": "note_1"}'
         assert headers["x-invoking-service"] == SERVICE
-        assert headers["x-cloudtasks-taskretrycount"] == "0"
+        assert ServiceBusTaskQueue().delivery_attempt(headers) == 1
 
     def test_a_redelivery_tells_the_handler_which_attempt_it_is(self) -> None:
         message = FakeMessage(delivery_count=3)
@@ -180,7 +181,25 @@ class TestReplayingThePushThatNeverArrived:
             component=ComponentType.EXECUTOR,
         )
 
-        assert headers["x-cloudtasks-taskretrycount"] == "2"
+        assert ServiceBusTaskQueue().delivery_attempt(headers) == 3
+
+    def test_an_event_s_attributes_are_what_the_event_bus_reads_back_from_the_post(self) -> None:
+        message = FakeMessage(
+            body=base64.b64encode(b"the payload").decode(),
+            application_properties={"event": "EntryPosted", "service": SERVICE, "organization_id": "org_1"},
+        )
+
+        _, content, _ = AzurePoolDriver().to_request(
+            message=message.as_received(),
+            source=ServiceBusSource(route_name="reindex", path="/events/reindex", subscription_name=SUBSCRIPTION_NAME),
+            component=ComponentType.LISTENER,
+        )
+
+        assert ServiceBusEventBus().delivered_attributes(content.encode()) == {
+            "event": "EntryPosted",
+            "service": SERVICE,
+            "organization_id": "org_1",
+        }
 
     def test_an_event_becomes_the_post_pubsub_would_have_made(self) -> None:
         message = FakeMessage(
