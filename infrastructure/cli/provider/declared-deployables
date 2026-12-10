@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+exec python3 infrastructure/cli/provider/helpers/declared_deployables.py
