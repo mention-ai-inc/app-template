@@ -264,8 +264,6 @@
         "az",
         "account",
         "show",
-        "--subscription",
-        "{subscription_id}",
         "--query",
         "id",
         "--output",
@@ -274,31 +272,34 @@
       "requires": [
         "subscription_id"
       ],
-      "remedy": "Sign in to the configured subscription",
-      "stage": "cloud"
+      "remedy": "Sign in and make the configured subscription the az default (az account set --subscription <subscription_id>); the m targets call az without --subscription",
+      "stage": "cloud",
+      "equals": "{subscription_id}"
     },
     {
       "name": "terraform-state",
       "command": [
         "az",
         "storage",
-        "container",
-        "show",
+        "blob",
+        "list",
         "--account-name",
         "{operations_compact_name}tf",
-        "--name",
+        "--container-name",
         "terraform-state",
         "--auth-mode",
         "login",
+        "--num-results",
+        "1",
         "--query",
-        "name",
+        "[].name",
         "--output",
         "tsv"
       ],
       "requires": [
         "operations_compact_name"
       ],
-      "remedy": "Create the state storage account and container; grant Blob Data Contributor",
+      "remedy": "Create the state storage account and container, and grant yourself Storage Blob Data Contributor on the container (docs/bootstrap.md section 1, step 4)",
       "stage": "cloud"
     },
     {

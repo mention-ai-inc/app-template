@@ -125,7 +125,7 @@ never edit the shared file here.
   `modules/container-app-server` adds the hostname unbound, then creates the certificate, then binds
   it with `az containerapp hostname bind` from a `terraform_data` provisioner (and removes the
   hostname with `az containerapp hostname delete` before the certificate is destroyed). Wherever
-  admin or MCP Terraform runs needs `az` and its `containerapp` extension.
+  admin or MCP Terraform runs needs `az`; `run-terraform` installs the `containerapp` extension there.
 - **The gate is the platform's.** `IOperatorAuth` reads the `X-MS-CLIENT-PRINCIPAL` header the
   container app's built-in auth injects after terminating Entra sign-in. `admin_ip_allowlist` narrows
   who can reach the login page; it is not the thing keeping anyone out.

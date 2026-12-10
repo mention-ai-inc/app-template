@@ -595,3 +595,19 @@ class TestDestroyOperations:
             "terraform state rm module.terraform-federation",
             "terraform destroy -auto-approve",
         ]
+
+
+class TestCustomDomainBindingTools:
+    @pytest.mark.parametrize(("folder", "installs"), [("admin", True), ("mcp", True), ("services", False)])
+    def test_terraform_that_binds_a_custom_domain_has_the_containerapp_extension(
+        self, repository: Repository, folder: str, installs: bool
+    ) -> None:
+        repository.copy(f"{DEPLOYMENT}/run-terraform", f"{HELPERS}/az-extensions")
+        (repository.root / f"infrastructure/terraform/configurations/{folder}").mkdir(parents=True)
+        repository.fake("terraform", "exit 0\n")
+        repository.fake("az", '[ "$1 $2" = "extension show" ] && exit 1\nexit 0\n')
+
+        result = repository.run(f"{DEPLOYMENT}/run-terraform", "-f", folder, "-o", "plan", FEATURE_ENVIRONMENT="demo")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert any(call.startswith("az extension add --name containerapp") for call in repository.recorded()) == installs

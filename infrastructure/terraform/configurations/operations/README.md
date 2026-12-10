@@ -10,8 +10,10 @@ configuration can be successfully applied with a `terraform apply`.
 1. Create a resource group named `operations-0000` (`operations_name`) in `eastus`.
 1. Create a storage account named `operations0000tf` (`operations_compact_name` and `tf`) in that resource group.
    - Enable blob versioning, and keep 7 versions.
-   - Disable shared key access, so that the backend authenticates with Entra ID only.
-1. Create a blob container in it named `terraform-state`.
+   - Disable shared key access: the backend authenticates with Entra ID only.
+1. Create a blob container in it named `terraform-state`, and grant whoever applies Terraform
+   `Storage Blob Data Contributor` on that container. Owner on the subscription does not reach the
+   data plane.
 
 Terraform manages everything else, including the production and feature resource groups. The
 operations resource group is read as a data source rather than managed, because it holds the state
@@ -88,8 +90,10 @@ removes it. Granting `Application.ReadWrite.All` instead would make the owners u
 would let the Terraform identity change every application in the tenant.
 
 Its only federated subject is the `operations` GitHub environment. Create that environment in the
-repository settings with required reviewers, deployment branches limited to `main`, and an
-environment variable `AZURE_OPERATIONS_CLIENT_ID` set to `terraform_client_id`. The Deployment
+repository settings with deployment branches limited to `main`, required reviewers where GitHub
+offers them (a public repository, or GitHub Enterprise for a private one; `docs/bootstrap.md`
+section 8 says what to do without them), and an environment variable `AZURE_OPERATIONS_CLIENT_ID`
+set to `terraform_client_id`. The Deployment
 workflow's `operations` job is the only job that declares it, and runs only when a dispatch ticks
 `terraform_operations`. A person with Owner on the subscription, Key Vault Secrets Officer on the
 vaults and Storage Blob Data Contributor on the state container can still apply operations from a
@@ -97,8 +101,8 @@ laptop, signed in as themselves.
 
 ## Initial identity setup
 
-1. Grant whoever applies Terraform first `Owner` and `Storage Blob Data Contributor` on the
-   subscription, and the Key Vault roles `docs/bootstrap.md` section 1 lists.
+1. Grant whoever applies Terraform first `Owner` on the subscription, `Storage Blob Data Contributor`
+   on the `terraform-state` container, and the Key Vault roles `docs/bootstrap.md` section 1 lists.
    - `Owner` rather than `Contributor`, because the configuration creates role assignments.
    - Keep it for as long as they apply operations Terraform locally, or create feature environments
      or apply the other configurations from a laptop; `m create-feature-environment` and
@@ -174,9 +178,11 @@ secret and job-operator role. In this order:
 
 ## Register resource providers
 
-Some resource providers must be registered on the subscription before an apply succeeds:
+Register these resource providers on the subscription before creating the state storage account;
+the account and the first apply fail against an unregistered provider:
 
 - Microsoft.App
+- Microsoft.Cdn
 - Microsoft.ContainerRegistry
 - Microsoft.DocumentDB
 - Microsoft.KeyVault
