@@ -181,3 +181,16 @@ and blob signing); project setup 265; real exports 12; a product generated from 
 configuration, reported zero changes on the next preview, and passed its own checks. None of these
 changes has run in a live account: whether an Azure job execution names who started it, the Service
 Bus hold under a real lock, and parked change-feed records under admin's role are unverified.
+
+## Published 0.1.0b4 — December 10, 2026
+
+Published from main revision `9d4a604746b8690062f4133830547a127ac63d6b`. The manifest pins GCP
+`8100889`, AWS `fcefbca`, and Azure `3ff622a`. Validation workflow run `48659498280` passed Linux and
+macOS checks. Publication workflow run `48659891922` repeated those checks and published GitHub
+prerelease `template-v0.1.0b4` and PyPI `mention-template==0.1.0b4` through the release environment.
+
+The wheel and source distribution on the GitHub release have the same hashes as the files on PyPI,
+and each cloud archive matches the hash in the release manifest. Installation from the public PyPI
+index outside this checkout returned `mention-template 0.1.0b4`; the first request, seconds after
+publication, did not yet find the version. The published launcher was not run through to a generated
+product, because it starts an agent session.
