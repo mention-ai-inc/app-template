@@ -50,4 +50,4 @@ This package ships inside every generated project by design: the project's
 `m configure-project`, `m doctor`, `m project-settings` and `m deployment-settings`
 run from `tools/mention-template`, so its name and its tests keep the template's
 `acme` placeholder and `mention-template` name. Template-maintainer material, the
-release workflow and `docs/template-releases.md`, is left out of generated projects.
+release and template-checks workflows and `docs/template-releases.md`, is left out of generated projects.

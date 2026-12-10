@@ -9,6 +9,7 @@
     "format": "prettier --write .",
     "format-check": "prettier --check .",
     "lint": "eslint .",
+    "check-bundle": "vite build --outDir node_modules/.check-bundle --emptyOutDir",
     "type-check": "tsc --noEmit && tsc --noEmit -p e2e",
     "preview": "vite preview",
     "walk": "playwright test"
