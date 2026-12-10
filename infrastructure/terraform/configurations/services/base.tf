@@ -37,6 +37,10 @@ terraform {
       source  = "metio/git"
       version = "2024.5.3"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = ">=3.6.0"
+    }
   }
 }
 

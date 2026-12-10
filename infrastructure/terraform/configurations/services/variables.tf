@@ -77,6 +77,53 @@ variable "app_domain" {
 variable "services" {
   type        = any
   description = "A map of service names to the infrastructure settings for their components."
+
+  validation {
+    condition = alltrue([
+      for name, entry in var.services :
+      length(setsubtract(keys(entry), ["servers", "executor_pools", "executors", "listeners", "listener_pool", "jobs", "triggers", "trigger_pool", "firestore_indexes"])) == 0
+    ])
+    error_message = "A service entry may hold only servers, executor_pools, executors, listeners, listener_pool, jobs, triggers, trigger_pool and firestore_indexes."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for name, entry in var.services : [
+        for executor in values(lookup(entry, "executors", {})) :
+        contains(keys(lookup(entry, "executor_pools", {})), lookup(executor, "pool", ""))
+      ]
+    ]))
+    error_message = "Every executor of a service names, as its pool, one of that service's executor_pools."
+  }
+}
+
+variable "apps" {
+  type        = any
+  description = "A map of backend app names (deployables under apps/ that own no aggregates and store nothing) to the infrastructure settings for their servers, pools, listeners, executors and jobs, shaped like a service's entry without triggers or firestore_indexes."
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for name, entry in var.apps :
+      length(setsubtract(keys(entry), ["servers", "executor_pools", "executors", "listeners", "listener_pool", "jobs"])) == 0
+    ])
+    error_message = "An app entry may hold only servers, executor_pools, executors, listeners, listener_pool and jobs."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for name, entry in var.apps : [
+        for executor in values(lookup(entry, "executors", {})) :
+        contains(keys(lookup(entry, "executor_pools", {})), lookup(executor, "pool", ""))
+      ]
+    ]))
+    error_message = "Every executor of an app names, as its pool, one of that app's executor_pools."
+  }
+
+  validation {
+    condition     = length(setintersection(keys(var.apps), keys(var.services))) == 0
+    error_message = "A name is either a service or an app, never both."
+  }
 }
 
 # events

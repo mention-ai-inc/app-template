@@ -70,8 +70,7 @@ variable "redis_exporter_version" {
   default     = null
 }
 
-variable "redis_password" {
+variable "redis_password_secret" {
   type        = string
-  description = "Redis password (must be provided by caller)"
-  sensitive   = true
+  description = "Secret Manager secret holding the Redis password, as projects/{project}/secrets/{name}. The instance reads it at boot, so the value never appears in instance metadata."
 }

@@ -1,6 +1,7 @@
 {
   "executionEnvironments": [
-    { "root": "control-plane/providers/gcp", "extraPaths": ["control-plane", "control-plane/.venv/lib/python3.13/site-packages", "control-plane/providers/gcp/.venv/lib/python3.13/site-packages", "control-plane/providers/gcp/tests"] },
-    { "root": "infrastructure/cli/provider/helpers", "extraPaths": ["control-plane", "control-plane/.venv/lib/python3.13/site-packages", "control-plane/providers/gcp", "control-plane/providers/gcp/.venv/lib/python3.13/site-packages"] }
+    { "root": "control-plane/providers/gcp", "extraPaths": ["control-plane", "control-plane/providers/gcp/tests", "control-plane/.venv/lib/python3.13/site-packages", "control-plane/providers/gcp/.venv/lib/python3.13/site-packages"] },
+    { "root": "infrastructure/cli/provider/tests", "extraPaths": [".", "infrastructure/cli/provider/helpers", "control-plane/providers/gcp/.venv/lib/python3.13/site-packages"] },
+    { "root": "infrastructure/cli/provider/helpers", "extraPaths": ["control-plane", "control-plane/providers/gcp", "control-plane/.venv/lib/python3.13/site-packages", "control-plane/providers/gcp/.venv/lib/python3.13/site-packages"] }
   ]
 }

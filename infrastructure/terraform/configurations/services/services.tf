@@ -1,20 +1,31 @@
 locals {
+  deployables = merge(var.services, var.apps)
+  service_account_emails = merge(
+    { for name, account in module.service-service-account : name => account.email },
+    { for name, account in module.app-service-account : name => account.email },
+  )
   env_variables = {
-    "CLERK_JWKS_URL" = module.environment.settings.tokens.clerk_jwks_url
-    # config
+    "CLERK_JWKS_URL"       = module.environment.settings.tokens.clerk_jwks_url
     "GOOGLE_CLOUD_PROJECT" = local.project
     "FEATURE_ENVIRONMENT"  = local.feature_environment
     "PYTHONWARNINGS"       = var.python_warnings
     "REDIS_HOST"           = module.redis.internal_ip
-    # secrets
-    "REDIS_PASSWORD"      = data.google_secret_manager_secret_version_access.redis_password.secret_data
-    "CLERK_SECRET_KEY"    = data.google_secret_manager_secret_version_access.clerk-secret-key.secret_data
-    "GEMINI_API_KEY"      = data.google_secret_manager_secret_version_access.gemini-api-key.secret_data
-    "SENTRY_DSN"          = var.enable_sentry ? data.google_secret_manager_secret_version_access.sentry-dsn[0].secret_data : ""
-    "LOGFIRE_WRITE_TOKEN" = var.enable_logfire ? data.google_secret_manager_secret_version_access.logfire-write-token[0].secret_data : ""
+  }
+  secrets = merge(
+    {
+      REDIS_PASSWORD            = data.terraform_remote_state.operations.outputs.redis-password-secret-id
+      CLERK_SECRET_KEY          = "CLERK_SECRET_KEY"
+      GEMINI_API_KEY            = "GEMINI_API_KEY"
+      CONFIRMATION_TOKEN_SECRET = google_secret_manager_secret_version.confirmation-token-secret-version.secret
+    },
+    var.enable_sentry ? { SENTRY_DSN = "projects/${var.operations_project_id}/secrets/SENTRY_DSN" } : {},
+    var.enable_logfire ? { LOGFIRE_WRITE_TOKEN = "LOGFIRE_WRITE_TOKEN" } : {},
+  )
+  secret_ids = {
+    for variable, secret in local.secrets : variable => startswith(secret, "projects/") ? secret : "projects/${local.project}/secrets/${secret}"
   }
   servers = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for server_name, server_config in lookup(components, "servers", {}) : "${service_name}-${server_name}" => {
         service_name          = service_name
         server_name           = server_name
@@ -25,10 +36,11 @@ locals {
         minimum_instances     = lookup(server_config, "minimum_instances", 0)
         maximum_instances     = lookup(server_config, "maximum_instances", 100)
         gunicorn_workers      = lookup(server_config, "gunicorn_workers", "1")
+        path_prefix           = lookup(server_config, "path_prefix", "/rest/${service_name}/")
       }
   }]...)
   executor_pools = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for pool_name, pool_config in lookup(components, "executor_pools", {}) : "${service_name}-${pool_name}" => {
         service_name          = service_name
         pool_name             = pool_name
@@ -43,7 +55,7 @@ locals {
       }
   }]...)
   listener_pools = {
-    for service_name, components in var.services : "${service_name}-listeners" => {
+    for service_name, components in local.deployables : "${service_name}-listeners" => {
       service_name          = service_name
       pool_name             = "listeners"
       component_type        = "listener"
@@ -76,7 +88,7 @@ locals {
   }
   pools = merge(local.executor_pools, local.listener_pools, local.trigger_pools)
   listeners = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for listener_name, listener_config in lookup(components, "listeners", {}) : "${service_name}-${listener_name}" => {
         service_name          = service_name
         listener_name         = listener_name
@@ -86,7 +98,7 @@ locals {
       }
   }]...)
   executors = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for executor_name, executor_config in lookup(components, "executors", {}) : "${service_name}-${executor_name}" => {
         service_name            = service_name
         command_name            = executor_name # executor is named exactly after the command it executes
@@ -99,21 +111,8 @@ locals {
         maximum_doublings       = lookup(executor_config, "maximum_doublings", 16)
       }
   }]...)
-  workers = merge([
-    for service_name, components in var.services : {
-      for worker_name, worker_config in lookup(components, "workers", {}) : "${service_name}-${worker_name}" => {
-        service_name      = service_name
-        worker_name       = worker_name
-        command           = ["bash", "-c", "run-worker-${worker_name} || exit 0"]
-        machine_type      = lookup(worker_config, "machine_type", "e2-small")
-        minimum_instances = lookup(worker_config, "minimum_instances", 0)
-        maximum_instances = lookup(worker_config, "maximum_instances", 1)
-        spot_instance     = lookup(worker_config, "spot_instance", false)
-        needs_external_ip = lookup(worker_config, "needs_external_ip", false)
-      }
-  }]...)
   jobs = merge([
-    for service_name, components in var.services : {
+    for service_name, components in local.deployables : {
       for job_name, job_config in lookup(components, "jobs", {}) : "${service_name}-${job_name}" => {
         service_name = service_name
         job_name     = job_name
@@ -157,7 +156,7 @@ module "cloud-run-service-server" {
   feature_environment   = local.feature_environment
   service_name          = each.value.service_name
   server_name           = each.value.server_name
-  service_account_email = module.service-service-account[each.value.service_name].email
+  service_account_email = local.service_account_emails[each.value.service_name]
 
   cpu                   = each.value.cpu
   memory                = each.value.memory
@@ -167,6 +166,9 @@ module "cloud-run-service-server" {
   maximum_instances     = each.value.maximum_instances
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
+  secrets               = local.secrets
+
+  health_check_request_path = "${each.value.path_prefix}health"
   env = merge(
     local.env_variables,
     local.routing_env,
@@ -175,6 +177,8 @@ module "cloud-run-service-server" {
       "GUNICORN_WORKERS" = each.value.gunicorn_workers,
     }
   )
+
+  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_secret_manager_secret_iam_member.deployable-secret-accessor]
 }
 
 module "cloud-run-pool" {
@@ -188,7 +192,7 @@ module "cloud-run-pool" {
   pool_name           = each.value.pool_name
   component_type      = each.value.component_type
 
-  service_account_email = module.service-service-account[each.value.service_name].email
+  service_account_email = local.service_account_emails[each.value.service_name]
   container_concurrency = each.value.container_concurrency
   timeout_seconds       = each.value.timeout_seconds
   minimum_instances     = each.value.minimum_instances
@@ -197,6 +201,7 @@ module "cloud-run-pool" {
   memory                = each.value.memory
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
+  secrets               = local.secrets
   env = merge(
     local.env_variables,
     local.routing_env,
@@ -205,6 +210,8 @@ module "cloud-run-pool" {
       "GUNICORN_WORKERS" = each.value.gunicorn_workers,
     }
   )
+
+  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_secret_manager_secret_iam_member.deployable-secret-accessor]
 }
 
 module "cloud-tasks-queue" {
@@ -237,34 +244,9 @@ module "pubsub-listener-subscription" {
 
   subscriptions         = each.value.subscriptions
   push_base_uri         = module.cloud-run-pool["${each.value.service_name}-listeners"].uri
-  service_account_email = module.service-service-account[each.value.service_name].email
+  service_account_email = local.service_account_emails[each.value.service_name]
   timeout_seconds       = each.value.timeout_seconds
   max_delivery_attempts = each.value.max_delivery_attempts
-
-  depends_on = [module.pubsub-topics] # topic names are passed as strings, so no explicit dependency on the module
-}
-
-module "compute-engine-service-worker" {
-  source   = "../../modules/compute-engine-worker"
-  for_each = local.workers
-
-  project_id          = local.project
-  region              = var.preferred_region
-  zone                = local.instance_zone
-  feature_environment = local.feature_environment
-  service_name        = each.value.service_name
-  worker_name         = each.value.worker_name
-  command             = each.value.command
-  image_uri           = "us-central1-docker.pkg.dev/${local.project}/${local.feature_environment}services/${each.value.service_name}:main"
-
-  service_account_email = module.service-service-account[each.value.service_name].email
-  subnetwork            = data.terraform_remote_state.operations.outputs.instances-subnetwork-id
-  machine_type          = each.value.machine_type
-  minimum_instances     = each.value.minimum_instances
-  maximum_instances     = each.value.maximum_instances
-  spot_instance         = each.value.spot_instance
-  needs_external_ip     = each.value.needs_external_ip
-  env                   = merge(local.env_variables, local.routing_env)
 
   depends_on = [module.pubsub-topics] # topic names are passed as strings, so no explicit dependency on the module
 }
@@ -283,13 +265,16 @@ module "cloud-run-service-job" {
   parallelism           = each.value.parallelism
   task_count            = each.value.task_count
   max_retries           = each.value.max_retries
-  service_account_email = module.service-service-account[each.value.service_name].email
+  service_account_email = local.service_account_emails[each.value.service_name]
   cpu                   = each.value.cpu
   memory                = each.value.memory
   vpc_network           = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork        = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
   schedule              = each.value.schedule
+  secrets               = local.secrets
   env                   = merge(local.env_variables, local.routing_env)
+
+  depends_on = [module.service-service-account, module.app-service-account, google_project_iam_member.service-operations-permissions, google_secret_manager_secret_iam_member.deployable-secret-accessor]
 }
 
 module "eventarc-trigger" {
@@ -305,5 +290,5 @@ module "eventarc-trigger" {
   firestore_collection  = each.value.firestore_collection
   firestore_event_type  = each.value.firestore_event_type
   pool_cloud_run_name   = module.cloud-run-pool["${each.value.service_name}-triggers"].cloud_run_name
-  service_account_email = module.service-service-account[each.value.service_name].email
+  service_account_email = local.service_account_emails[each.value.service_name]
 }

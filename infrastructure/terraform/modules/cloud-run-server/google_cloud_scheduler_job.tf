@@ -3,8 +3,8 @@ resource "google_cloud_scheduler_job" "keep-alive" {
 
   project     = var.project_id
   region      = var.region
-  name        = "${var.feature_environment}${var.service_name}-keep-alive"
-  description = "Health check ${var.service_name} by pinging the health endpoint every ${var.health_check_interval_minutes} minutes."
+  name        = "${var.feature_environment}${local.routed_name}-keep-alive"
+  description = "Health check ${local.routed_name} by pinging the health endpoint every ${var.health_check_interval_minutes} minutes."
   schedule    = "*/${var.health_check_interval_minutes} * * * *"
   time_zone   = "Etc/UTC"
 

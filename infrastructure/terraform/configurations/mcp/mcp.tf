@@ -3,15 +3,6 @@ locals {
   api_url  = "https://${local.feature_environment}api.${var.domain_name}"
 }
 
-# Clerk acts as the OAuth authorization server for the MCP server. `@clerk/mcp-tools`
-# validates the incoming Clerk OAuth access token and serves the OAuth metadata using
-# this secret key (the key also determines which Clerk instance — dev vs production).
-
-data "google_secret_manager_secret_version_access" "clerk-secret-key" {
-  project = local.project
-  secret  = "CLERK_SECRET_KEY"
-}
-
 # service account
 
 module "mcp-service-account" {
@@ -26,6 +17,13 @@ module "mcp-service-account" {
   ]
 }
 
+resource "google_secret_manager_secret_iam_member" "mcp-secret-accessor" {
+  project   = local.project
+  secret_id = "CLERK_SECRET_KEY"
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${module.mcp-service-account.email}"
+}
+
 # cloud run service
 
 module "mcp-server" {
@@ -38,6 +36,8 @@ module "mcp-server" {
   server_name           = "rest"
   service_account_email = module.mcp-service-account.email
 
+  depends_on = [module.mcp-service-account, google_secret_manager_secret_iam_member.mcp-secret-accessor]
+
   cpu                       = "1"
   memory                    = "512Mi"
   container_concurrency     = 80
@@ -48,9 +48,12 @@ module "mcp-server" {
   vpc_network               = data.terraform_remote_state.operations.outputs.shared-vpc-network-id
   vpc_subnetwork            = data.terraform_remote_state.operations.outputs.cloud-run-subnetwork-id
 
+  secrets = {
+    CLERK_SECRET_KEY = "CLERK_SECRET_KEY"
+  }
+
   env = {
     API_URL               = local.api_url
-    CLERK_SECRET_KEY      = data.google_secret_manager_secret_version_access.clerk-secret-key.secret_data
     CLERK_PUBLISHABLE_KEY = module.environment.settings.tokens.clerk_publishable_key
   }
 }

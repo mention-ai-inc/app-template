@@ -38,9 +38,21 @@ variable "default_service_vpc_subnetwork" {
   description = "The subnetwork to deploy the default service to."
 }
 
-variable "rest_service_links" {
-  type        = map(string)
-  description = "A map of service names to the corresponding URLs of their REST services."
+variable "rest_servers" {
+  type = map(object({
+    path_prefix  = string
+    service_link = string
+  }))
+  description = "Each server that answers under a path prefix, keyed by service and server name. A path is routed to the server whose prefix is the longest that matches it, so a server under /rest/billing/search/ takes those paths from the one under /rest/billing/."
+}
+
+variable "rest_path_rewrites" {
+  type = map(object({
+    server = string
+    path   = string
+  }))
+  description = "Exact paths answered by a server, named by its key in rest_servers, at another of its paths, keyed by the path requested."
+  default     = {}
 }
 
 variable "forwarding_rule_load_balancing_scheme" {

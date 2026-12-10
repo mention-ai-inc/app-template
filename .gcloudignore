@@ -10,9 +10,8 @@ apps/web/
 apps/mobile/
 packages/acme-api-client/
 
-# Repo areas not needed in Cloud Build context (docs/demo is baked into the admin image)
-docs/*
-!docs/demo
+# Repo areas not needed in Cloud Build context
+docs/
 scripts/
 infrastructure/terraform
 

@@ -94,6 +94,12 @@ variable "env" {
   default     = {}
 }
 
+variable "secrets" {
+  type        = map(string)
+  description = "Environment variables to resolve from Secret Manager, as a map of variable name to secret. Use the bare secret name for a secret in the same project, or projects/{project}/secrets/{name} for one in another project."
+  default     = {}
+}
+
 # networking
 variable "vpc_network" {
   type        = string

@@ -1,22 +1,12 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from google.api_core.exceptions import Aborted, AlreadyExists, DeadlineExceeded, ServiceUnavailable
 from google.cloud.firestore import ArrayRemove as FirestoreArrayRemove
 from google.cloud.firestore import ArrayUnion as FirestoreArrayUnion
 from google.cloud.firestore import Increment as FirestoreIncrement
-from pytest_mock import MockerFixture
-
-from control_plane.application.errors import ApplicationError, ApplicationErrorType
-from control_plane.application.ports.documents import ArrayRemove, ArrayUnion, DocumentID, Increment, QueryFilter
-from control_plane.domain.value_objects.common import Service
-from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_gcp.firestore import (
-    Firestore,
-    guard_query_filters,
-    to_firestore_field_updates,
-)
-from tests.mocks import (
+from mocks import (
     CompositeSub,
     CompositeSubId,
     IntSub,
@@ -29,6 +19,24 @@ from tests.mocks import (
     StringSubId,
     make_doc_snapshot,
     patch_firestore_client,
+)
+from pytest_mock import MockerFixture
+
+from control_plane._testutils.deployables import a_service
+from control_plane.application.errors import ApplicationError, ApplicationErrorType
+from control_plane.application.ports.documents import (
+    ArrayRemove,
+    ArrayUnion,
+    DocumentID,
+    Increment,
+    QueryFilter,
+    SortBy,
+)
+from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from control_plane_provider_gcp.firestore import (
+    Firestore,
+    guard_query_filters,
+    to_firestore_field_updates,
 )
 
 
@@ -54,7 +62,7 @@ def _make_main_firestore() -> Firestore[MainEntity, MockPartitionKey]:
         collection="main",
         model=MainEntity,
         partition_key_type=MockPartitionKey,
-        service=Service.NOTES,
+        service=a_service(),
         feature_environment="",
     )
 
@@ -64,7 +72,7 @@ def _make_simple_firestore() -> Firestore[SimpleEntity, MockPartitionKey]:
         collection="simple",
         model=SimpleEntity,
         partition_key_type=MockPartitionKey,
-        service=Service.NOTES,
+        service=a_service(),
         feature_environment="",
     )
 
@@ -421,3 +429,122 @@ class TestGetMany:
         )
 
         assert [entity.id for entity in entities] == ["main_0"]
+
+
+class TestCreateIfAbsent:
+    async def test_a_document_that_already_exists_answers_false(self, mocker: MockerFixture) -> None:
+        mock_client = patch_firestore_client(mocker)
+        mock_client.collection.return_value.document.return_value.create = AsyncMock(side_effect=AlreadyExists("x"))
+        entity = SimpleEntity(id=MainId(), name="late")
+
+        created = await _make_simple_firestore().create(document_id=DocumentID(str(entity.id)), document_data=entity)
+
+        assert created is False
+
+    async def test_the_record_carries_empty_subcollection_metadata(self, mocker: MockerFixture) -> None:
+        mock_client = patch_firestore_client(mocker)
+        create = mock_client.collection.return_value.document.return_value.create = AsyncMock()
+        entity = SimpleEntity(id=MainId(), name="first")
+
+        created = await _make_simple_firestore().create(document_id=DocumentID(str(entity.id)), document_data=entity)
+
+        assert created is True
+        create.assert_awaited_once_with({**entity.model_dump(), "_subcollection_metadata": {}})
+
+    async def test_a_contended_create_is_retried_until_it_resolves(self, mocker: MockerFixture) -> None:
+        mock_client = patch_firestore_client(mocker)
+        create = mock_client.collection.return_value.document.return_value.create = AsyncMock(
+            side_effect=[Aborted("lock timeout"), AlreadyExists("x")]
+        )
+        mocker.patch("control_plane_provider_gcp.firestore.asyncio.sleep", AsyncMock())
+        entity = SimpleEntity(id=MainId(), name="contended")
+
+        created = await _make_simple_firestore().create(document_id=DocumentID(str(entity.id)), document_data=entity)
+
+        assert created is False
+        assert create.await_count == 2
+
+    async def test_a_create_that_keeps_contending_is_a_transaction_conflict(self, mocker: MockerFixture) -> None:
+        mock_client = patch_firestore_client(mocker)
+        mock_client.collection.return_value.document.return_value.create = AsyncMock(side_effect=Aborted("lock"))
+        mocker.patch("control_plane_provider_gcp.firestore.asyncio.sleep", AsyncMock())
+        entity = SimpleEntity(id=MainId(), name="contended")
+
+        with pytest.raises(ApplicationError) as exc_info:
+            await _make_simple_firestore().create(document_id=DocumentID(str(entity.id)), document_data=entity)
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+
+
+class TestExistsInAUnitOfWork:
+    async def test_the_read_joins_the_transaction(self, mocker: MockerFixture) -> None:
+        patch_firestore_client(mocker)
+        transaction = MagicMock()
+        document = transaction._client.collection.return_value.document.return_value
+        document.get = AsyncMock(return_value=_missing_snapshot(doc_id="main_absent"))
+
+        exists = await _make_simple_firestore().exists(document_id=DocumentID("main_absent"), uow=transaction)
+
+        assert exists is False
+        document.get.assert_awaited_once_with(transaction=transaction)
+
+
+class TestQueryTranslation:
+    async def test_a_field_query_selects_the_fields_and_translates_not_in(self, mocker: MockerFixture) -> None:
+        mock_client = patch_firestore_client(mocker)
+        selected = mock_client.collection.return_value.select.return_value
+        selected.where.return_value = selected
+        selected.get = AsyncMock(return_value=[make_doc_snapshot(data={"name": "kept"}, doc_id="main_1")])
+
+        records = await _make_simple_firestore().query_fields(
+            fields=["name"], filters=[QueryFilter(field="name", operator="not_in", value=["dropped"])]
+        )
+
+        assert records == [{"name": "kept"}]
+        mock_client.collection.return_value.select.assert_called_once_with(["name"])
+        field_filter = selected.where.call_args.kwargs["filter"]
+        assert (field_filter.field_path, field_filter.op_string) == ("name", "not-in")
+
+    async def test_a_cursor_on_the_sorted_field_orders_by_it_once(self, mocker: MockerFixture) -> None:
+        mock_client = patch_firestore_client(mocker)
+        chainable = mock_client.collection.return_value
+
+        await _make_simple_firestore().query(sort_by=SortBy(field="name", direction="ASCENDING"), cursor={"name": "b"})
+
+        chainable.order_by.assert_called_once_with("name", direction="ASCENDING")
+        chainable.start_after.assert_called_once_with({"name": "b"})
+
+
+WRITES_OUTSIDE_A_TRANSACTION: dict[str, Callable[[Firestore[SimpleEntity, MockPartitionKey]], Awaitable[object]]] = {
+    "set": lambda store: store.set(document_id=DocumentID("main_1"), document_data=SimpleEntity(id=MainId())),
+    "delete": lambda store: store.delete(document_id=DocumentID("main_1")),
+    "field_set": lambda store: store.field_set(document_id=DocumentID("main_1"), field="name", value="x"),
+    "mutate_fields": lambda store: store.mutate_fields(
+        document_id=DocumentID("main_1"), field_updates={"count": Increment(1)}
+    ),
+    "set_merge": lambda store: store.set_merge(document_id=DocumentID("main_1"), document_data={"name": "x"}),
+}
+
+
+class TestContentionOutsideATransaction:
+    @pytest.mark.parametrize("write", WRITES_OUTSIDE_A_TRANSACTION.values(), ids=WRITES_OUTSIDE_A_TRANSACTION.keys())
+    @pytest.mark.parametrize(
+        "contention",
+        [Aborted("Transaction lock timeout."), ServiceUnavailable("503"), DeadlineExceeded("504")],
+        ids=["aborted", "unavailable", "deadline"],
+    )
+    async def test_a_write_that_meets_a_locked_document_is_a_transaction_conflict(
+        self,
+        mocker: MockerFixture,
+        write: Callable[[Firestore[SimpleEntity, MockPartitionKey]], Awaitable[object]],
+        contention: Exception,
+    ) -> None:
+        document = patch_firestore_client(mocker).collection.return_value.document.return_value
+        for method in ("set", "delete", "update"):
+            setattr(document, method, AsyncMock(side_effect=contention))
+
+        with pytest.raises(ApplicationError) as exc_info:
+            await write(_make_simple_firestore())
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert exc_info.value.__cause__ is contention

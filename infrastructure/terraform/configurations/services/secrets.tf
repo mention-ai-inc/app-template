@@ -1,24 +1,22 @@
-# project specific secrets
-data "google_secret_manager_secret_version_access" "clerk-secret-key" {
-  project = local.project
-  secret  = "CLERK_SECRET_KEY"
+resource "google_secret_manager_secret" "confirmation-token-secret" {
+  project   = local.project
+  secret_id = "${local.feature_environment}CONFIRMATION_TOKEN_SECRET"
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.preferred_region
+      }
+    }
+  }
 }
 
-
-data "google_secret_manager_secret_version_access" "gemini-api-key" {
-  project = local.project
-  secret  = "GEMINI_API_KEY"
+resource "random_password" "confirmation-token-secret-value" {
+  length  = 48
+  special = false
 }
 
-data "google_secret_manager_secret_version_access" "logfire-write-token" {
-  count   = var.enable_logfire ? 1 : 0
-  project = local.project
-  secret  = "LOGFIRE_WRITE_TOKEN"
-}
-
-# shared secrets
-data "google_secret_manager_secret_version_access" "sentry-dsn" {
-  count   = var.enable_sentry ? 1 : 0
-  project = var.operations_project_id
-  secret  = "SENTRY_DSN"
+resource "google_secret_manager_secret_version" "confirmation-token-secret-version" {
+  secret      = google_secret_manager_secret.confirmation-token-secret.id
+  secret_data = random_password.confirmation-token-secret-value.result
 }

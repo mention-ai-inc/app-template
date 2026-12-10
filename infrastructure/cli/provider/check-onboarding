@@ -19,3 +19,10 @@ for configuration in operations services web admin mcp; do
         terraform validate
     )
 done
+for tests in infrastructure/terraform/modules/*/tests infrastructure/terraform/configurations/*/tests; do
+    (
+        cd "$(dirname "$tests")"
+        terraform init -backend=false -input=false
+        terraform test
+    )
+done

@@ -17,8 +17,9 @@ workflows and reading runs. If it is invalid, stop and ask the user to run
 work around a bad token.
 
 Production needs no separate go-ahead: invoking this skill is the approval, and the run continues
-through section 7 without stopping to ask. Stop only when something earlier failed or when the plan
-itself is uncertain (an ordering the diff does not settle, a `terraform_operations` apply).
+through section 7 without stopping to ask. Stop only when something earlier failed, when the plan
+itself is uncertain (an ordering the diff does not settle, a `terraform_operations` apply), or to
+merge with `validate-schemas` red (section 4), which always needs the user's go-ahead.
 
 **Worktrees.** Use the checked-in `./infrastructure/cli/_bin/m` from the checkout being tested.
 Initialize missing environments with the repository CLI. Image builds use that checkout's working
@@ -34,8 +35,6 @@ A partial manual demo run does not advance the full demo deployment baseline.
 
 - Confirm the branch is not `main` and `git status` is understood. Show the user the diff summary
   (`git diff --stat origin/main...HEAD` plus uncommitted work) before committing anything.
-- If the branch touched `library/`, run `m update-local-dependencies` — checks otherwise fail with
-  spurious "partially unknown" errors.
 - If it touched `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, or `.cursor/`, run
   `m sync-agent-parity` then `m check-agent-parity`.
 - Run `m run-code-formatting`, then the narrowest validator from `AGENTS.md` (`m run-checks-frontend`,
@@ -50,11 +49,13 @@ Derive it from `git diff --name-only origin/main...HEAD`:
 | Changed path | Consequence |
 | --- | --- |
 | `services/<name>/**` | that service deploys |
-| `library/**` | **every** service deploys (demo does this automatically; production has no library checkbox, so tick each service by hand) |
+| `library/**`, `control-plane/**` | **every** service and backend app deploys (demo does this automatically; production has no shared-code input, so name every service and backend app in `services`) |
+| `apps/<name>/**` with a `pyproject.toml` (a backend app) | that app deploys; name it in `services` beside the services |
 | `apps/web/**` | `web` |
 | `apps/mcp/**` | `mcp` (also gates the MCP terraform step) |
 | `apps/mobile/**` | separate `mobile-deployment.yaml` dispatch — `deployment.yaml` does not cover mobile |
 | `infrastructure/terraform/configurations/operations/**` | `terraform_operations` |
+| a new name in `operations/secrets.tf` | `terraform_operations`, then a person adds the secret's value in Secret Manager before any dispatch whose terraform references it |
 | `backfills/backfills/migrations/<new file>` | a backfill; its name is the `Backfill(name=...)` in the module |
 
 Cross-check backfill names against `m admin -- backfill list` (see section 7 for the IAP env it
@@ -95,7 +96,8 @@ Backfills (in order, `m admin -- backfill run <name>` from a `main` checkout, ru
 
 Deploy (GitHub Actions → Deployment, workflow_dispatch, ref `main`):
 
-- [ ] notes
+Services: <names from `services/`, space separated, or "none">
+
 - [ ] web
 - [ ] mcp
 - [ ] admin
@@ -106,8 +108,9 @@ Order: <e.g. "backfill `foo` (apply) → deploy notes + web", or "deploy web →
 Mobile: <"not affected" or "dispatch Mobile Deployment, profile=production, platform=ios">
 ```
 
-Tick only the boxes the diff requires — they are exactly the `workflow_dispatch` inputs in
-`deployment.yaml`, so check that file rather than trusting this list. Tick `admin` whenever the
+Name only the services and tick only the boxes the diff requires — they are exactly the
+`workflow_dispatch` inputs in `deployment.yaml` (`services`, then the booleans), so check that file
+rather than trusting this list. Tick `admin` whenever the
 branch adds a backfill: the admin deploy ships the `backfills` image that carries the migration. Omit backfill
 entries entirely if there are none — say "None" so a later reader knows it was considered, not
 forgotten.
@@ -116,9 +119,11 @@ forgotten.
 
 `gh pr checks <number> --watch --fail-fast`.
 
-Five checks report: `run-checks`, `vulnerability-scan`, `run-backend-tests`, `validate-schemas`, and
-`update-feature-environment` — the last reports as `skipping` unless the PR carries the
-`needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
+Pull Request Checks reports `run-checks`, `vulnerability-scan` and one `launcher` check per
+operating system and Python version in its matrix; Pull Request Cloud Checks reports
+`run-backend-tests`, `validate-schemas` and `update-feature-environment`. Read the jobs from the two
+workflow files rather than counting on a number. `update-feature-environment` reports as `skipping`
+unless the PR carries the `needs-feature-environment` label, which is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
@@ -150,9 +155,10 @@ Two failures worth recognising because they are cheap to fix and easy to misread
 
 `gh pr merge <number> --squash`.
 
-Squash is the only method the repo allows, and for a reason worth knowing: the demo deploy detects
-changed services with `get_changed.py --compare-to=previous`, i.e. `HEAD~1`. A merge commit would
-make that diff wrong and services would silently not deploy. The branch is deleted automatically.
+Squash is the only method the repo allows. The demo deploy detects changed services with
+`get_changed.py --compare-to=last-deployed`: the diff from the commit tagged `demo-deployed` (moved
+after each complete demo deploy), or from `HEAD~1` when there is no tag. A change detection that
+fails stops the deploy rather than deploying nothing. The branch is deleted automatically.
 
 Write the squash commit message to describe the branch, not to concatenate the commits.
 
@@ -173,8 +179,10 @@ gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
 gh run watch <id>
 ```
 
-The demo leg applies services and MCP terraform, deploys changed services (all of them if `library/`
-changed), and deploys web. Report what actually deployed from the run log rather than from the plan.
+The demo leg applies services terraform (and MCP and admin terraform for enabled surfaces), then
+`m deploy-changes` deploys the services and backend apps changed since `demo-deployed` (all of them
+if `library/` or `control-plane/` changed) and web and MCP when enabled and their files changed;
+admin deploys whenever it is enabled. Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
 demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
@@ -215,7 +223,7 @@ credential juggling makes it. `iap.tf` builds `iap_accessors` as engineers plus 
 account *only when not production* (`local.is_production ? [] : [...]`), so impersonation returns
 `403`; and a personal ADC mints its ID token against Google's shared gcloud OAuth client, whose
 `aud` is not in `programmatic_clients`, so it returns a `401` saying the token's `aud` does not match.
-`mint_identity_token` (`admin/admin/client/api.py`) refuses an empty `FEATURE_ENVIRONMENT` up front
+`mint_identity_token` (`internal/admin/admin/client/api.py`) refuses an empty `FEATURE_ENVIRONMENT` up front
 for this reason. Do not try these in turn; go straight to the job.
 
 **Execute the Cloud Run job directly.** That is exactly what the admin API does once it has
@@ -248,21 +256,21 @@ terraform service account *is* an `iap_accessors` member. Use the impersonation 
 and note the job name carries the environment prefix there (`demoadmin-j-backfill`, in the
 feature project).
 
-**Deployment.** One dispatch with the ticked boxes:
+**Deployment.** One dispatch with the named services and ticked boxes:
 
 ```bash
-gh workflow run deployment.yaml --ref main -f notes=true -f web=true
+gh workflow run deployment.yaml --ref main -f services="notes" -f web=true
 ```
 
 **A branch with a backfill needs two dispatches, not one.** Within a single dispatch
-`deployment.yaml` runs its steps in file order: services terraform → services → web → admin
-terraform → mcp → **admin last**. Ticking `admin` alongside the services therefore deploys the
+`deployment.yaml` runs its steps in file order: operations terraform → services terraform → MCP
+terraform → admin terraform → services → web → MCP → **admin last**. Ticking `admin` alongside the services therefore deploys the
 migration *after* the code that depends on it, which is backwards. Split it:
 
 1. `gh workflow run deployment.yaml --ref main -f admin=true` — the admin and `backfills` images, the
    latter carrying the migration. This also applies services terraform, which is usually what you want first anyway.
 2. Run the backfill (see above).
-3. `gh workflow run deployment.yaml --ref main -f <services> -f web=true`.
+3. `gh workflow run deployment.yaml --ref main -f services="<names>" -f web=true`.
 
 Keep the gap between 2 and 3 short, and say plainly in the plan what can happen inside it: the old
 code is still live and can write documents back in the old shape, undoing part of the backfill. Note
@@ -280,8 +288,12 @@ Notes that bite:
 - MCP terraform applies only when `mcp=true`; admin terraform and the admin image deploy only when
   `admin=true`.
 - `terraform_operations=true` applies operations terraform — shared infrastructure. Confirm with the
-  user before including it even if the diff implies it.
-- There is no library checkbox. Library changes mean ticking every service explicitly.
+  user before including it even if the diff implies it. Its provider-issued secrets carry
+  `prevent_destroy`, so an apply that would delete one fails instead.
+- Cloud Run reads every secret as a reference to its `latest` version, so a secret that has no
+  version fails the revision that references it. Check new secrets have a value before dispatching.
+- There is no shared-code input. `library/` or `control-plane/` changes mean naming every service and
+  backend app in `services`.
 
 Watch the run. If it fails partway, report exactly which steps succeeded before re-dispatching —
 re-running a full dispatch re-applies terraform.

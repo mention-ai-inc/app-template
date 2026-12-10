@@ -3,6 +3,7 @@ from functools import lru_cache
 
 import httpx
 
+from control_plane.domain.value_objects.common import App
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 
 
@@ -29,3 +30,8 @@ def get_project_id() -> str:
             )
 
     return project
+
+
+def deployable_service_account(deployable: str, /) -> str:
+    suffix = "a" if App.includes(deployable) else "s"
+    return f"{os.getenv('FEATURE_ENVIRONMENT', '')}{deployable}-{suffix}@{get_project_id()}.iam.gserviceaccount.com"

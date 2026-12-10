@@ -1,3 +1,9 @@
+module "deployable-names" {
+  source = "../../modules/deployable-names"
+
+  names = concat(keys(var.services), keys(var.apps))
+}
+
 # permissions
 module "permissions" {
   source = "../../modules/permissions"
@@ -13,6 +19,16 @@ module "service-service-account" {
   project_id         = local.project
   account_id         = "${local.feature_environment}${each.value}-s"
   roles              = lookup(module.permissions.service_roles.host, each.value, [])
+  user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
+}
+
+module "app-service-account" {
+  source   = "../../modules/service-account"
+  for_each = toset(keys(var.apps))
+
+  project_id         = local.project
+  account_id         = "${local.feature_environment}${each.value}-a"
+  roles              = module.permissions.app_roles.host
   user_impersonaters = local.is_production ? [] : module.permissions.engineers_members
 }
 
@@ -33,6 +49,17 @@ resource "google_project_iam_member" "service-operations-permissions" {
   project = var.operations_project_id
   role    = each.value.role
   member  = "serviceAccount:${module.service-service-account[each.value.service].email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "deployable-secret-accessor" {
+  for_each = {
+    for pair in setproduct(keys(local.deployables), keys(local.secret_ids)) :
+    "${pair[0]}-${pair[1]}" => { deployable = pair[0], secret_id = local.secret_ids[pair[1]] }
+  }
+
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${local.service_account_emails[each.value.deployable]}"
 }
 
 # Cross-service-account impersonation permissions
@@ -56,6 +83,20 @@ resource "google_service_account_iam_member" "cross-service-impersonation" {
   member             = "serviceAccount:${module.service-service-account[each.value.impersonator_service].email}"
 }
 
+resource "google_service_account_iam_member" "app-impersonation-by-services" {
+  for_each = {
+    for pair in flatten([
+      for app in keys(var.apps) : [
+        for service in keys(var.services) : { app = app, service = service, key = "${app}-impersonated-by-${service}" }
+      ]
+    ]) : pair.key => pair
+  }
+
+  service_account_id = module.app-service-account[each.value.app].account_uri
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${module.service-service-account[each.value.service].email}"
+}
+
 module "persistence-service-account" {
   # used by compute engine instances running self-hosted databases
 
@@ -67,6 +108,16 @@ module "persistence-service-account" {
     "roles/monitoring.metricWriter",
     "roles/logging.logWriter",
   ]
+}
+
+resource "google_secret_manager_secret_iam_member" "persistence-secret-accessor" {
+  for_each = toset([
+    data.terraform_remote_state.operations.outputs.redis-password-secret-id,
+  ])
+
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${module.persistence-service-account.email}"
 }
 
 resource "google_project_iam_member" "persistence-operations-permissions" {

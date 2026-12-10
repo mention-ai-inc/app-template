@@ -35,3 +35,21 @@ variable "frontend_framework" {
   description = "The frontend framework to be supplied to Vercel."
   default     = "vite"
 }
+
+variable "sentry_dsn" {
+  type        = string
+  description = "The web app's Sentry DSN, a public value the build reads as VITE_SENTRY_DSN when enable_sentry is true."
+  default     = ""
+}
+
+variable "sentry_org" {
+  type        = string
+  description = "The Sentry organization the web build uploads source maps to when enable_sentry is true."
+  default     = ""
+}
+
+variable "sentry_project" {
+  type        = string
+  description = "The Sentry project the web build uploads source maps to when enable_sentry is true."
+  default     = ""
+}

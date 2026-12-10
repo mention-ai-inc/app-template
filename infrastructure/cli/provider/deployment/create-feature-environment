@@ -7,9 +7,7 @@ if [ -z "$FEATURE_ENVIRONMENT" ]; then
     exit 1
 fi
 source infrastructure/cli/provider/deployment/run-terraform -f services -o apply -a 3
-for service_directory in services/*; do
-    infrastructure/cli/provider/deployment/deploy "$(basename "$service_directory")"
-done
+infrastructure/cli/provider/deployment/deploy all
 if [ "$PROJECT_ENABLE_MCP" = true ]; then
     OPTIND=1
     source infrastructure/cli/provider/deployment/run-terraform -f mcp -o apply
@@ -24,14 +22,5 @@ if [ "$PROJECT_ENABLE_WEB" = true ]; then
     OPTIND=1
     source infrastructure/cli/provider/deployment/run-terraform -f web -o apply
 fi
-START_TIME=$SECONDS
-HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-600}
-URL="https://${FEATURE_ENVIRONMENT}api.acme.example.com/rest/notes/health"
-until [ "$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' "$URL" || true)" = 200 ]; do
-    if [ $((SECONDS-START_TIME)) -ge "$HEALTH_TIMEOUT_SECONDS" ]; then
-        echo "API did not become healthy within ten minutes: $URL. Inspect service logs and retry."
-        exit 1
-    fi
-    sleep 10
-done
-echo "API is healthy: $URL. Complete the signed-in note walkthrough in docs/getting-started.md."
+infrastructure/cli/provider/deployment/wait-for-api-health
+echo "Feature environment $FEATURE_ENVIRONMENT is ready. Complete the walkthrough in docs/getting-started.md."

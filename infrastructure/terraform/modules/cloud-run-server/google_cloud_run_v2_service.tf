@@ -1,3 +1,7 @@
+locals {
+  routed_name = var.server_name == "rest" ? var.service_name : "${var.service_name}-${var.server_name}"
+}
+
 module "cloud-run-name" {
   source    = "../cloud-run-name"
   full_name = join("", [var.feature_environment, var.service_name, "-s-", var.server_name])
@@ -33,6 +37,19 @@ resource "google_cloud_run_v2_service" "service" {
         content {
           name  = env.key
           value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.secrets
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
         }
       }
 

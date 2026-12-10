@@ -23,8 +23,9 @@ Terraform cannot create the project that holds its own state, so these steps are
 mirror `infrastructure/terraform/configurations/operations/README.md`.
 
 1. Create a folder under the organization for this product.
-2. Create the operations project inside it. Its id becomes `OPERATIONS_PROJECT_ID` in
-   `infrastructure/cli/provider/targets.mk` and `operations_project_id` in every `terraform.tfvars`.
+2. Create the operations project inside it. Record its id and number as
+   `cloud_values.operations_project_id` and `operations_project_number` in `project.json`;
+   `m configure-project -- --apply` writes them into `targets.mk` and every `terraform.tfvars`.
 3. Create a Cloud Storage bucket named `<operations-project-id>--terraform-state` with object
    versioning set to keep 7 versions.
 4. Create a service account named `terraform` in the operations project and grant it:
@@ -41,10 +42,14 @@ mirror `infrastructure/terraform/configurations/operations/README.md`.
 6. Enable these APIs on the operations project: artifactregistry, cloudbilling, cloudbuild,
    cloudresourcemanager, compute, domains, dns, iam, iamcredentials, identitytoolkit,
    pubsub, secretmanager, servicenetworking, storage (all `.googleapis.com`).
-7. Fill `infrastructure/terraform/configurations/operations/terraform.tfvars` with the
-   organization id, folder id, billing account id, operations project id and number.
-8. Put a real engineer account in `infrastructure/terraform/modules/permissions/main.tf`. IAM
-   rejects members that do not exist, which fails the first apply half way through.
+7. Record the organization id, folder id and billing account id in `project.json`'s
+   `cloud_values` (`bootstrap-cloud-foundation -- --apply` records the folder and operations project
+   numbers itself), then run `m configure-project -- --apply`. It writes them into
+   `operations/terraform.tfvars`; do not edit the files it writes by hand: it stops on a file it would
+   rewrite that was changed by hand.
+8. Set `cloud_values.engineer_email` to a real engineer account and apply `m configure-project` again;
+   it fills `infrastructure/terraform/modules/permissions/main.tf`. IAM rejects members that do not
+   exist, which fails the first apply half way through.
 
 ## 2. Domain
 
@@ -70,14 +75,13 @@ m terraform-operations
 ```
 
 This creates the production and feature projects, networking, the artifact registry, the
-`REDIS_PASSWORD` secret, the feature Firestore database, workload identity pools for GitHub
-Actions, and the DNS zone. The workload identity pools bind to `github_repo` in the tfvars, so set
-that to the new repository first. If a configuration was ever initialised with `-backend=false`
+`REDIS_PASSWORD` secret (with a generated value), the feature Firestore database, workload identity
+pools for GitHub Actions, the DNS zone, and an empty Secret Manager secret for every value a
+provider issues (`configurations/operations/secrets.tf`, see section 6). The workload identity pools bind to `github_repo` in the tfvars, which
+`m configure-project` fills from `github_repository` in `project.json`; set that first. If a configuration was ever initialised with `-backend=false`
 (the validation gate does that), delete its `.terraform` directory before the first real apply.
 
-The apply prints the new project ids and numbers. Enter them in `project.json`, then run `m configure-project -- --apply` and
-`m update-local-dependencies`: the admin and service virtualenvs vendor a copy of the library and
-keep the old constants until they are reinstalled.
+The apply prints the new project ids and numbers. Enter them in `project.json`, then run `m configure-project -- --apply`.
 `m operations-outputs` reads these nonsecret outputs again after the apply; `m inspect-cloud-projects`
 checks the projects currently present in the configured folder.
 
@@ -115,16 +119,34 @@ After storing the feature `CLERK_SECRET_KEY`, run `m inspect-clerk`. This read-o
 secret in memory to verify the instance and JWT template, and checks public organization and sign-in
 settings. It prints no secret values. The signed-in walkthrough is still required after deployment.
 
-Create `CLERK_SECRET_KEY` and `GEMINI_API_KEY` with real values in the feature project. Create
-`VERCEL_TERRAFORM_API_KEY` in the operations project. `REDIS_PASSWORD` is created by operations.
-For production, use that Clerk instance's secret key in the production project and provide its Gemini key.
+Terraform never holds these values. `m terraform-operations` declares each secret once, empty, and
+a person adds its value as a version, in the console or with
+`gcloud secrets versions add <NAME> --project=<project> --data-file=-`. Cloud Run reads every secret
+as a reference to its latest version, so a secret a deployable references must have a version
+before the configuration that references it is applied.
+
+| Secret | Project | Value | Needed by |
+| --- | --- | --- | --- |
+| `CLERK_SECRET_KEY` | feature, production | that environment's Clerk secret key | services, admin, MCP |
+| `GEMINI_API_KEY` | feature, production | a Gemini API key | services, admin |
+| `LOGFIRE_WRITE_TOKEN` | feature, production | a Logfire write token | services and admin, when Logfire is enabled |
+| `ADMIN_IAP_OAUTH_CLIENT_ID`, `ADMIN_IAP_OAUTH_CLIENT_SECRET` | feature, production | the admin IAP OAuth client | admin |
+| `SENTRY_DSN` | operations | the backend Sentry project's DSN | services and admin, when Sentry is enabled |
+| `SENTRY_AUTH_TOKEN` | operations | a Sentry token that can upload source maps | the web build, when Sentry is enabled |
+| `VERCEL_TERRAFORM_API_KEY` | operations | the Vercel team's Terraform token | the web configuration |
+
+Two secrets are generated, never typed: `REDIS_PASSWORD` by operations, and
+`<environment>CONFIRMATION_TOKEN_SECRET` by `m terraform-services`, one per environment (empty
+prefix in production), referenced by every service and backend app. For production, add the
+production Clerk instance's secret key and its Gemini key in the production project.
 
 After storing the Vercel token, run `m inspect-vercel`. This read-only check uses the secret in memory
 to verify access to the configured team. It prints no secret values and creates no Vercel resources.
 
-When enabled, Logfire uses `LOGFIRE_WRITE_TOKEN` in the deployment project and Sentry uses `SENTRY_DSN`
-in operations. Admin additionally needs its IAP OAuth client id and secret; follow the admin configuration
-only when enabling that surface. Neither is required for the initial web deployment.
+When Sentry is enabled, the web build also reads `sentry_dsn`, `sentry_org` and `sentry_project` from
+`infrastructure/terraform/configurations/web/terraform.tfvars`; the DSN is public configuration and is
+not a secret. Admin needs its IAP OAuth client only when that surface is enabled. Neither Sentry
+nor admin is required for the initial web deployment.
 
 The sample has no Clerk webhook handler, so a webhook signing secret is not required. Add webhook
 configuration alongside a feature that actually consumes it.
@@ -140,7 +162,7 @@ cached images without publishing images or changing DNS.
 
 After deployment, `m verify-demo-endpoints` checks API health, published notes routes, unauthenticated
 request rejection, and web reachability. Use `m inspect-demo-build` for the latest feature build status
-and `m inspect-demo-serving` for Cloud Run readiness and public TLS/DNS diagnostics. These read-only
+and `m inspect-demo-serving` (the first declared service, or `SERVICE=<name>`) for Cloud Run readiness and public TLS/DNS diagnostics. These read-only
 checks do not replace the signed-in note and summary walkthrough.
 
 ```sh
@@ -164,10 +186,27 @@ service-account key belongs in GitHub secrets.
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 
-PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
+A PR merged into main deploys to demo: it applies services Terraform (and MCP and admin Terraform
+for enabled surfaces), runs `m deploy-changes`, which deploys only the services and backend apps
+changed since the last complete demo deploy (tag `demo-deployed`, or the previous commit when there
+is none) and every one when `library/` or `control-plane/` changed, and web and MCP when they are
+enabled and their files changed; admin deploys whenever it is enabled. It does **not** deploy
+production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.
+
+Pull Request Cloud Checks' `validate-schemas` job runs `m validate-data` against production and demo
+on every pull request. It runs the pull request's own code with the Terraform service account, which can
+read production and demo data. Only branches of this repository run it: a pull request from a fork skips
+the job, because a fork's code must never hold those credentials. Anyone who can push a branch here can
+therefore make the job read stored data. The report and the pull-request comment carry counts and
+document ids, never stored values, but the code that produces them is the pull request's. To require
+approval first: create a GitHub environment (for example `stored-data`) with required reviewers and
+`environment: stored-data` on the job; in `operations/iam.tf`, map `attribute.environment =
+"assertion.environment"`, give the job its own read-only service account (`roles/datastore.viewer` on
+the production and feature projects) bound only to tokens whose `attribute.environment` is
+`stored-data`, and point the job's `service_account` at it instead of `TERRAFORM_SERVICE_ACCOUNT`.
 
 ## 9. Optional surfaces and cleanup
 
@@ -176,10 +215,11 @@ run configure-project and deployment for the enabled surfaces. MCP also needs Cl
 mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabled until its secrets exist.
 
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
-resources. If removing an optional surface, destroy it before disabling it in project.json so its state
+resources. Its `CONFIRMATION_TOKEN_SECRET` goes with it. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
-storage are not removed by feature cleanup. Review the operations destroy plan separately, preserve any
-state needed for recovery, and remove the state bucket/container last through the cloud console.
+storage are not removed by feature cleanup. Review the operations destroy plan separately; the provider-issued
+secrets carry `prevent_destroy`, so remove that from `secrets.tf` first if they are really to go.
+Preserve any state needed for recovery, and remove the state bucket/container last through the cloud console.
 
 Fresh-account deployment and cleanup on this cloud are unverified until a dated walkthrough is recorded.
 
@@ -189,7 +229,7 @@ Fresh-account deployment and cleanup on this cloud are unverified until a dated 
 Cloud and demo doctor additionally compare project numbers with Google Cloud. Fix a mismatch with
 assigned outputs and `m configure-project -- --apply`, then refresh local dependencies.
 
-`m inspect-demo-summary-errors` reports worker timestamps, service names, severity, and HTTP status;
+`m inspect-demo-summary-errors` (the first declared service, or `SERVICE=<name>`) reports pool request timestamps, service names, severity, and HTTP status;
 it omits payloads and note content. `m inspect-demo-summary-queue` reports delivery metadata.
 `m demo-note -- --organization-id <id> --note-id <id>` reports stored status, summary presence,
 and command processing metadata. It defaults to demo; `--environment <feature>` selects another
@@ -208,3 +248,43 @@ Update the compact setup checkpoint after the real sign-in, organization, note, 
 walkthrough. For enabled Sentry and Logfire, verify an actual event and trace in their consoles;
 doctor's secret checks do not establish delivery. Do not copy logs, tokens, note text, or a setup diary
 into the checkpoint.
+
+## Updating an environment deployed before secrets became references
+
+An environment applied before `operations/secrets.tf` existed has hand-made secrets and secret values
+in Terraform state. Bring it over in this order. Done this way, no stateful resource is destroyed or
+replaced: secrets are imported, Cloud Run services, jobs and the cache VM change in place, secret
+access moves from project-wide to per-secret IAM grants, and the Firestore TTL policies move to their
+new addresses. Only stateless worker instance groups are
+destroyed (below).
+
+1. List the secrets that already exist: `gcloud secrets list --project=<operations, feature and
+   production project ids>`. Put each one `secrets.tf` declares into
+   `existing_provider_issued_secrets` in `operations/terraform.tfvars` as `<scope>/<NAME>`, for
+   example `"operations/VERCEL_TERRAFORM_API_KEY"`, `"feature/CLERK_SECRET_KEY"`,
+   `"feature/GEMINI_API_KEY"`. Without this the apply fails creating a secret that exists.
+2. `m terraform-plan-operations` must show those secrets as imports and the rest as creates, then
+   `m terraform-operations`. Empty the list again afterwards.
+3. Add a value to every secret the enabled surfaces reference that has none (the table in section 6).
+4. The TTL policies on each service's `events`, `commands` and `audit` collection groups were
+   `google_firestore_field.event-ttl`, `command-ttl` and `audit-ttl`, keyed by service; they are now
+   `google_firestore_field.ttl["<service>_<collection>"]`. `services/moved.tf` moves them for
+   `notes`. Add the same three `moved` blocks for every other service in `services` before the
+   apply. A service left out has its old policy destroyed and a new one created on the same field
+   in no fixed order, which can leave the field with no TTL; the plan must show those fields as
+   moved, never as destroyed. The `idempotency_keys` policies are new and are created.
+5. `FEATURE_ENVIRONMENT=<env> m terraform-services` (then `terraform-admin` and `terraform-mcp` for
+   enabled surfaces). It creates the environment's `CONFIRMATION_TOKEN_SECRET` and the `apps`
+   artifact registry, and updates each Cloud Run service and job in place to read secrets by
+   reference; the old values leave Terraform state. The cache VM's startup script changes in place
+   to read `REDIS_PASSWORD` from Secret Manager at boot. The VM is not restarted and the password
+   is the same, so Redis keeps running. Secret access narrows, IAM only: every service, app, admin
+   and MCP service account loses `roles/secretmanager.secretAccessor` on the host and operations
+   projects and gains it on each secret its configuration references, before its Cloud Run
+   services and jobs update.
+6. `m deploy-web` drops `CLERK_SECRET_KEY` from the Vercel project, which the web app never read.
+
+Compute Engine workers are gone. A product whose `services` entries in `services/terraform.tfvars`
+declared `workers` must first move each worker's loop into a pool, a job, or a backend app and
+deploy that, then delete the `workers` key. Terraform now ignores the key, and the first services
+apply after this update destroys every worker's instance group, template and autoscaler.

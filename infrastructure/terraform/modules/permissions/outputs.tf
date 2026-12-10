@@ -28,3 +28,9 @@ output "github_actions_roles" {
     operations   = local.github_actions.roles.operations
   }
 }
+
+output "app_roles" {
+  value = {
+    host = local.apps.roles.host
+  }
+}

@@ -13,4 +13,6 @@ The admin control plane's adapters live here too: `control_plane_provider_gcp/cl
 `IOperatorAuth`. This distribution depends on `control-plane`, never the other way round, and the
 product kernel in `library` never imports it.
 
-Run its suite with `m test-provider-gcp`.
+Run its suite with `m test-provider-gcp`; set `FIRESTORE_EMULATOR_HOST` to also run the shared document
+store and transaction conformance classes against the Firestore emulator. `PROVIDER.md` at the
+repository root says how this provider meets each persistence contract and how to start the emulator.

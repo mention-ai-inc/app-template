@@ -1,5 +1,7 @@
 #!/bin/bash
 set -e
+set -o pipefail
+REPOSITORY_ROOT=$(git rev-parse --show-toplevel)
 OPTIND=1
 NUM_ATTEMPTS=1
 AUTO_APPROVE_FLAG=
@@ -57,26 +59,35 @@ fi
 echo "Running terraform $OPERATION for $FOLDER..."
 
 SUCCESS=0
+APPLY_OUTPUT=$(mktemp)
 echo "NUM ATTEMPTS = $NUM_ATTEMPTS"
 for attempt in $(seq 1 $NUM_ATTEMPTS)
 do
   if [[ -n "$TARGET" ]]
   then
-    if terraform $OPERATION $AUTO_APPROVE_FLAG -target $TARGET; then
+    if terraform $OPERATION $AUTO_APPROVE_FLAG -target $TARGET 2>&1 | tee "$APPLY_OUTPUT"; then
       SUCCESS=1
       break
     fi
   else
-    if terraform $OPERATION $AUTO_APPROVE_FLAG; then
+    if terraform $OPERATION $AUTO_APPROVE_FLAG 2>&1 | tee "$APPLY_OUTPUT"; then
       SUCCESS=1
       break
     fi
   fi
   echo "Failed to run terraform $OPERATION for $FOLDER. Attempt $attempt"
+  if [ "$OPERATION" = "apply" ] && grep -q "index already exists" "$APPLY_OUTPUT"; then
+    (
+      source "$REPOSITORY_ROOT/infrastructure/cli/provider/feature-environment"
+      python3 "$REPOSITORY_ROOT/infrastructure/cli/provider/helpers/adopt_existing_firestore_indexes.py" "$APPLY_OUTPUT"
+    )
+  fi
   if [ $attempt -ne $NUM_ATTEMPTS ]; then
     sleep 3
   fi
 done
+
+rm -f "$APPLY_OUTPUT"
 
 if [ $SUCCESS -eq 0 ]; then
   echo "Failed to run terraform $OPERATION for $FOLDER after $NUM_ATTEMPTS attempts"

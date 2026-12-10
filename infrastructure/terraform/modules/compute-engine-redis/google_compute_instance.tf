@@ -76,6 +76,11 @@ resource "google_compute_instance" "cache" {
         | tr '{,}' '\n' | grep access_token | cut -d'"' -f4)
       echo "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin us-central1-docker.pkg.dev
 
+      REDIS_PASSWORD=$(curl -sf -H "Authorization: Bearer $ACCESS_TOKEN" \
+        "https://secretmanager.googleapis.com/v1/${var.redis_password_secret}/versions/latest:access" \
+        | grep -o '"data": *"[^"]*"' | cut -d'"' -f4 | base64 -d)
+      test -n "$REDIS_PASSWORD"
+
       # Stop and remove existing containers if they exist
       docker stop redis 2>/dev/null || true
       docker rm redis 2>/dev/null || true
@@ -92,7 +97,7 @@ resource "google_compute_instance" "cache" {
         --restart always \
         -p 6379:6379 \
         -v $MOUNT_POINT:/data \
-        -e REDIS_ARGS="--requirepass ${var.redis_password} --maxmemory ${var.max_memory} --maxmemory-policy allkeys-lru --save 900 1 --save 300 10 --save 60 10000 --dir /data --dbfilename dump.rdb" \
+        -e REDIS_ARGS="--requirepass $REDIS_PASSWORD --maxmemory ${var.max_memory} --maxmemory-policy allkeys-lru --save 900 1 --save 300 10 --save 60 10000 --dir /data --dbfilename dump.rdb" \
         us-central1-docker.pkg.dev/${var.operations_project_id}/public-images/redis-stack-server:${local.redis_version}
 
       curl -sSO https://dl.google.com/cloudagents/add-google-cloud-ops-agent-repo.sh
@@ -109,7 +114,7 @@ resource "google_compute_instance" "cache" {
         --network host \
         us-central1-docker.pkg.dev/${var.operations_project_id}/public-images/redis_exporter:${local.redis_exporter_version} \
         --redis.addr=redis://127.0.0.1:6379 \
-        --redis.password=${var.redis_password}
+        --redis.password=$REDIS_PASSWORD
 
       cat > /etc/google-cloud-ops-agent/config.yaml << 'OPSCONFIG'
       metrics:

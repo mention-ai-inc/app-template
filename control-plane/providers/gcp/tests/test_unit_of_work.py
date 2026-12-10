@@ -1,11 +1,12 @@
 import pytest
 from google.api_core.exceptions import Aborted, DeadlineExceeded, InvalidArgument, ServiceUnavailable
+from google.cloud.firestore_v1 import ReadAfterWriteError
+from mocks import patch_firestore_transaction, patch_firestore_transactions
 from pytest_mock import MockerFixture
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_gcp.unit_of_work import gcp_unit_of_work, get_current_gcp_transaction
-from tests.mocks import patch_firestore_transaction, patch_firestore_transactions
 
 
 def test_get_current_uow_outside_context_raises_environment_error() -> None:
@@ -178,3 +179,14 @@ async def test_nested_contexts_restore_outer_uow_on_inner_exit(mocker: MockerFix
         async with gcp_unit_of_work():
             assert get_current_gcp_transaction() is inner_transaction
         assert get_current_gcp_transaction() is outer_transaction
+
+
+async def test_a_read_after_a_write_is_refused_as_an_infrastructure_error(mocker: MockerFixture) -> None:
+    transaction = patch_firestore_transaction(mocker)
+
+    with pytest.raises(InfrastructureError) as exc_info:
+        async with gcp_unit_of_work():
+            raise ReadAfterWriteError("read after write")
+
+    assert exc_info.value.error_type == InfrastructureErrorType.CLOUD_ERROR
+    transaction._rollback.assert_awaited_once()

@@ -34,6 +34,6 @@ def test_task_destination_uses_configured_project_number(
     monkeypatch.setattr(tasks, "get_project_id", lambda: CLOUD[f"{environment}_project_id"])
     monkeypatch.setenv("FEATURE_ENVIRONMENT", prefix)
     assert (
-        tasks.Tasks().get_base_url(service="notes", pool="standard")
-        == f"https://{prefix}notes-p-standard-{CLOUD[f'{environment}_project_number']}.{CLOUD['region']}.run.app"
+        tasks.Tasks().get_base_url(handled_by="billing", pool="standard")
+        == f"https://{prefix}billing-p-standard-{CLOUD[f'{environment}_project_number']}.{CLOUD['region']}.run.app"
     )

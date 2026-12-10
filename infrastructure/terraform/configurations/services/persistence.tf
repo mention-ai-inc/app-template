@@ -17,38 +17,20 @@ resource "google_firestore_backup_schedule" "daily-backup" {
   daily_recurrence {}
 }
 
-resource "google_firestore_field" "event-ttl" {
-  for_each = toset(keys(var.services))
-
-  project    = local.project
-  database   = "(default)" # hard coded because we always use the default database
-  collection = "${local.feature_environment}${each.value}_events"
-  field      = "ttl"
-
-  ttl_config {}
-
-  depends_on = [google_firestore_database.services-database]
+locals {
+  expiring_collections = ["events", "commands", "audit", "idempotency_keys"]
+  expiring_collection_ids = {
+    for pair in setproduct(keys(var.services), local.expiring_collections) :
+    "${pair[0]}_${pair[1]}" => "${local.feature_environment}${pair[0]}_${pair[1]}"
+  }
 }
 
-resource "google_firestore_field" "command-ttl" {
-  for_each = toset(keys(var.services))
+resource "google_firestore_field" "ttl" {
+  for_each = local.expiring_collection_ids
 
   project    = local.project
-  database   = "(default)" # hard coded because we always use the default database
-  collection = "${local.feature_environment}${each.value}_commands"
-  field      = "ttl"
-
-  ttl_config {}
-
-  depends_on = [google_firestore_database.services-database]
-}
-
-resource "google_firestore_field" "audit-ttl" {
-  for_each = toset(keys(var.services))
-
-  project    = local.project
-  database   = "(default)" # hard coded because we always use the default database
-  collection = "${local.feature_environment}${each.value}_audit"
+  database   = "(default)"
+  collection = each.value
   field      = "ttl"
 
   ttl_config {}
@@ -76,7 +58,7 @@ resource "google_firestore_index" "service-index" {
     for_each = each.value.fields
     content {
       field_path   = fields.value.path
-      order        = lookup(fields.value, "array", null) == null && lookup(fields.value, "vector_dimension", null) == null ? "ASCENDING" : null
+      order        = lookup(fields.value, "array", null) == null && lookup(fields.value, "vector_dimension", null) == null ? lookup(fields.value, "order", "ASCENDING") : null
       array_config = lookup(fields.value, "array", null)
 
       dynamic "vector_config" {
@@ -93,10 +75,6 @@ resource "google_firestore_index" "service-index" {
 }
 
 # cache
-data "google_secret_manager_secret_version_access" "redis_password" {
-  secret = data.terraform_remote_state.operations.outputs.redis-password-secret-id
-}
-
 module "redis" {
   source = "../../modules/compute-engine-redis"
 
@@ -107,10 +85,12 @@ module "redis" {
   environment_prefix    = local.feature_environment
   service_account_email = module.persistence-service-account.email
 
-  max_memory     = var.redis_max_memory
-  disk_size_gb   = var.redis_disk_size_gb
-  machine_type   = local.redis_machine_type
-  disk_image     = var.redis_disk_image
-  is_production  = local.is_production
-  redis_password = data.google_secret_manager_secret_version_access.redis_password.secret_data
+  max_memory            = var.redis_max_memory
+  disk_size_gb          = var.redis_disk_size_gb
+  machine_type          = local.redis_machine_type
+  disk_image            = var.redis_disk_image
+  is_production         = local.is_production
+  redis_password_secret = data.terraform_remote_state.operations.outputs.redis-password-secret-id
+
+  depends_on = [google_secret_manager_secret_iam_member.persistence-secret-accessor]
 }

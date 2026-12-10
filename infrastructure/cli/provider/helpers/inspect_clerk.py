@@ -122,7 +122,7 @@ def main() -> int:
         print("PASS Clerk advertises at least one sign-in method.")
     else:
         print("MANUAL confirm a sign-in method is enabled in Clerk.")
-    print("MANUAL complete the signed-in organization, note, and summary walkthrough after deployment.")
+    print("MANUAL complete the signed-in organization walkthrough after deployment.")
     return 0
 
 

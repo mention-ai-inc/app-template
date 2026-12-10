@@ -40,6 +40,19 @@ resource "google_cloud_run_v2_job" "cloud-run-service-job" {
           }
         }
 
+        dynamic "env" {
+          for_each = var.secrets
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value
+                version = "latest"
+              }
+            }
+          }
+        }
+
         resources {
           limits = merge(
             {

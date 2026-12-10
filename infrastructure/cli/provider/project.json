@@ -325,7 +325,7 @@
       "requires": [
         "feature_project_id"
       ],
-      "remedy": "Create the required secret in the feature project",
+      "remedy": "Add a version to the secret m terraform-operations declared in the feature project",
       "stage": "demo",
       "nonempty": true
     },
@@ -345,7 +345,7 @@
       "requires": [
         "feature_project_id"
       ],
-      "remedy": "Create the required secret in the feature project",
+      "remedy": "Add a version to the secret m terraform-operations declared in the feature project",
       "stage": "demo",
       "nonempty": true
     },
@@ -368,7 +368,7 @@
         "operations_project_id"
       ],
       "nonempty": true,
-      "remedy": "Create the secret required by enabled sentry; no secret value is printed"
+      "remedy": "Add a version to the operations secret required by enabled sentry; no secret value is printed"
     },
     {
       "name": "LOGFIRE_WRITE_TOKEN",
@@ -389,7 +389,7 @@
         "feature_project_id"
       ],
       "nonempty": true,
-      "remedy": "Create the secret required by enabled logfire; no secret value is printed"
+      "remedy": "Add a version to the feature secret required by enabled logfire; no secret value is printed"
     }
   ]
 }

@@ -45,3 +45,9 @@ variable "compute_instances_ip_cidr_range" {
   description = "The IP CIDR range to use for Compute instances."
 }
 
+
+variable "existing_provider_issued_secrets" {
+  type        = list(string)
+  description = "Provider-issued secrets that were created by hand before secrets.tf declared them, as \"<operations|feature|production>/<NAME>\". The next apply imports each one instead of failing to create it; empty the list once that apply has run."
+  default     = []
+}

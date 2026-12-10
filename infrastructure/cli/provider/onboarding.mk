@@ -103,15 +103,16 @@ inspect-demo-serving:
 	project=$$(jq -er '.cloud_values.feature_project_id' project.json)
 	region=$$(jq -er '.cloud_values.region' project.json)
 	engineer=$$(jq -er '.cloud_values.engineer_email' project.json)
-	curl --silent --show-error --connect-timeout 5 --max-time 20 --output /dev/null --write-out 'Public API HTTP %{http_code}\n' "https://$${feature}api.$$domain/rest/notes/health" || true
-	gcloud run services describe $${feature}notes-s-rest --project="$$project" --region="$$region" --account="$$engineer" --format='json(status.url,status.conditions,status.latestReadyRevisionName)' --quiet
+	service=$${SERVICE:-$$(infrastructure/cli/provider/declared-deployables | head -n 1)}
+	curl --silent --show-error --connect-timeout 5 --max-time 20 --output /dev/null --write-out 'Public API HTTP %{http_code}\n' "https://$${feature}api.$$domain/rest/$$service/health" || true
+	gcloud run services describe $${feature}$$service-s-rest --project="$$project" --region="$$region" --account="$$engineer" --format='json(status.url,status.conditions,status.latestReadyRevisionName)' --quiet
 	gcloud certificate-manager certificates describe $${feature}ssl-certificate --project="$$project" --location=global --account="$$engineer" --format='json(managed)' --quiet
 	gcloud certificate-manager maps entries describe $${feature}certificate-map-entry --map=$${feature}certificate-map --project="$$project" --location=global --account="$$engineer" --format='json(hostname,state,certificates)' --quiet
 	gcloud compute target-https-proxies describe $${feature}api-target-https-proxy --global --project="$$project" --account="$$engineer" --format='json(certificateMap,urlMap)' --quiet
 	gcloud compute forwarding-rules describe $${feature}api-forwarding-rule --global --project="$$project" --account="$$engineer" --format='json(IPAddress,portRange,target)' --quiet
 	dig +short "$${feature}api.$$domain"
-	service_url=$$(gcloud run services describe $${feature}notes-s-rest --project="$$project" --region="$$region" --account="$$engineer" --format='value(status.url)' --quiet)
-	curl --silent --show-error --connect-timeout 5 --max-time 20 --output /dev/null --write-out 'Direct service health HTTP %{http_code}\n' "$$service_url/rest/notes/health"
+	service_url=$$(gcloud run services describe $${feature}$$service-s-rest --project="$$project" --region="$$region" --account="$$engineer" --format='value(status.url)' --quiet)
+	curl --silent --show-error --connect-timeout 5 --max-time 20 --output /dev/null --write-out 'Direct service health HTTP %{http_code}\n' "$$service_url/rest/$$service/health"
 	curl --silent --show-error --connect-timeout 5 --max-time 20 --output /dev/null --write-out 'Demo web HTTP %{http_code}\n' "https://$${feature}app.$$domain"
 
 inspect-demo-summary-errors:
@@ -120,7 +121,8 @@ inspect-demo-summary-errors:
 	[[ "$$feature" =~ ^[a-z][a-z0-9-]*$$ ]] && [ "$$feature" != production ]
 	project=$$(jq -er '.cloud_values.feature_project_id' project.json)
 	engineer=$$(jq -er '.cloud_values.engineer_email' project.json)
-	gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=~\"^$${feature}notes-p-\" AND NOT httpRequest.requestUrl:\"/health\"" --project="$$project" --account="$$engineer" --freshness=1h --limit=100 --format='json(timestamp,severity,resource.labels.service_name,httpRequest.status)' --quiet
+	service=$${SERVICE:-$$(infrastructure/cli/provider/declared-deployables | head -n 1)}
+	gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=~\"^$${feature}$$service-p-\" AND NOT httpRequest.requestUrl:\"/health\"" --project="$$project" --account="$$engineer" --freshness=1h --limit=100 --format='json(timestamp,severity,resource.labels.service_name,httpRequest.status)' --quiet
 
 inspect-demo-summary-queue:
 	@set -euo pipefail

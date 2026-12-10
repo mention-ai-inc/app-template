@@ -9,10 +9,10 @@ on:
           - production
           - demo
         default: production
-      notes:
-        description: "Deploy notes service"
-        type: boolean
-        default: false
+      services:
+        description: "Services and backend apps to deploy, space or comma separated"
+        type: string
+        default: ""
       terraform_operations:
         description: "Deploy operations terraform"
         type: boolean
@@ -52,7 +52,7 @@ jobs:
       enabled: ${{ steps.plan.outputs.enabled }}
       target: ${{ steps.plan.outputs.target }}
       merged: ${{ steps.plan.outputs.merged }}
-      notes: ${{ steps.plan.outputs.notes }}
+      services: ${{ steps.plan.outputs.services }}
       web: ${{ steps.plan.outputs.web }}
       mcp: ${{ steps.plan.outputs.mcp }}
       admin: ${{ steps.plan.outputs.admin }}
@@ -122,22 +122,24 @@ jobs:
         if: needs.plan.outputs.admin == 'true'
         run: ./infrastructure/cli/_bin/m terraform-admin
 
-      - name: Deploy changed services after merge
+      - name: Deploy changed services, web and MCP after merge
         if: needs.plan.outputs.merged == 'true'
         run: ./infrastructure/cli/_bin/m deploy-changes
         env:
           DEPLOY_COMPARE_TO: last-deployed
 
-      - name: Deploy selected notes service
-        if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.notes == 'true'
-        run: ./infrastructure/cli/_bin/m deploy-notes
+      - name: Deploy selected services and apps
+        if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.services != ''
+        env:
+          SERVICES: ${{ needs.plan.outputs.services }}
+        run: for name in $SERVICES; do ./infrastructure/cli/_bin/m "deploy-$name"; done
 
       - name: Deploy web
-        if: needs.plan.outputs.web == 'true'
+        if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.web == 'true'
         run: ./infrastructure/cli/_bin/m deploy-web
 
       - name: Deploy MCP
-        if: needs.plan.outputs.mcp == 'true'
+        if: needs.plan.outputs.merged != 'true' && needs.plan.outputs.mcp == 'true'
         run: ./infrastructure/cli/_bin/m deploy-mcp
 
       - name: Deploy admin

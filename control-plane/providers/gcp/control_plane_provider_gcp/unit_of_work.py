@@ -2,11 +2,12 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
-from google.api_core.exceptions import Aborted, DeadlineExceeded, InvalidArgument, ServiceUnavailable
+from google.api_core.exceptions import InvalidArgument
+from google.cloud.firestore_v1 import ReadAfterWriteError
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane_provider_gcp.firestore import UOW, Firestore
+from control_plane_provider_gcp.firestore import CONTENTION_ERRORS, UOW, Firestore, contention_conflict
 
 _transaction: ContextVar[UOW | None] = ContextVar("uow", default=None)
 
@@ -28,11 +29,15 @@ async def gcp_unit_of_work() -> AsyncGenerator[None]:
                 await transaction._rollback()  # pyright: ignore[reportPrivateUsage]
             except Exception:
                 pass
-        if isinstance(error, (Aborted, ServiceUnavailable, DeadlineExceeded)):
-            raise ApplicationError(
-                error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
-                message=f"There was contention on a resource in the database: {error}",
-                public_message="Error connecting to the database. Probably temporary! Please try again.",
+        if isinstance(error, CONTENTION_ERRORS):
+            raise contention_conflict(error) from error
+        if isinstance(error, ReadAfterWriteError):
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.CLOUD_ERROR,
+                message=(
+                    "Read after write inside a unit of work. Phase every read before the first write "
+                    "(see .agents/rules/read-after-write.md)"
+                ),
             ) from error
         if isinstance(error, InvalidArgument):
             if __is_transient_transaction_error(error):
