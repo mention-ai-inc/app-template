@@ -3,9 +3,9 @@ import asyncio
 import pytest
 from pydantic import ConfigDict
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.domain.events.base import EventPayload
-from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
@@ -26,7 +26,7 @@ class _SampleEvent(EventPayload):
 
 
 class _SampleCommand(CommandPayload):
-    HANDLED_BY = Service.NOTES
+    HANDLED_BY = a_service()
     organization_id: OrganizationID
     instruction: str
 
@@ -269,7 +269,7 @@ async def test_save_captures_events_into_published_events() -> None:
 
 
 async def test_save_captures_commands_into_published_commands(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SERVICE", Service.NOTES.value)
+    monkeypatch.setenv("SERVICE", a_service().value)
     repo = InMemoryRepository[_SampleAggregate, _SampleId, _SampleEvent, _SampleCommand]()
     aggregate = _aggregate()
     aggregate.add_command(_SampleCommand(organization_id=_org(), instruction="do the thing"))

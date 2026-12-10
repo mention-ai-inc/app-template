@@ -4,6 +4,7 @@ from typing import ClassVar
 
 import pytest
 
+from control_plane._testutils.deployables import a_service
 from control_plane.domain.events.base import EventPayload
 from control_plane.domain.value_objects.common import App, Service
 from control_plane.domain.value_objects.core import IDValueObject
@@ -26,7 +27,7 @@ class ReminderID(IDValueObject):
 
 
 class SendReminder(CommandPayload):
-    HANDLED_BY: ClassVar[Service | App] = Service.NOTES
+    HANDLED_BY: ClassVar[Service | App] = a_service()
 
     reminder_id: ReminderID
 
@@ -37,7 +38,7 @@ class Reminder(Aggregate[ReminderID, EventPayload, SendReminder]):
 
 @pytest.fixture(autouse=True)
 def _local_provider(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:  # pyright: ignore[reportUnusedFunction]
-    monkeypatch.setenv("SERVICE", Service.NOTES)
+    monkeypatch.setenv("SERVICE", a_service())
     monkeypatch.delenv("FEATURE_ENVIRONMENT", raising=False)
     LocalDatabase.clear()
     set_cloud_provider(LOCAL_PROVIDER)
@@ -78,7 +79,7 @@ async def test_a_submitted_command_is_addressed_to_its_handler_and_carries_its_o
     await __submit(command_id, task_queue=task_queue)
 
     (task,) = task_queue.enqueued
-    assert (task.handled_by, task.task) == (Service.NOTES, "send_reminder")
+    assert (task.handled_by, task.task) == (a_service(), "send_reminder")
     assert task.headers is not None
     assert task.headers["x-organization-id"] == ORGANIZATION_ID
     assert (await __stored(command_id)).dispatched_at is not None
@@ -119,7 +120,7 @@ async def __issue(reminder_id: ReminderID, /, *, command_id: CommandID, delay_se
 
 async def __stored(command_id: CommandID, /) -> CommandRead:
     store = LOCAL_PROVIDER.document_store(
-        collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=Service.NOTES
+        collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=a_service()
     )
     return await store.get(document_id=store.to_document_id(command_id))
 
@@ -132,8 +133,8 @@ async def __handle(command: CommandRead, /, *, task_queue: LocalTaskQueue) -> No
     await submit_command.handler(
         command=command,
         command_store=LOCAL_PROVIDER.document_store(
-            collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=Service.NOTES
+            collection="commands", model=CommandRead, partition_key_type=OrganizationID, service=a_service()
         ),
         task_queue=task_queue,
-        service=Service.NOTES,
+        service=a_service(),
     )

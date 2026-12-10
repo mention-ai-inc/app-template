@@ -8,13 +8,16 @@ from fastapi import APIRouter, FastAPI
 from pydantic_ai.exceptions import ConcurrencyLimitExceeded, ModelHTTPError
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.presentation.api.error_handling import ExceptionHandlingRoute
 from library.infrastructure.llm.run import translate_model_errors
 
 
 @pytest.fixture(autouse=True)
 def _component_environment(mocker: MockerFixture) -> None:  # pyright: ignore[reportUnusedFunction]
-    mocker.patch.dict(os.environ, {"SERVICE": "notes", "COMPONENT_TYPE": "server", "COMPONENT_NAME": "server-notes"})
+    mocker.patch.dict(
+        os.environ, {"SERVICE": a_service().value, "COMPONENT_TYPE": "server", "COMPONENT_NAME": "server-rest"}
+    )
 
 
 def test_model_errors_keep_the_upstream_status_code() -> None:

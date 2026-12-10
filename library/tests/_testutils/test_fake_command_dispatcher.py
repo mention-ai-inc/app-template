@@ -3,6 +3,7 @@ from typing import ClassVar
 import pytest
 from pydantic import ConfigDict
 
+from control_plane._testutils.deployables import a_service
 from control_plane.domain.value_objects.common import App, Service
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.errors import InfrastructureError
@@ -12,7 +13,7 @@ from library.domain.commands.base import CommandPayload
 
 
 class _SampleCommand(CommandPayload):
-    HANDLED_BY: ClassVar[Service | App] = Service.NOTES
+    HANDLED_BY: ClassVar[Service | App] = a_service()
     organization_id: OrganizationID
     instruction: str
 
@@ -25,7 +26,7 @@ def _org() -> OrganizationID:
 
 @pytest.fixture(autouse=True)
 def _set_service_env(monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[reportUnusedFunction]
-    monkeypatch.setenv("SERVICE", Service.NOTES.value)
+    monkeypatch.setenv("SERVICE", a_service().value)
 
 
 async def test_saved_commands_starts_empty() -> None:

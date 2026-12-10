@@ -5,9 +5,9 @@ import pytest
 from pydantic import ConfigDict
 
 from control_plane._testutils.concurrency import race, transaction_conflicts
+from control_plane._testutils.deployables import a_service
 from control_plane.domain.entities import Entity
 from control_plane.domain.events.base import EventPayload
-from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
@@ -29,7 +29,7 @@ class _SampleEvent(EventPayload):
 
 
 class _SampleCommand(CommandPayload):
-    HANDLED_BY = Service.NOTES
+    HANDLED_BY = a_service()
     organization_id: OrganizationID
 
     model_config = ConfigDict(frozen=True)
@@ -61,7 +61,7 @@ class _OverridingDeleteRepository(Repository[_PlainAggregate, _AggId, _SampleEve
 
 @pytest.fixture(autouse=True)
 def _local_provider(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:  # pyright: ignore[reportUnusedFunction]
-    monkeypatch.setenv("SERVICE", Service.NOTES.value)
+    monkeypatch.setenv("SERVICE", a_service().value)
     monkeypatch.delenv("FEATURE_ENVIRONMENT", raising=False)
     LocalDatabase.clear()
     set_cloud_provider(LOCAL_PROVIDER)

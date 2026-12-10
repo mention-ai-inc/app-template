@@ -1,5 +1,6 @@
 from typing import ClassVar
 
+from control_plane._testutils.deployables import a_service
 from control_plane.domain.events.base import EventPayload
 from control_plane.domain.value_objects.common import App, Service
 from control_plane.domain.value_objects.core import IDValueObject
@@ -13,7 +14,7 @@ class ThingID(IDValueObject):
 
 
 class DoSomething(CommandPayload):
-    HANDLED_BY: ClassVar[Service | App] = Service.NOTES
+    HANDLED_BY: ClassVar[Service | App] = a_service()
 
     note: str
 
@@ -47,4 +48,4 @@ def test_a_command_is_handled_by_the_deployable_its_payload_names() -> None:
 
     thing.add_command(DoSomething(note="routed"))
 
-    assert [command.handled_by for command in thing.commands] == [Service.NOTES]
+    assert [command.handled_by for command in thing.commands] == [a_service()]
