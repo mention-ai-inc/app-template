@@ -7,7 +7,7 @@ requires-python = "==3.13.*"
 dependencies = [
     "control-plane",
     "cryptography>=50.0.0",
-    "fastapi>=0.134.0",
+    "fastapi==0.143.0",
     "google-genai>=1.68.0",
     "httpx>=0.28.1",
     "httpx2>=2.12.0",
@@ -16,6 +16,7 @@ dependencies = [
     "pydantic-ai>=2.54.0,<3.0.0",
     "pyjwt>=2.13.0",
     "pyyaml>=6.0.3",
+    "starlette==1.7.0",
     "svix>=1.86.0",
 ]
 
