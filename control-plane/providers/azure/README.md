@@ -140,13 +140,16 @@ Azurite, which covers `test_blob_store.py` apart from signing:
 
 ```
 docker run -d --name azurite -p 10000:10000 \
-  mcr.microsoft.com/azure-storage/azurite:latest azurite-blob --blobHost 0.0.0.0
+  mcr.microsoft.com/azure-storage/azurite:latest azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
 ```
 
-with `BLOB_ACCOUNT_URL=http://127.0.0.1:10000/devstoreaccount1` and `BLOB_ACCOUNT_KEY` set to the
-emulator's well-known key. `BLOB_ACCOUNT_KEY` and `COSMOS_KEY` exist for exactly this: the deployed
-estate disables local authentication, so in a real environment neither is set and both clients
-authenticate as the container's managed identity. A user-delegation SAS needs Entra ID, which
+`--skipApiVersionCheck` is needed because Azurite refuses a storage API version newer than its own,
+and the Azure SDK the adapter pins sends one. Set `BLOB_ACCOUNT_URL=http://127.0.0.1:10000/devstoreaccount1`
+and `BLOB_ACCOUNT_KEY` to the emulator's well-known key. With `BLOB_ACCOUNT_KEY` set the tests create
+the blob container of every service bucket in `SERVICE_BUCKETS` when it is missing; in a real
+environment the estate's Terraform creates them and the tests create nothing. `BLOB_ACCOUNT_KEY` and
+`COSMOS_KEY` exist for exactly this: the deployed estate disables local authentication, so in a real
+environment neither is set and both clients authenticate as the container's managed identity. A user-delegation SAS needs Entra ID, which
 Azurite does not have, so the presigned-URL tests declare themselves unsupported and skip.
 
 The vNext Cosmos emulator expires an item for point reads once its `ttl` has passed, but its
