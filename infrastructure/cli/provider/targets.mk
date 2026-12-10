@@ -33,7 +33,7 @@ deploy-%:
 terraform-operations:
 	@infrastructure/cli/provider/deployment/run-terraform -f operations -o apply
 terraform-services:
-	@infrastructure/cli/provider/deployment/run-terraform -f services -o apply
+	@infrastructure/cli/provider/deployment/run-terraform -f services -o apply -a 3
 terraform-mcp:
 	@infrastructure/cli/provider/deployment/run-terraform -f mcp -o apply
 terraform-admin:

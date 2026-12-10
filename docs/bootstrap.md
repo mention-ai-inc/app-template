@@ -204,6 +204,9 @@ production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.
+`m terraform-services`, which the workflow runs, tries the apply up to three times, as
+`m create-feature-environment` does: in a new project, Google's service agents (Eventarc's among them)
+can still be propagating when the first apply needs them.
 
 Pull Request Cloud Checks' `validate-schemas` job runs `m validate-data` against production and demo
 on every pull request. It runs the pull request's own code with the Terraform service account, which can
