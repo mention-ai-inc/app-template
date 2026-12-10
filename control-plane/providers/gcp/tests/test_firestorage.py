@@ -6,12 +6,13 @@ import pytest
 from mocks import MainId
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.documents import DocumentID
 from control_plane.domain.entities import Entity
-from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import BlobValueObject
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from control_plane.infrastructure.persistence.storage import SERVICE_BUCKETS, BucketName
 from control_plane_provider_gcp.blobs import ServiceBucket
 from control_plane_provider_gcp.cloud.constants import FEATURE_PROJECT_ID
 from control_plane_provider_gcp.cloud.project import get_project_id
@@ -22,6 +23,11 @@ from control_plane_provider_gcp.firestore import Firestore
 class Attachment(Entity[MainId]):
     content: BlobValueObject
     preview: BlobValueObject
+
+
+@pytest.fixture(autouse=True)
+def service_with_a_cache_bucket(mocker: MockerFixture) -> None:
+    mocker.patch.dict(SERVICE_BUCKETS, {a_service(): [BucketName.CACHE]})
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +65,7 @@ async def _create(mocker: MockerFixture, *, created: bool) -> tuple[bool, Create
     mocker.patch.object(ServiceBucket, "insert", blob_insert)
     mocker.patch.object(ServiceBucket, "delete", blob_delete)
     store = FireStorage[Attachment, OrganizationID](
-        collection="attachments", model=Attachment, partition_key_type=OrganizationID, service=Service.NOTES
+        collection="attachments", model=Attachment, partition_key_type=OrganizationID, service=a_service()
     )
     entity = Attachment(id=MainId(), content=BlobValueObject(b"payload"), preview=BlobValueObject(b"preview"))
 
@@ -122,7 +128,7 @@ async def test_a_failed_upload_creates_no_document_removes_what_it_uploaded_and_
     mocker.patch.object(ServiceBucket, "insert", blob_insert)
     mocker.patch.object(ServiceBucket, "delete", blob_delete)
     store = FireStorage[Attachment, OrganizationID](
-        collection="attachments", model=Attachment, partition_key_type=OrganizationID, service=Service.NOTES
+        collection="attachments", model=Attachment, partition_key_type=OrganizationID, service=a_service()
     )
     entity = Attachment(id=MainId(), content=BlobValueObject(b"payload"), preview=BlobValueObject(b"preview"))
 

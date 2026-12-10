@@ -47,7 +47,11 @@ def run_deploy(
     (tmp_path / "apps/web").mkdir(parents=True)
     (tmp_path / "apps/web/package.json").write_text("{}\n")
     components = {
-        "billing-server-rest": {"cloud_run_name": "demobilling-s-rest", "command": "run-server-rest", "kind": "service"},
+        "billing-server-rest": {
+            "cloud_run_name": "demobilling-s-rest",
+            "command": "run-server-rest",
+            "kind": "service",
+        },
     }
     for app in apps:
         (tmp_path / "apps" / app).mkdir(parents=True)

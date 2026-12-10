@@ -7,7 +7,7 @@ from pathlib import Path
 SERVICES_CONFIGURATION = Path("infrastructure/terraform/configurations/services/terraform.tfvars")
 DEPLOYABLE_MAPS = ("services", "apps")
 TOKEN = re.compile(
-    r'(?P<skip>\s+|#[^\n]*|//[^\n]*|/\*.*?\*/)'
+    r"(?P<skip>\s+|#[^\n]*|//[^\n]*|/\*.*?\*/)"
     r'|(?P<string>"(?:[^"\\]|\\.)*")'
     r"|(?P<name>[A-Za-z_][A-Za-z0-9_-]*)"
     r"|(?P<open>[{\[(])"
@@ -44,12 +44,7 @@ def map_keys(found: list[tuple[str, str]], start: int) -> tuple[list[str], int]:
             depth += 1
         elif kind == "close":
             depth -= 1
-        elif (
-            depth == 1
-            and kind in ("name", "string")
-            and index + 1 < len(found)
-            and found[index + 1][0] == "assign"
-        ):
+        elif depth == 1 and kind in ("name", "string") and index + 1 < len(found) and found[index + 1][0] == "assign":
             keys.append(value)
         index += 1
     return keys, index

@@ -12,7 +12,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from control_plane.domain.value_objects.common import App, Service
+from control_plane._testutils.deployables import a_service
+from control_plane.domain.value_objects.common import App
 from control_plane.presentation.auth.tokens import verified_identity_claims
 from control_plane.providers.registry import reset_cloud_provider, set_cloud_provider
 from control_plane_provider_gcp import identity as gcp_identity
@@ -29,7 +30,7 @@ TASK = "deliver"
 FEATURE_ENVIRONMENT = "issue7"
 KEY_ID = "app-key"
 APP_ACCOUNT = f"{FEATURE_ENVIRONMENT}{APP}-a@{FEATURE_PROJECT_ID}.iam.gserviceaccount.com"
-SERVICE_ACCOUNT = f"{FEATURE_ENVIRONMENT}{Service.NOTES}-s@{FEATURE_PROJECT_ID}.iam.gserviceaccount.com"
+SERVICE_ACCOUNT = f"{FEATURE_ENVIRONMENT}{a_service()}-s@{FEATURE_PROJECT_ID}.iam.gserviceaccount.com"
 QUEUE = f"{FEATURE_ENVIRONMENT}{APP}-{TASK}-0a1b2c3d"
 
 
@@ -111,7 +112,7 @@ def test_an_app_s_identity_is_its_app_service_account() -> None:
     gcp = GcpIdentity()
 
     assert gcp.service_identity(service=APP) == APP_ACCOUNT
-    assert gcp.service_identity(service=Service.NOTES) == SERVICE_ACCOUNT
+    assert gcp.service_identity(service=a_service()) == SERVICE_ACCOUNT
 
 
 def test_a_command_for_an_app_is_addressed_to_the_app_s_pool() -> None:

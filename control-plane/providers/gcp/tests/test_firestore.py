@@ -22,6 +22,7 @@ from mocks import (
 )
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
     ArrayRemove,
@@ -31,7 +32,6 @@ from control_plane.application.ports.documents import (
     QueryFilter,
     SortBy,
 )
-from control_plane.domain.value_objects.common import Service
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
 from control_plane_provider_gcp.firestore import (
     Firestore,
@@ -62,7 +62,7 @@ def _make_main_firestore() -> Firestore[MainEntity, MockPartitionKey]:
         collection="main",
         model=MainEntity,
         partition_key_type=MockPartitionKey,
-        service=Service.NOTES,
+        service=a_service(),
         feature_environment="",
     )
 
@@ -72,7 +72,7 @@ def _make_simple_firestore() -> Firestore[SimpleEntity, MockPartitionKey]:
         collection="simple",
         model=SimpleEntity,
         partition_key_type=MockPartitionKey,
-        service=Service.NOTES,
+        service=a_service(),
         feature_environment="",
     )
 

@@ -59,7 +59,7 @@ def test_the_names_are_the_keys_of_the_services_and_apps_maps() -> None:
 
 
 def test_an_empty_apps_map_declares_only_services() -> None:
-    assert declared_deployables('services = {\n  billing = {}\n}\napps = {}\n') == ["billing"]
+    assert declared_deployables("services = {\n  billing = {}\n}\napps = {}\n") == ["billing"]
 
 
 def test_comments_and_strings_never_declare_a_name() -> None:
@@ -94,9 +94,7 @@ def _product(tmp_path: Path, configuration: str) -> Path:
 def test_the_hook_prints_one_name_per_line_from_any_directory(tmp_path: Path) -> None:
     product = _product(tmp_path / "product", CONFIGURATION)
 
-    result = subprocess.run(
-        [str(product / HOOK)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=30
-    )
+    result = subprocess.run([str(product / HOOK)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=30)
 
     assert result.stdout == "billing\ncourier\nledger-two\n"
 
