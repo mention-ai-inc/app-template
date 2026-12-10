@@ -159,7 +159,12 @@ main() {
             build_and_deploy_service $1
         fi
     elif [ $# -eq 0 ]; then
-        CHANGED=$(uv run python infrastructure/cli/_helpers/get_changed.py --compare-to=${DEPLOY_COMPARE_TO:-previous})
+        if ! CHANGED=$(uv run python infrastructure/cli/_helpers/get_changed.py --compare-to=${DEPLOY_COMPARE_TO:-previous}) \
+            || ! jq -e '(.services | type == "array") and (.python_apps | type == "array")' <<< "$CHANGED" >/dev/null 2>&1
+        then
+            echo "Deployment failed: could not work out what changed since ${DEPLOY_COMPARE_TO:-previous}, so nothing was deployed." >&2
+            exit 1
+        fi
         for service_directory in services/*/; do
             [ -d "$service_directory" ] || continue
             service=$(basename "$service_directory")
