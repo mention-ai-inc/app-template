@@ -16,6 +16,15 @@ OrganizationIdOption = Annotated[
 ]
 
 
+RequestedByOption = Annotated[
+    str | None,
+    typer.Option(
+        "--requested-by",
+        help="Who the launcher says asked for the run; recorded as claimed unless the cloud attests it.",
+    ),
+]
+
+
 def feature_environment() -> str:
     return os.getenv("FEATURE_ENVIRONMENT", "")
 
