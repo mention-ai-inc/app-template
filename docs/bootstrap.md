@@ -157,7 +157,7 @@ cached images without publishing images or changing DNS.
 
 After deployment, `m verify-demo-endpoints` checks API health, published notes routes, unauthenticated
 request rejection, and web reachability. Use `m inspect-demo-build` for the latest feature build status
-and `m inspect-demo-serving` for Cloud Run readiness and public TLS/DNS diagnostics. These read-only
+and `m inspect-demo-serving` (the first declared service, or `SERVICE=<name>`) for Cloud Run readiness and public TLS/DNS diagnostics. These read-only
 checks do not replace the signed-in note and summary walkthrough.
 
 ```sh
@@ -219,7 +219,7 @@ Fresh-account deployment and cleanup on this cloud are unverified until a dated 
 Cloud and demo doctor additionally compare project numbers with Google Cloud. Fix a mismatch with
 assigned outputs and `m configure-project -- --apply`, then refresh local dependencies.
 
-`m inspect-demo-summary-errors` reports pool request timestamps, service names, severity, and HTTP status;
+`m inspect-demo-summary-errors` (the first declared service, or `SERVICE=<name>`) reports pool request timestamps, service names, severity, and HTTP status;
 it omits payloads and note content. `m inspect-demo-summary-queue` reports delivery metadata.
 `m demo-note -- --organization-id <id> --note-id <id>` reports stored status, summary presence,
 and command processing metadata. It defaults to demo; `--environment <feature>` selects another
