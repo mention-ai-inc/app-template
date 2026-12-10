@@ -1,0 +1,4 @@
+#!/bin/bash
+set -e
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+exec python3 "$ROOT/infrastructure/cli/provider/helpers/declared_deployables.py" "$ROOT"

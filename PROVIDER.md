@@ -18,6 +18,8 @@ never edit the shared file here.
 - [x] `infrastructure/cli/provider/envrc` — application default credentials, project, and
       `PROVIDER_REQUIRED_PACKAGES`.
 - [x] `infrastructure/cli/provider/feature-environment` — `$FEATURE_ENVIRONMENT` to a project.
+- [x] `infrastructure/cli/provider/declared-deployables` — the keys of the `services` and `apps` maps in
+      `configurations/services/terraform.tfvars`, read as text without Terraform or the cloud.
 - [x] `infrastructure/docker/provider/{services,apps,mcp,admin,backfills}/` — Cloud Build recipes. The
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
