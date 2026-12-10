@@ -10,6 +10,11 @@ resource "aws_sns_topic_subscription" "alarms-email" {
   endpoint  = var.alert_email
 }
 
+moved {
+  from = aws_sns_topic_subscription.alarms-email
+  to   = aws_sns_topic_subscription.alarms-email[0]
+}
+
 resource "aws_cloudwatch_metric_alarm" "cache-memory-pressure" {
   count = local.is_production ? 1 : 0
 
