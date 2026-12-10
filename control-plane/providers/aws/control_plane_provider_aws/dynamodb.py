@@ -225,7 +225,6 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
                 key=(self.__partition_key(document_id), ROOT_SORT_KEY),
                 operation="update",
                 field_updates=resolved,
-                document_attributes={COLLECTION_ATTRIBUTE: self._collection_id, DOCUMENT_ID_ATTRIBUTE: document_id},
             )
         )
 
@@ -610,9 +609,10 @@ class DynamoDbDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject 
         key = (self.__partition_key(document_id), ROOT_SORT_KEY)
         committed = await self.__read_root(document_id)
         uow.record_read(key, observed_version(committed))
-        return self.__materialise_array_updates(
-            document=uow.pending_document(key, committed) or {}, field_updates=field_updates
-        )
+        pending = uow.pending_document(key, committed)
+        if pending is None:
+            raise self.__not_found(document_id)
+        return self.__materialise_array_updates(document=pending, field_updates=field_updates)
 
     async def __update_root(
         self,
