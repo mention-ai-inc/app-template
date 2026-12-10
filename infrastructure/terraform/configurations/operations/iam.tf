@@ -39,20 +39,128 @@ locals {
     ]) : pair.key => pair
   }
 
-  github_actions_environment_roles = {
-    for pair in flatten([
-      for environment, scope in local.environment_scopes : [
-        for role in concat(
-          module.permissions.github_actions_roles.host,
-          environment == "feature" ? module.permissions.github_actions_roles.feature_only : [],
-          ) : {
-          key   = "${environment}-${role}"
-          scope = scope
-          role  = role
-        }
-      ]
-    ]) : pair.key => pair
+  environment_key_vault_ids = {
+    production = azurerm_key_vault.vault["production"].id
+    feature    = azurerm_key_vault.vault["feature"].id
   }
+
+  terraform_state_container_id = "${data.azurerm_resource_group.operations.id}/providers/Microsoft.Storage/storageAccounts/${var.operations_storage_account_name}tf/blobServices/default/containers/terraform-state"
+
+  deploy_assigned_role_names = toset(flatten(values(module.permissions.deploy_assigned_roles)))
+
+  deploy_assignable_role_ids = {
+    production    = concat([for role in module.permissions.deploy_assigned_roles.environment : data.azurerm_role_definition.deploy-assigned[role].role_definition_id], [azurerm_role_definition.job-operator["production"].role_definition_id])
+    feature       = concat([for role in module.permissions.deploy_assigned_roles.environment : data.azurerm_role_definition.deploy-assigned[role].role_definition_id], [azurerm_role_definition.job-operator["feature"].role_definition_id])
+    operations    = [for role in module.permissions.deploy_assigned_roles.operations : data.azurerm_role_definition.deploy-assigned[role].role_definition_id]
+    static_assets = [for role in module.permissions.deploy_assigned_roles.static_assets : data.azurerm_role_definition.deploy-assigned[role].role_definition_id]
+  }
+
+  deploy_assignment_conditions = {
+    for scope, role_ids in local.deploy_assignable_role_ids : scope => join("\n", [
+      "(",
+      " (",
+      "  !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})",
+      " )",
+      " OR",
+      " (",
+      "  @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${join(", ", sort(distinct(role_ids)))}}",
+      " )",
+      ")",
+      "AND",
+      "(",
+      " (",
+      "  !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})",
+      " )",
+      " OR",
+      " (",
+      "  @Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${join(", ", sort(distinct(role_ids)))}}",
+      " )",
+      ")",
+    ])
+  }
+
+  deploy_assignment_scopes = {
+    production    = azurerm_resource_group.production.id
+    feature       = azurerm_resource_group.feature.id
+    operations    = data.azurerm_resource_group.operations.id
+    static_assets = azurerm_storage_container.static-assets.id
+  }
+
+  github_actions_role_assignments = merge(
+    { for pair in setproduct(keys(local.environment_scopes), module.permissions.github_actions_roles.host) : "${pair[0]}-${pair[1]}" => {
+      role  = pair[1]
+      scope = local.environment_scopes[pair[0]]
+    } },
+    { for pair in setproduct(keys(local.environment_key_vault_ids), module.permissions.github_actions_roles.vault) : "${pair[0]}-vault-${pair[1]}" => {
+      role  = pair[1]
+      scope = local.environment_key_vault_ids[pair[0]]
+    } },
+    { for role in module.permissions.github_actions_roles.operations : "operations-${role}" => {
+      role  = role
+      scope = data.azurerm_resource_group.operations.id
+    } },
+    { for role in module.permissions.github_actions_roles.dns_zone : "dns-zone-${role}" => {
+      role  = role
+      scope = azurerm_dns_zone.zone.id
+    } },
+    { for role in module.permissions.github_actions_roles.operations_vault : "operations-vault-${role}" => {
+      role  = role
+      scope = azurerm_key_vault.vault["operations"].id
+    } },
+    { for role in module.permissions.github_actions_roles.registry : "registry-${role}" => {
+      role  = role
+      scope = azurerm_container_registry.images.id
+    } },
+    { for role in module.permissions.github_actions_roles.terraform_state : "terraform-state-${role}" => {
+      role  = role
+      scope = local.terraform_state_container_id
+    } },
+    { for scope, id in local.deploy_assignment_scopes : "${scope}-Role Based Access Control Administrator" => {
+      role      = "Role Based Access Control Administrator"
+      scope     = id
+      condition = local.deploy_assignment_conditions[scope]
+    } },
+  )
+
+  terraform_role_assignments = merge(
+    { for role in module.permissions.terraform_roles.subscription : "subscription-${role}" => {
+      role  = role
+      scope = local.subscription_scope
+    } },
+    { for pair in setproduct(keys(local.environment_key_vault_ids), module.permissions.terraform_roles.vault) : "${pair[0]}-vault-${pair[1]}" => {
+      role  = pair[1]
+      scope = local.environment_key_vault_ids[pair[0]]
+    } },
+    { for role in module.permissions.terraform_roles.terraform_state : "terraform-state-${role}" => {
+      role  = role
+      scope = local.terraform_state_container_id
+    } },
+  )
+}
+
+data "azurerm_role_definition" "deploy-assigned" {
+  for_each = local.deploy_assigned_role_names
+
+  name  = each.value
+  scope = local.subscription_scope
+}
+
+resource "azurerm_role_definition" "job-operator" {
+  for_each = local.environment_scopes
+
+  name        = "acme-${each.key}-job-operator"
+  scope       = each.value
+  description = "Start container app jobs and read their executions. Reader cannot start a job."
+
+  permissions {
+    actions = [
+      "Microsoft.App/jobs/read",
+      "Microsoft.App/jobs/start/action",
+      "Microsoft.App/jobs/executions/read",
+    ]
+  }
+
+  assignable_scopes = [each.value]
 }
 
 resource "azurerm_role_assignment" "engineers-environment" {
@@ -87,39 +195,23 @@ module "github-actions-federation" {
   source = "../../modules/github-federation"
 
   display_name = "GitHub Actions CI"
-  description  = "Federated identity used by GitHub Actions to build, push, and deploy."
+  description  = "Federated identity GitHub Actions deploys with: services, admin, MCP and web Terraform, images, and feature environments, inside the production and feature resource groups."
   subjects = [
     "repo:${var.github_repo}:ref:refs/heads/main",
     "repo:${var.github_repo}:pull_request",
-    "repo:${var.github_repo}:environment:production",
   ]
-  role_assignments = merge(
-    { for role in module.permissions.github_actions_roles.operations : "operations-${role}" => {
-      role  = role
-      scope = data.azurerm_resource_group.operations.id
-    } },
-    { for key, assignment in local.github_actions_environment_roles : key => {
-      role  = assignment.role
-      scope = assignment.scope
-    } },
-  )
+  role_assignments = local.github_actions_role_assignments
 }
 
 module "terraform-federation" {
   source = "../../modules/github-federation"
 
   display_name = "Terraform"
-  description  = "Federated identity used by GitHub Actions and engineers to apply Terraform."
+  description  = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
   subjects = [
-    "repo:${var.github_repo}:ref:refs/heads/main",
-    "repo:${var.github_repo}:environment:production",
+    "repo:${var.github_repo}:environment:operations",
   ]
-  role_assignments = {
-    "subscription-Owner" = {
-      role  = "Owner"
-      scope = local.subscription_scope
-    }
-  }
+  role_assignments = local.terraform_role_assignments
 }
 
 resource "azurerm_cosmosdb_sql_role_assignment" "github-actions-feature-data" {
@@ -152,4 +244,9 @@ output "terraform_client_id" {
 
 output "terraform_service_principal_object_id" {
   value = module.terraform-federation.service_principal_object_id
+}
+
+output "job_operator_role_definition_ids" {
+  description = "Resource ids of the custom roles that start container app jobs and read their executions, one per environment resource group and assignable only inside it."
+  value       = { for environment, definition in azurerm_role_definition.job-operator : environment => definition.role_definition_resource_id }
 }

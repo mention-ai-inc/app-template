@@ -69,3 +69,57 @@ def test_a_manual_run_deploys_no_surface_it_did_not_select() -> None:
     commands = _commands(_plan(merged=False, web=False, mcp=False))
 
     assert not {"./infrastructure/cli/_bin/m deploy-web", "./infrastructure/cli/_bin/m deploy-mcp"} & set(commands)
+
+
+WORKFLOWS = ROOT / ".github" / "workflows"
+AZURE_WORKFLOWS = [
+    "deployment.yaml",
+    "create-feature-environment.yaml",
+    "destroy-feature-environment.yaml",
+    "pull-request-cloud-checks.yaml",
+]
+
+
+def _jobs(name: str, /) -> dict[str, dict[str, Any]]:
+    workflow: Any = yaml.safe_load((WORKFLOWS / name).read_text())
+    return workflow["jobs"]
+
+
+def _client_ids(job: dict[str, Any], /) -> list[str]:
+    return [
+        step["with"]["client-id"]
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("azure/login@")
+    ]
+
+
+def test_operations_terraform_runs_only_in_the_protected_operations_job() -> None:
+    jobs = _jobs("deployment.yaml")
+    operations = jobs["operations"]
+
+    assert operations["environment"] == "operations"
+    assert _client_ids(operations) == ["${{ vars.AZURE_OPERATIONS_CLIENT_ID }}"]
+    assert [step["run"].strip() for step in operations["steps"] if "run" in step][-1] == (
+        "./infrastructure/cli/_bin/m terraform-operations"
+    )
+    assert "needs.plan.outputs.terraform_operations == 'true'" in operations["if"]
+    assert "./infrastructure/cli/_bin/m terraform-operations" not in _commands(
+        {**_plan(merged=False, web=False, mcp=False), "terraform_operations": "true"}
+    )
+
+
+def test_the_deploy_waits_for_operations_and_runs_when_it_was_skipped() -> None:
+    deploy = _jobs("deployment.yaml")["deploy"]
+
+    assert "operations" in deploy["needs"]
+    assert "needs.operations.result == 'skipped'" in deploy["if"]
+    assert "needs.operations.result == 'success'" in deploy["if"]
+
+
+@pytest.mark.parametrize("name", AZURE_WORKFLOWS)
+def test_every_other_job_deploys_as_the_ci_identity_outside_any_environment(name: str) -> None:
+    for job_name, job in _jobs(name).items():
+        if name == "deployment.yaml" and job_name == "operations":
+            continue
+        assert "environment" not in job, f"{name}:{job_name}"
+        assert set(_client_ids(job)) <= {"${{ vars.AZURE_CLIENT_ID }}"}, f"{name}:{job_name}"

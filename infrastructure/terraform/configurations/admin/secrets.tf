@@ -13,6 +13,10 @@ locals {
     { for variable, secret in local.shared_secrets : variable => "${local.operations.operations_key_vault_uri}secrets/${secret}" },
     { "REDIS_PASSWORD" = local.services.redis_password_secret_id },
     { "CONFIRMATION_TOKEN_SECRET" = local.services.confirmation_token_secret_id },
-    { (local.auth_client_secret_variable) = azurerm_key_vault_secret.admin-auth-client-secret.versionless_id },
+    { (local.auth_client_secret_variable) = local.operations.admin_auth_client_secret_ids[local.admin_environment_group] },
   )
+}
+
+locals {
+  job_secret_env = { for variable, secret in local.secret_env : variable => secret if variable != local.auth_client_secret_variable }
 }

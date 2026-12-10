@@ -115,5 +115,6 @@ def composed(earlier: BufferedWrite, later: BufferedWrite, /) -> BufferedWrite:
         return replace(
             earlier,
             patch_operations=compact_patch_operations([*(earlier.patch_operations or []), *later_operations]),
+            etag=earlier.etag if earlier.etag is not None else later.etag,
         )
     return replace(earlier, item=apply_patch_operations(earlier.item or {}, later_operations))

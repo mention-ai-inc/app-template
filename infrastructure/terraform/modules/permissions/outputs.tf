@@ -35,11 +35,61 @@ output "app_roles" {
   }
 }
 
+output "admin_roles" {
+  description = "Roles the admin API's identity `{env}admin-s` holds: `host` on its environment's resource group, `operations` on the operations resource group, `workspace` on its environment's Log Analytics workspace. Its Cosmos DB data role and job-operator role are granted separately."
+  value       = local.admin.roles
+}
+
+output "backfill_roles" {
+  description = "Roles the backfill job's identity `{env}admin-backfill` holds besides its Cosmos DB data role: enough to pull its image and resolve the secrets the job references."
+  value       = local.backfill.roles
+}
+
+output "mcp_roles" {
+  description = "Roles the MCP server's identity holds."
+  value       = local.mcp.roles
+}
+
+output "default_identity_roles" {
+  description = "Roles the environment's `{env}default` identity holds."
+  value       = local.default_identity.roles
+}
+
 output "github_actions_roles" {
+  description = "Roles the GitHub Actions CI identity holds: `host` on the production and feature resource groups, `vault` on their key vaults, `operations` on the operations resource group, `operations_vault` on the operations key vault, `dns_zone` on the DNS zone, `registry` on the container registry and `terraform_state` on the Terraform state container. It also holds Role Based Access Control Administrator, conditioned to `deploy_assigned_roles`."
+  value       = local.github_actions.roles
+}
+
+output "terraform_roles" {
+  description = "Roles the Terraform identity, which applies operations Terraform through the `operations` GitHub environment, holds: `subscription` on the subscription, `vault` on the production and feature key vaults and `terraform_state` on the Terraform state container."
+  value       = local.terraform.roles
+}
+
+output "deploy_assigned_roles" {
+  description = "Every built-in role the deploy configurations (services, admin, mcp) assign, by the scope they assign it at: `environment` inside the production or feature resource group, `operations` on the operations resource group, `static_assets` on the static-assets container. The CI identity may assign these roles and no other."
   value = {
-    host         = local.github_actions.roles.host,
-    feature_only = local.github_actions.roles.feature_only,
-    operations   = local.github_actions.roles.operations
+    environment = sort(distinct(concat(
+      local.services.common_roles.host,
+      flatten([for roles in values(local.services.individual_roles) : lookup(roles, "host", [])]),
+      local.apps.roles.host,
+      local.admin.roles.host,
+      local.admin.roles.workspace,
+      local.backfill.roles.host,
+      local.mcp.roles.host,
+      local.default_identity.roles.host,
+      local.storage_container_roles,
+      values(local.signing_key_roles),
+    )))
+    operations = sort(distinct(concat(
+      local.services.common_roles.operations,
+      flatten([for roles in values(local.services.individual_roles) : lookup(roles, "operations", [])]),
+      local.apps.roles.operations,
+      local.admin.roles.operations,
+      local.backfill.roles.operations,
+      local.mcp.roles.operations,
+      local.default_identity.roles.operations,
+    )))
+    static_assets = local.static_assets_roles
   }
 }
 

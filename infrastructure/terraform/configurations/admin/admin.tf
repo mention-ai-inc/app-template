@@ -67,7 +67,7 @@ module "admin-backfill-job" {
   service_name                 = "admin"
   job_name                     = "backfill"
 
-  identity_id           = module.admin-identity.id
+  identity_id           = module.admin-backfill-identity.id
   registry_login_server = local.registry_login_server
   image                 = local.backfills_image
   command               = ["backfill"]
@@ -77,8 +77,10 @@ module "admin-backfill-job" {
   cpu                  = 1
   memory               = "2Gi"
 
-  secret_env = local.secret_env
-  env        = local.env_variables
+  secret_env = local.job_secret_env
+  env = merge(local.env_variables, {
+    "AZURE_CLIENT_ID" = module.admin-backfill-identity.client_id
+  })
 }
 
 module "admin-seed-job" {
@@ -139,7 +141,7 @@ module "admin-server" {
     "SERVICE"                          = "admin"
     "AZURE_LOG_ANALYTICS_WORKSPACE_ID" = local.log_analytics_customer_id
     "ADMIN_ENTRA_TENANT_ID"            = var.tenant_id
-    "ADMIN_ENTRA_CLIENT_ID"            = azuread_application.admin.client_id
+    "ADMIN_ENTRA_CLIENT_ID"            = local.admin_client_id
     "STAFF_ALLOWLIST"                  = join(",", local.staff_allowlist)
   })
 }

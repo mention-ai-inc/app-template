@@ -1,3 +1,9 @@
+module "permissions" {
+  source = "../../modules/permissions"
+
+  services = []
+}
+
 locals {
   mcp_fqdn            = "${local.feature_environment}${var.mcp_subdomain}.${var.domain_name}"
   mcp_dns_record_name = "${local.feature_environment}${var.mcp_subdomain}"
@@ -11,20 +17,16 @@ module "mcp-identity" {
   resource_group_name = local.resource_group_name
   location            = var.preferred_region
 
-  role_assignments = [
-    {
-      role  = "Key Vault Secrets User"
+  role_assignments = concat(
+    [for role in module.permissions.mcp_roles.host : {
+      role  = role
       scope = local.resource_group_id
-    },
-    {
-      role  = "Monitoring Metrics Publisher"
-      scope = local.resource_group_id
-    },
-    {
-      role  = "AcrPull"
+    }],
+    [for role in module.permissions.mcp_roles.operations : {
+      role  = role
       scope = local.operations.operations_resource_group_id
-    },
-  ]
+    }],
+  )
 }
 
 module "mcp-server" {

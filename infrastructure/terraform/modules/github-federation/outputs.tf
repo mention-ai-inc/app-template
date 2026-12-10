@@ -12,3 +12,8 @@ output "service_principal_object_id" {
   description = "Object ID of the service principal, which is what role assignments grant to."
   value       = azuread_service_principal.application.object_id
 }
+
+output "subjects" {
+  description = "Subject claims the application accepts."
+  value       = var.subjects
+}

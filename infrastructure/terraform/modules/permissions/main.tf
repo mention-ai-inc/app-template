@@ -62,19 +62,101 @@ locals {
       ]
     }
   }
+  admin = {
+    roles = {
+      host = [
+        "Reader",
+        "Azure Service Bus Data Receiver",
+        "Azure Service Bus Data Sender",
+        "Key Vault Secrets User",
+        "Monitoring Metrics Publisher",
+        "Storage Blob Data Contributor",
+      ]
+      operations = [
+        "AcrPull",
+        "Key Vault Secrets User",
+      ]
+      workspace = [
+        "Log Analytics Reader",
+      ]
+    }
+  }
+  backfill = {
+    roles = {
+      host = [
+        "Key Vault Secrets User",
+      ]
+      operations = [
+        "AcrPull",
+        "Key Vault Secrets User",
+      ]
+    }
+  }
+  mcp = {
+    roles = {
+      host = [
+        "Key Vault Secrets User",
+        "Monitoring Metrics Publisher",
+      ]
+      operations = [
+        "AcrPull",
+      ]
+    }
+  }
+  default_identity = {
+    roles = {
+      host = [
+        "Reader",
+      ]
+      operations = [
+        "AcrPull",
+      ]
+    }
+  }
+  storage_container_roles = [
+    "Storage Blob Data Contributor",
+    "Storage Blob Data Reader",
+  ]
+  static_assets_roles = [
+    "Storage Blob Data Reader",
+  ]
   github_actions = {
     roles = {
       host = [
         "Contributor",
-        "Key Vault Secrets User",
         "Storage Blob Data Contributor",
       ]
-      feature_only = [
-        "User Access Administrator",
+      vault = [
+        "Key Vault Secrets Officer",
+        "Key Vault Crypto Officer",
       ]
       operations = [
-        "AcrPush",
+        "Reader",
+      ]
+      operations_vault = [
         "Key Vault Secrets User",
+      ]
+      dns_zone = [
+        "DNS Zone Contributor",
+      ]
+      registry = [
+        "AcrPush",
+      ]
+      terraform_state = [
+        "Storage Blob Data Contributor",
+      ]
+    }
+  }
+  terraform = {
+    roles = {
+      subscription = [
+        "Owner",
+      ]
+      vault = [
+        "Key Vault Secrets Officer",
+      ]
+      terraform_state = [
+        "Storage Blob Data Contributor",
       ]
     }
   }

@@ -24,8 +24,16 @@ GitHub OIDC token for.
 
 Cosmos DB data access is **not** an Azure RBAC role. It is granted separately as a Cosmos data-plane
 role assignment (`azurerm_cosmosdb_sql_role_assignment`), which is why Contributor on the resource
-group still cannot read a document. Applying Terraform needs the `Terraform` federated identity,
-which holds Owner on the subscription.
+group still cannot read a document.
+
+CI signs in as one of two federated identities. `GitHub Actions CI` (`AZURE_CLIENT_ID`, subjects
+`main` and `pull_request`) applies services, admin, MCP and web Terraform and builds and deploys,
+with roles on the production and feature resource groups and nothing on the subscription.
+`Terraform` (`AZURE_OPERATIONS_CLIENT_ID`) holds Owner on the subscription and is reachable only from
+the reviewed `operations` GitHub environment; it applies operations Terraform alone.
+`infrastructure/terraform/configurations/operations/README.md` lists both identities' roles. A
+backfill job runs as `<env>admin-backfill`, which holds the data role on the environment's database;
+an engineer starts it through `backfill_operators`, not with a data role of their own.
 
 ## Reading logs
 

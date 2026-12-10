@@ -256,3 +256,28 @@ run "a_name_that_is_not_a_directory_name" {
   }
   expect_failures = [var.services]
 }
+
+run "services_assign_only_roles_the_ci_identity_may_assign" {
+  command = plan
+  variables {
+    services = {
+      ledger = {
+        servers = { rest = {} }
+      }
+    }
+    apps = {
+      channels = {
+        servers = { rest = {} }
+      }
+    }
+  }
+  assert {
+    condition = alltrue(flatten([
+      for roles in values(local.deployable_roles) : concat(
+        [for role in roles.host : contains(module.permissions.deploy_assigned_roles.environment, role)],
+        [for role in roles.operations : contains(module.permissions.deploy_assigned_roles.operations, role)],
+      )
+    ])) && alltrue([for role in concat(module.permissions.default_identity_roles.host, values(module.permissions.signing_key_roles)) : contains(module.permissions.deploy_assigned_roles.environment, role)]) && contains(module.permissions.deploy_assigned_roles.static_assets, azurerm_role_assignment.service-static-assets-reader["ledger"].role_definition_name)
+    error_message = "every role services Terraform assigns is one the CI identity's Role Based Access Control Administrator condition admits"
+  }
+}

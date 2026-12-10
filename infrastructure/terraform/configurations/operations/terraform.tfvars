@@ -6,6 +6,8 @@ feature_resource_group_name    = "feature-0000"
 preferred_region               = "eastus"
 github_repo                    = "mention-ai-inc/app-template"
 domain_name                    = "acme.example.com"
+admin_subdomain                = "admin"
+admin_feature_environments     = ["demo"]
 
 container_registry_name = "operations0000"
 

@@ -2,6 +2,10 @@ mock_provider "azurerm" {}
 mock_provider "azuread" {}
 mock_provider "azapi" {}
 
+variables {
+  impersonated_services = ["ledger"]
+}
+
 override_data {
   target = data.terraform_remote_state.operations
   values = {
@@ -35,6 +39,18 @@ override_data {
       feature_log_analytics_customer_id        = "00000000-0000-0000-0000-000000000004"
       dns_zone_name                            = "acme.example.com"
       dns_zone_resource_group_name             = "ops"
+      admin_client_ids = {
+        production = "00000000-0000-0000-0000-00000000000a"
+        feature    = "00000000-0000-0000-0000-00000000000b"
+      }
+      admin_auth_client_secret_ids = {
+        production = "https://p.vault.azure.net/secrets/ADMIN-ENTRA-CLIENT-SECRET"
+        feature    = "https://f.vault.azure.net/secrets/ADMIN-ENTRA-CLIENT-SECRET"
+      }
+      job_operator_role_definition_ids = {
+        production = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c1"
+        feature    = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c2"
+      }
     }
   }
 }
@@ -73,5 +89,73 @@ run "admin_signs_only_as_the_services_it_impersonates" {
   assert {
     condition     = alltrue([for assignment in local.admin_role_assignments : !contains(["Key Vault Crypto User", "Key Vault Reader"], assignment.role)])
     error_message = "admin holds no key role on the resource group"
+  }
+}
+
+run "the_backfill_job_runs_as_its_own_identity" {
+  command = plan
+  assert {
+    condition     = module.admin-backfill-identity.name == "admin-backfill"
+    error_message = "the backfill job's identity is {env}admin-backfill"
+  }
+  assert {
+    condition     = module.admin-backfill-job.job_name != "" && contains([for assignment in local.backfill_role_assignments : assignment.role], "AcrPull")
+    error_message = "the backfill identity pulls its own image"
+  }
+  assert {
+    condition     = azurerm_cosmosdb_sql_role_assignment.backfill-data.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.DocumentDB/databaseAccounts/p/dbs/acme"
+    error_message = "the backfill identity holds the data role on the environment's database"
+  }
+  assert {
+    condition     = !contains(keys(local.job_secret_env), "MICROSOFT_PROVIDER_AUTHENTICATION_SECRET") && contains(keys(local.secret_env), "MICROSOFT_PROVIDER_AUTHENTICATION_SECRET")
+    error_message = "the backfill job does not reference admin's sign-in secret"
+  }
+}
+
+run "the_admin_api_writes_only_its_own_containers" {
+  command = plan
+  assert {
+    condition     = toset(keys(azurerm_cosmosdb_sql_role_assignment.admin-data)) == toset(["admin", "leases"])
+    error_message = "admin-s holds the data role on admin's container and its trigger's leases"
+  }
+  assert {
+    condition     = azurerm_cosmosdb_sql_role_assignment.admin-data["admin"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.DocumentDB/databaseAccounts/p/dbs/acme/colls/admin"
+    error_message = "admin-s's data role is scoped to admin's container"
+  }
+  assert {
+    condition     = azurerm_role_assignment.admin-jobs.role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c1"
+    error_message = "admin starts jobs through the production job-operator role operations defines"
+  }
+  assert {
+    condition     = local.admin_client_id == "00000000-0000-0000-0000-00000000000a"
+    error_message = "production admin validates against the production admin application"
+  }
+}
+
+run "a_backfill_operator_may_start_only_the_backfill_job" {
+  command = plan
+  variables {
+    backfill_operators = {
+      production = ["00000000-0000-0000-0000-0000000000d1"]
+    }
+  }
+  assert {
+    condition     = azurerm_role_assignment.backfill-operator-jobs["00000000-0000-0000-0000-0000000000d1"].role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c1"
+    error_message = "a backfill operator holds the job-operator role"
+  }
+  assert {
+    condition     = azurerm_cosmosdb_sql_role_assignment.backfill-operator-audit["00000000-0000-0000-0000-0000000000d1"].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/prod/providers/Microsoft.DocumentDB/databaseAccounts/p/dbs/acme/colls/admin"
+    error_message = "a backfill operator's data role covers admin's container only"
+  }
+}
+
+run "admin_assigns_only_roles_the_ci_identity_may_assign" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for assignment in concat(local.admin_role_assignments, local.backfill_role_assignments) :
+      contains(assignment.scope == local.resource_group_id ? module.permissions.deploy_assigned_roles.environment : module.permissions.deploy_assigned_roles.operations, assignment.role)
+    ]) && alltrue([for role in module.permissions.admin_roles.workspace : contains(module.permissions.deploy_assigned_roles.environment, role)])
+    error_message = "every role admin assigns is one the CI identity's Role Based Access Control Administrator condition admits"
   }
 }

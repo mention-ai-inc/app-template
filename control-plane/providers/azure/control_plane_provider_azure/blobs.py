@@ -28,7 +28,7 @@ class BlobContainer:
             )
 
         environment = feature_environment_override or feature_environment()
-        self._container_name = f"{environment}{service}-{bucket.value}"
+        self.container_name = f"{environment}{service}-{bucket.value}"
 
     @staticmethod
     def org_prefix(organization_id: OrganizationID) -> str:
@@ -98,7 +98,7 @@ class BlobContainer:
 
         signature = generate_blob_sas(
             account_name=self.__account_name(),
-            container_name=self._container_name,
+            container_name=self.container_name,
             blob_name=filepath,
             user_delegation_key=delegation_key,
             permission=BlobSasPermissions(read=True)
@@ -112,7 +112,7 @@ class BlobContainer:
         return PresignedURL(f"{blob.url}?{signature}")
 
     def __container(self) -> ContainerClient:
-        return AzureClients.blobs().get_container_client(self._container_name)
+        return AzureClients.blobs().get_container_client(self.container_name)
 
     def __blob(self, filepath: str, /) -> BlobClient:
         return self.__container().get_blob_client(filepath)

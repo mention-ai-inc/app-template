@@ -69,9 +69,50 @@ jobs:
         id: plan
         run: ./infrastructure/cli/_bin/m deployment-settings >> "$GITHUB_OUTPUT"
 
-  deploy:
+  operations:
     needs: plan
-    if: needs.plan.outputs.enabled == 'true'
+    if: needs.plan.outputs.enabled == 'true' && needs.plan.outputs.terraform_operations == 'true'
+    environment: operations
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.13
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Authenticate to Azure as the Terraform identity
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_OPERATIONS_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Initialize environment
+        run: ./infrastructure/cli/_bin/m init
+
+      - name: Deploy operations Terraform
+        run: ./infrastructure/cli/_bin/m terraform-operations
+
+  deploy:
+    needs:
+      - plan
+      - operations
+    if: always() && needs.plan.outputs.enabled == 'true' && (needs.operations.result == 'success' || needs.operations.result == 'skipped')
     env:
       FEATURE_ENVIRONMENT: ${{ needs.plan.outputs.target == 'demo' && 'demo' || '' }}
     runs-on: ubuntu-latest
@@ -115,10 +156,6 @@ jobs:
 
       - name: Initialize environment
         run: ./infrastructure/cli/_bin/m init
-
-      - name: Deploy operations Terraform
-        if: needs.plan.outputs.terraform_operations == 'true'
-        run: ./infrastructure/cli/_bin/m terraform-operations
 
       - name: Deploy service infrastructure
         run: ./infrastructure/cli/_bin/m terraform-services

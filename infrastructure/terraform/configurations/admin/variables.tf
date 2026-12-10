@@ -46,3 +46,9 @@ variable "impersonated_services" {
   type        = list(string)
   description = "Services whose identity admin signs impersonation tokens as (`calling_service` in internal/admin/admin/seed/auth.py). Admin holds sign on exactly these services' keys and on no other key."
 }
+
+variable "backfill_operators" {
+  type        = map(list(string))
+  description = "Directory object ids of the people who run backfills with `m admin`, by environment: `production`, or a feature environment's name. Each may start that environment's backfill job and no other job, read its Log Analytics workspace, and write admin's Cosmos DB container, where `m admin` records the launch it audits. The backfill itself runs as `{env}admin-backfill`, never as the operator."
+  default     = {}
+}

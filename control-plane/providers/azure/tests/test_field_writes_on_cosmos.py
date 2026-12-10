@@ -1,4 +1,5 @@
 import asyncio
+import functools
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,9 +9,11 @@ from azure.cosmos.aio import ContainerProxy
 from azure_conformance import cosmos_entry, install
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.concurrency import race, transaction_conflicts
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import (
     EXPIRY_FIELD,
+    ArrayRemove,
     ArrayUnion,
     DocumentID,
     FieldUpdate,
@@ -18,12 +21,14 @@ from control_plane.application.ports.documents import (
 )
 from control_plane.application.ports.provider import ICloudProvider
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from control_plane_provider_azure.documents import ARRAY_UPDATE_ATTEMPTS
 from control_plane_provider_azure.transactions import MAX_PATCH_OPERATIONS
 from tests.application.ports.conformance.providers import ProviderUnderTest
 from tests.application.ports.conformance.stores import ExpiringStore, SimpleStore
 from tests.infrastructure.persistence.mocks import ExpiringEntity, MainId, SimpleEntity
 
 CONCURRENT_WRITERS = 20
+CONCURRENT_ARRAY_WRITERS = 10
 
 FIELD_COUNTS = (MAX_PATCH_OPERATIONS - 1, MAX_PATCH_OPERATIONS, MAX_PATCH_OPERATIONS + 3)
 
@@ -263,3 +268,156 @@ class TestConcurrentIncrements:
         await asyncio.gather(*[increment() for _ in range(CONCURRENT_WRITERS)])
 
         assert (await _simple_fields(simple_store, document_id, fields=["counter"]))["counter"] == CONCURRENT_WRITERS
+
+
+def _tags(count: int, /) -> list[str]:
+    return [f"tag_{position}" for position in range(count)]
+
+
+class TestConcurrentArrayUpdates:
+    async def test_concurrent_mutations_lose_no_array_union(self, simple_store: SimpleStore) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        async def union(tag: str, barrier: asyncio.Barrier) -> None:
+            await barrier.wait()
+            await simple_store.mutate_fields(document_id=document_id, field_updates={"tags": ArrayUnion([tag])})
+
+        outcomes = await race(*[functools.partial(union, tag) for tag in _tags(CONCURRENT_ARRAY_WRITERS)])
+
+        assert outcomes == [None] * CONCURRENT_ARRAY_WRITERS
+        stored = await _simple_fields(simple_store, document_id, fields=["tags"])
+        assert sorted(stored["tags"]) == sorted(_tags(CONCURRENT_ARRAY_WRITERS))
+
+    async def test_concurrent_mutations_lose_no_array_remove(self, simple_store: SimpleStore) -> None:
+        document_id = await _seed_simple(simple_store)
+        await simple_store.mutate_fields(
+            document_id=document_id, field_updates={"tags": ArrayUnion([*_tags(CONCURRENT_ARRAY_WRITERS), "kept"])}
+        )
+
+        async def remove(tag: str, barrier: asyncio.Barrier) -> None:
+            await barrier.wait()
+            await simple_store.mutate_fields(document_id=document_id, field_updates={"tags": ArrayRemove([tag])})
+
+        outcomes = await race(*[functools.partial(remove, tag) for tag in _tags(CONCURRENT_ARRAY_WRITERS)])
+
+        assert outcomes == [None] * CONCURRENT_ARRAY_WRITERS
+        assert (await _simple_fields(simple_store, document_id, fields=["tags"]))["tags"] == ["kept"]
+
+    async def test_an_array_update_that_loses_every_attempt_is_a_transaction_conflict(
+        self, simple_store: SimpleStore, mocker: MockerFixture
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+        patch_item = ContainerProxy.patch_item
+        attempts: list[str] = []
+
+        async def overtaken(self: ContainerProxy, *args: Any, **kwargs: Any) -> Any:
+            attempts.append(kwargs["etag"])
+            await patch_item(
+                self,
+                item=kwargs["item"],
+                partition_key=kwargs["partition_key"],
+                patch_operations=[{"op": "set", "path": "/name", "value": f"overtaken {len(attempts)}"}],
+            )
+            return await patch_item(self, *args, **kwargs)
+
+        mocker.patch.object(ContainerProxy, "patch_item", overtaken)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            await simple_store.mutate_fields(document_id=document_id, field_updates={"tags": ArrayUnion(["x"])})
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert len(attempts) == ARRAY_UPDATE_ATTEMPTS
+        assert "tags" not in await _simple_fields(simple_store, document_id, fields=["tags"])
+
+    async def test_a_split_array_update_that_loses_every_attempt_is_a_transaction_conflict(
+        self, simple_store: SimpleStore, mocker: MockerFixture
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+        execute_item_batch = ContainerProxy.execute_item_batch
+        attempts: list[object] = []
+
+        async def overtaken(self: ContainerProxy, *args: Any, **kwargs: Any) -> Any:
+            attempts.append(kwargs["batch_operations"][0][2]["if_match_etag"])
+            cosmos_id = kwargs["batch_operations"][0][1][0]
+            await self.patch_item(
+                item=cosmos_id,
+                partition_key=kwargs["partition_key"],
+                patch_operations=[{"op": "set", "path": "/name", "value": f"overtaken {len(attempts)}"}],
+            )
+            return await execute_item_batch(self, *args, **kwargs)
+
+        mocker.patch.object(ContainerProxy, "execute_item_batch", overtaken)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            await simple_store.mutate_fields(
+                document_id=document_id,
+                field_updates={**_fields(MAX_PATCH_OPERATIONS), "tags": ArrayUnion(["x"])},
+            )
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert len(attempts) == ARRAY_UPDATE_ATTEMPTS
+        assert "tags" not in await _simple_fields(simple_store, document_id, fields=["tags"])
+
+    async def test_concurrent_blocks_commit_no_array_union_over_another(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        async def union(tag: str, barrier: asyncio.Barrier) -> None:
+            async with provider.unit_of_work():
+                await simple_store.update_fields(
+                    document_id=document_id,
+                    field_updates={"tags": ArrayUnion([tag])},
+                    uow=provider.current_transaction(),
+                )
+                await barrier.wait()
+
+        tags = _tags(2)
+        outcomes = await race(*[functools.partial(union, tag) for tag in tags])
+
+        assert len(transaction_conflicts(outcomes)) == 1
+        lost = next(tag for tag, outcome in zip(tags, outcomes, strict=True) if outcome is not None)
+        await union(lost, asyncio.Barrier(1))
+        assert sorted((await _simple_fields(simple_store, document_id, fields=["tags"]))["tags"]) == tags
+
+    async def test_concurrent_blocks_commit_no_array_remove_over_another(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+        tags = _tags(2)
+        await simple_store.mutate_fields(document_id=document_id, field_updates={"tags": ArrayUnion(tags)})
+
+        async def remove(tag: str, barrier: asyncio.Barrier) -> None:
+            async with provider.unit_of_work():
+                await simple_store.update_fields(
+                    document_id=document_id,
+                    field_updates={"tags": ArrayRemove([tag])},
+                    uow=provider.current_transaction(),
+                )
+                await barrier.wait()
+
+        outcomes = await race(*[functools.partial(remove, tag) for tag in tags])
+
+        assert len(transaction_conflicts(outcomes)) == 1
+        lost = next(tag for tag, outcome in zip(tags, outcomes, strict=True) if outcome is not None)
+        await remove(lost, asyncio.Barrier(1))
+        assert (await _simple_fields(simple_store, document_id, fields=["tags"]))["tags"] == []
+
+    async def test_an_array_union_after_an_unconditional_patch_in_one_block_still_conflicts(
+        self, provider: ICloudProvider, simple_store: SimpleStore
+    ) -> None:
+        document_id = await _seed_simple(simple_store)
+
+        with pytest.raises(ApplicationError) as exc_info:
+            async with provider.unit_of_work():
+                uow = provider.current_transaction()
+                await simple_store.update_fields(
+                    document_id=document_id, field_updates={"counter": Increment(1)}, uow=uow
+                )
+                await simple_store.update_fields(
+                    document_id=document_id, field_updates={"tags": ArrayUnion(["x"])}, uow=uow
+                )
+                await simple_store.mutate_fields(document_id=document_id, field_updates={"tags": ArrayUnion(["y"])})
+
+        assert exc_info.value.error_type == ApplicationErrorType.TRANSACTION_CONFLICT
+        assert (await _simple_fields(simple_store, document_id, fields=["tags"]))["tags"] == ["y"]
