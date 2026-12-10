@@ -24,8 +24,8 @@ Operations Terraform creates two federated Entra ID applications. Neither has a 
 
 | Identity | Federated subjects | Repository variable | Applies |
 | --- | --- | --- | --- |
-| `GitHub Actions CI` | `<prefix>:ref:refs/heads/main`, `<prefix>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
-| `Terraform` | `<prefix>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
+| `Acme GitHub Actions CI` | `<prefix>:ref:refs/heads/main`, `<prefix>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
+| `Acme Terraform` | `<prefix>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
 
 `<prefix>` is `github_subject_prefix` in `terraform.tfvars`, the `sub_claim_prefix` GitHub issues for
 the repository, which `m github-subject-prefix` prints: `repo:<owner>@<owner id>/<repo>@<repo id>`
@@ -60,9 +60,9 @@ The Terraform identity holds Owner on the subscription, Key Vault Secrets Office
 and feature key vaults (operations writes admin's sign-in secret there), and Storage Blob Data
 Contributor on the `terraform-state` container. Owner implies none of these data-plane roles. It
 also needs a Microsoft Graph application permission to create and update the Entra applications,
-which Terraform cannot grant to itself: after the first apply, grant the `Terraform` application
+which Terraform cannot grant to itself: after the first apply, grant the `Acme Terraform` application
 `Application.ReadWrite.OwnedBy` with admin consent, and add its service principal as an owner of
-the `GitHub Actions CI`, `Terraform` and both admin applications (or grant `Application.ReadWrite.All`
+the `Acme GitHub Actions CI`, `Acme Terraform` and both admin applications (or grant `Application.ReadWrite.All`
 instead of the owners).
 
 Its only federated subject is the `operations` GitHub environment. Create that environment in the

@@ -213,6 +213,18 @@ run "the_ci_identity_may_assign_only_what_the_deploy_configurations_assign" {
   }
 }
 
+run "every_entra_application_is_named_for_the_product" {
+  command = plan
+  assert {
+    condition     = module.github-actions-federation.display_name == "Acme GitHub Actions CI" && module.terraform-federation.display_name == "Acme Terraform"
+    error_message = "the CI and Terraform applications carry the product's name, so two products in one tenant are told apart"
+  }
+  assert {
+    condition     = azuread_application.admin["production"].display_name == "Acme Admin" && azuread_application.admin["feature"].display_name == "Acme Admin (feature)"
+    error_message = "the admin applications carry the product's name"
+  }
+}
+
 run "admin_entra_applications_live_in_operations" {
   command = plan
   assert {

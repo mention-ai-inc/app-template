@@ -111,7 +111,7 @@ This creates the production and feature resource groups, the container registry,
 the three storage accounts and the `static-assets` container, the two Service Bus namespaces, the two
 Cosmos DB accounts, the two Log Analytics workspaces and Container App Environments, the two Front Door
 profiles, the DNS zone, the engineers' role assignments, the job-operator roles, admin's two Entra ID
-applications and their sign-in secrets, and the `GitHub Actions CI` and `Terraform` Entra ID
+applications and their sign-in secrets, and the `Acme GitHub Actions CI` and `Acme Terraform` Entra ID
 applications with their GitHub federated credentials and roles. Operations always applies in the
 `default` workspace; the target does not take a feature environment.
 
@@ -119,7 +119,7 @@ The apply prints the resource group ids, both Container App Environment ids, the
 and the `github_actions_client_id` and `terraform_client_id` that CI needs (section 8). Nothing
 downstream needs copying by hand — the other configurations read them through `terraform_remote_state`.
 `infrastructure/terraform/configurations/operations/README.md` lists both identities' roles, and the
-Microsoft Graph permission the `Terraform` application needs, which you grant by hand after this apply.
+Microsoft Graph permission the `Acme Terraform` application needs, which you grant by hand after this apply.
 List the feature environments whose admin staff sign in to in `admin_feature_environments` of the
 operations `terraform.tfvars` (`demo` by default) before enabling admin there.
 
@@ -173,13 +173,13 @@ beside `services`, before its first `m deploy-<app>`.
 CI signs in as two identities, neither with a client secret:
 
 - Set the repository variables `AZURE_CLIENT_ID` to `github_actions_client_id`, and `AZURE_TENANT_ID`
-  and `AZURE_SUBSCRIPTION_ID`. Every workflow job signs in as this `GitHub Actions CI` identity, which
+  and `AZURE_SUBSCRIPTION_ID`. Every workflow job signs in as this `Acme GitHub Actions CI` identity, which
   holds roles in the production and feature resource groups and a few narrow ones beside them, and
   nothing on the subscription. Its federated subjects are this repository's `main` branch and its pull
   requests under `github_subject_prefix` (section 1, step 7), so they match your exact repository.
 - Create a GitHub environment named `operations` with required reviewers and deployment branches
   limited to `main`, and give it the variable `AZURE_OPERATIONS_CLIENT_ID` set to `terraform_client_id`.
-  The `Terraform` identity holds Owner on the subscription and federates only that environment; the
+  The `Acme Terraform` identity holds Owner on the subscription and federates only that environment; the
   Deployment workflow's `operations` job, run when a dispatch ticks `terraform_operations`, is the only
   job that uses it, and waits for a reviewer.
 

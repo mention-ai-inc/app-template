@@ -196,7 +196,7 @@ resource "azurerm_cosmosdb_sql_role_assignment" "engineers-feature-data" {
 module "github-actions-federation" {
   source = "../../modules/github-federation"
 
-  display_name = "GitHub Actions CI"
+  display_name = "Acme GitHub Actions CI"
   description  = "Federated identity GitHub Actions deploys with: services, admin, MCP and web Terraform, images, and feature environments, inside the production and feature resource groups."
   subjects = [
     "${var.github_subject_prefix}:ref:refs/heads/main",
@@ -208,7 +208,7 @@ module "github-actions-federation" {
 module "terraform-federation" {
   source = "../../modules/github-federation"
 
-  display_name = "Terraform"
+  display_name = "Acme Terraform"
   description  = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
   subjects = [
     "${var.github_subject_prefix}:environment:operations",
