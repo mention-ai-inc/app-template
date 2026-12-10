@@ -11,6 +11,7 @@ from backfills.registry import Backfill
 runner = CliRunner()
 
 
+@pytest.mark.usefixtures("stub_backfills")
 def test_list_json_prints_the_catalogue_as_one_line() -> None:
     result = runner.invoke(cli.app, ["list", "--json"])
 
@@ -19,18 +20,19 @@ def test_list_json_prints_the_catalogue_as_one_line() -> None:
     assert len(lines) == 1
     catalogue = json.loads(lines[0])
     assert {
-        "name": "note-word-count",
-        "description": "Stamp word_count onto every stored note, computed from its body.",
+        "name": "stamp-widget-colour",
+        "description": "Stamp colour onto every stored widget.",
     } in catalogue["backfills"]
     assert all(set(entry) == {"name", "description"} for entry in catalogue["backfills"])
 
 
+@pytest.mark.usefixtures("stub_backfills")
 def test_list_prints_names_and_descriptions() -> None:
     result = runner.invoke(cli.app, ["list"])
 
     assert result.exit_code == 0
-    assert "note-word-count" in result.stdout
-    assert "Stamp word_count" in result.stdout
+    assert "stamp-widget-colour" in result.stdout
+    assert "Stamp colour" in result.stdout
 
 
 def test_run_unknown_backfill_exits_non_zero() -> None:
