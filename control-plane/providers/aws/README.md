@@ -174,9 +174,9 @@ runs in a worker thread, which the driver stops waiting for but cannot stop.
 `SIGTERM` stops the pollers so ECS can drain a task. A poller does not abandon a long poll that is
 already waiting: SQS may hand messages to a request whose caller has gone, and those would stay
 hidden for a visibility timeout and use up a receive. It lets the receive return, within the
-20-second wait, handles what it returned, and then exits. ECS allows a stopping task 30 seconds by
-default before it kills it, so a handler still running then is cut off and its message delivered
-again.
+20-second wait, handles what it returned, and then exits. The pool module gives a stopping task 120 seconds, the
+most Fargate allows, before ECS kills it; a handler still running then is cut off and its message
+delivered again.
 
 An SQS call that fails never stops the pool. A failed receive is logged and that queue's poller
 pauses, from one second doubling up to twenty, before it receives again; the other queues carry on.

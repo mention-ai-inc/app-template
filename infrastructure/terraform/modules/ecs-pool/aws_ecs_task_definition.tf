@@ -7,9 +7,10 @@ module "resource-name" {
 locals {
   container_definition = merge(
     {
-      name      = "app"
-      image     = var.image_uri
-      essential = true
+      name        = "app"
+      image       = var.image_uri
+      essential   = true
+      stopTimeout = 120
       environment = [for key, value in merge(var.env, {
         COMPONENT_TYPE        = var.component_type
         CONTAINER_CONCURRENCY = tostring(var.container_concurrency)
