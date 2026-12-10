@@ -699,13 +699,16 @@ def doctor(root: Path, stage: str, as_json: bool) -> int:
                 try:
                     arguments = [argument.format_map(values) for argument in command["command"]]
                     output = run(root, *arguments, timeout=30)
-                    if command.get("equals") and output != command["equals"].format_map(values):
-                        raise ValueError("The active identity does not match the configured account")
+                    expected = command.get("equals", "").format_map(values)
+                    if expected and output != expected:
+                        raise ValueError(f"The active identity answers {output!r}, not the configured {expected!r}")
                     if command.get("nonempty") and output in ("", "null", "None", "[]", "{}"):
                         raise ValueError("No active secret version was found")
                     checks.append({"check": command["name"], "status": "pass", "detail": "Read-only check succeeded"})
-                except (ValueError, OSError, subprocess.TimeoutExpired):
-                    checks.append({"check": command["name"], "status": "blocked", "detail": command["remedy"]})
+                except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+                    checks.append(
+                        {"check": command["name"], "status": "blocked", "detail": f"{command['remedy']}. {error}"}
+                    )
             for key, value in config["clerk"]["feature"].items():
                 checks.append(
                     {
