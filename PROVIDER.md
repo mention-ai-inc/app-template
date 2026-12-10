@@ -27,6 +27,8 @@ never edit the shared file here.
 - [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty Azure subscription to a first deploy.
+- [x] `docs/rename.provider.md` and `docs/remove-sample.provider.md` — Azure's sections of the rename and
+      remove-sample guides.
 - [ ] A root ignore file. Azure needs none: images build locally with `docker buildx` against the
       `Dockerfile.dockerignore` beside each `Dockerfile`, and nothing uploads a source context to
       the cloud.
