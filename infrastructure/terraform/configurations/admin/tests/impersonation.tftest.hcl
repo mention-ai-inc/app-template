@@ -179,3 +179,11 @@ run "admin_reaches_the_cache_over_tls" {
     error_message = "the cache client reads REDIS_TLS, and Azure Cache for Redis serves only TLS on its SSL port"
   }
 }
+
+run "built_in_auth_keeps_no_token_store" {
+  command = plan
+  assert {
+    condition     = azapi_resource.admin-built-in-auth.body.properties.login.tokenStore.enabled == false
+    error_message = "the admin API reads X-MS-CLIENT-PRINCIPAL, which needs no token store, and Azure refuses a token store without a blob SAS setting"
+  }
+}
