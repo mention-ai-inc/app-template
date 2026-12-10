@@ -17,6 +17,7 @@ class JobExecution:
     task_count: int = 1
     succeeded_count: int = 0
     failed_count: int = 0
+    started_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -31,3 +32,5 @@ class IJobRunner(Protocol):
     async def get_job(self, *, job_name: str) -> JobDefinition: ...
 
     async def get_execution(self, *, job_name: str, execution_id: str) -> JobExecution: ...
+
+    async def current_execution(self) -> JobExecution | None: ...
