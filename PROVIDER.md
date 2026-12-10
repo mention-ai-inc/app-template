@@ -78,7 +78,7 @@ never edit the shared file here.
 - **The control plane needs its own role.** `IJobRunner` starts a `manual_trigger_config` job through
   the ARM jobs API, which `Reader` does not permit, so `admin-identity` carries a custom role with
   exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. Operations defines it once
-  per environment resource group (`acme-production-job-operator`, `acme-feature-job-operator`),
+  per environment resource group (`<slug>-production-job-operator`, `<slug>-feature-job-operator`),
   because the CI identity cannot create role definitions.
 - **Backfills run as their own identity.** `admin-j-backfill` runs as `{env}admin-backfill`, which
   holds the Cosmos DB data role on the environment's database, Key Vault Secrets User and AcrPull,
