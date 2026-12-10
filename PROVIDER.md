@@ -100,5 +100,4 @@ never edit the shared file here.
   given none takes it from the branch and on `main` that is production:
   `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. A server or pool started on your
   machine, or a backend app's image run with `docker run`, takes the same two variables in its
-  environment; its stores then live in the process, so it needs no Cosmos DB, Service Bus, Key Vault or
-  sign-in.
+  environment; its stores then live in the process, so it needs no Cosmos DB, Service Bus or Key Vault.
