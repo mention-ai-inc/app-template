@@ -1,18 +1,13 @@
 import os
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import pytest
-from azure.core import MatchConditions
 from azure.cosmos import PartitionKey
 from azure.cosmos.aio import ContainerProxy
-from azure.cosmos.exceptions import (
-    CosmosAccessConditionFailedError,
-    CosmosResourceExistsError,
-    CosmosResourceNotFoundError,
-)
+from azure.cosmos.exceptions import CosmosResourceNotFoundError
 from azure_conformance import COSMOS_VARIABLES, skip_reason_for
+from mocks import LeaseContainer
 
 from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.leases import LEASE_EXPIRY, ChangeFeedLease, LeaseLostError
@@ -28,38 +23,6 @@ class Clock:
 
     def __call__(self) -> datetime:
         return self.time
-
-
-class LeaseContainer:
-    def __init__(self) -> None:
-        self.items: dict[str, dict[str, Any]] = {}
-        self.__version = 0
-
-    async def read_item(self, *, item: str, partition_key: str) -> dict[str, Any]:
-        assert partition_key == item
-        if item not in self.items:
-            raise CosmosResourceNotFoundError()
-        return dict(self.items[item])
-
-    async def create_item(self, *, body: dict[str, Any]) -> dict[str, Any]:
-        if body["id"] in self.items:
-            raise CosmosResourceExistsError()
-        return self.__store(body)
-
-    async def replace_item(
-        self, *, item: str, body: dict[str, Any], etag: str, match_condition: MatchConditions
-    ) -> dict[str, Any]:
-        assert match_condition == MatchConditions.IfNotModified
-        if item not in self.items:
-            raise CosmosResourceNotFoundError()
-        if self.items[item]["_etag"] != etag:
-            raise CosmosAccessConditionFailedError()
-        return self.__store(body)
-
-    def __store(self, body: dict[str, Any], /) -> dict[str, Any]:
-        self.__version += 1
-        self.items[body["id"]] = {**body, "_etag": f"etag-{self.__version}"}
-        return dict(self.items[body["id"]])
 
 
 def a_lease(container: LeaseContainer, clock: Clock, owner: str) -> ChangeFeedLease:

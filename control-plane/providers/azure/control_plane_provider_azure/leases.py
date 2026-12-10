@@ -68,6 +68,9 @@ class ChangeFeedLease:
             raise LeaseLostError(self.__lease_id)
         await self.__replace(continuation=continuation, owner=self.__owner, etag=self.__etag)
 
+    async def renew(self) -> None:
+        await self.record(self.continuation)
+
     async def release(self) -> None:
         if self.__etag is None:
             return

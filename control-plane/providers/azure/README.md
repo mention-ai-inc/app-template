@@ -127,6 +127,17 @@ returns a driver that receives from the queue or subscription, then replays the 
 arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handlers, dependencies,
 `publish_command_result` and the exception wrapping all run unchanged.
 
+**A trigger delivers its change feed in order, one page at a time.** The pool reads the feed in pages
+of 100 with `by_page()` and posts each item of the trigger's `documentType` to the trigger route.
+Once every item of a page is delivered it records that page's continuation token (the page
+iterator's `continuation_token`) in the lease, so progress is durable from the first page. A post
+that fails stops the batch: the pool logs an error naming the trigger, the item id and how many times
+in a row that item has failed, waits (twice the poll interval of 2 seconds per consecutive failure,
+at most 60 seconds, back to 2 once an item is delivered), and reads again from the last recorded
+page, so the items of the failed page that were delivered before it are sent again. Nothing parks
+or dead-letters a change: an item that never succeeds blocks its trigger, and everything after it,
+until the handler accepts it or someone intervenes, and the error log is how that shows.
+
 **A delivery's context is read back by the provider** (`docs/ports-and-adapters.md`, section 12).
 A listener's post is the flat `data`/`attributes`/`message_id`/`publish_time` body the driver builds;
 `ServiceBusEventBus.delivered_attributes` reads it with `ServiceBusMessageBody`, the model
