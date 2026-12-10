@@ -11,6 +11,7 @@ from logfire.testing import CaptureLogfire
 from pydantic import BaseModel
 from pytest_mock import MockerFixture
 
+from control_plane._testutils.deployables import a_service
 from control_plane._testutils.sentry import CapturingTransport
 from control_plane.logs import WITHHELD_WORDS, add_log_context
 from control_plane.presentation.api.app import (
@@ -31,6 +32,8 @@ from control_plane.presentation.withheld_words import (
 )
 from control_plane.providers.local.messaging import LocalEventBus
 
+A_SERVICE = a_service()
+
 SPOKEN = "the quarterly churn number is seventeen percent"
 
 
@@ -41,7 +44,9 @@ class Line(BaseModel):
 
 @pytest.fixture(autouse=True)
 def _component_environment(mocker: MockerFixture) -> None:  # pyright: ignore[reportUnusedFunction]
-    mocker.patch.dict(os.environ, {"SERVICE": "notes", "COMPONENT_TYPE": "server", "COMPONENT_NAME": "server-notes"})
+    mocker.patch.dict(
+        os.environ, {"SERVICE": A_SERVICE, "COMPONENT_TYPE": "server", "COMPONENT_NAME": f"server-{A_SERVICE}"}
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -236,12 +241,12 @@ async def test_a_marked_pool_entrypoint_keeps_the_words_it_loaded_out_of_logs_an
             {"summarize_note": marked(executor(handle))}
         ),
         ("listener", "/events/on_note_created"): listener_pool({"on_note_created": marked(listener(handle))}),
-        ("trigger", "/triggers/purge_notes"): trigger_pool({"purge_notes": marked(trigger(handle))}),
+        ("trigger", "/triggers/purge_widgets"): trigger_pool({"purge_widgets": marked(trigger(handle))}),
     }
     for (component_type, path), pool in pools.items():
         mocker.patch.dict(os.environ, {"COMPONENT_TYPE": component_type})
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=pool), base_url="http://test") as client:
-            response = await client.post(path, headers={"x-invoking-service": "notes"}, json={"message": {}})
+            response = await client.post(path, headers={"x-invoking-service": A_SERVICE}, json={"message": {}})
         assert response.status_code == 500
 
     logged = json.dumps([call.args for call in request_logger.mock_calls], default=str)

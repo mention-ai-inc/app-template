@@ -1,9 +1,8 @@
 # Remove the sample
 
 The scaffold's business logic is one sample service, `notes`, wired into every layer so that the
-whole pipeline is exercised on the first deploy. The kernel's tests, the provider tests, the admin
-seed and the surfaces use it as the service under test, so it cannot simply be deleted: each of
-those moves to a real service first. Follow this file top to bottom on one branch; at the end every
+whole pipeline is exercised on the first deploy. The admin seed, the golden documents and the surfaces are built on it, so it cannot simply be
+deleted: each of those moves to a real service first. Follow this file top to bottom on one branch; at the end every
 check is green and no code names `notes`.
 
 This file names what is the same for every language and cloud. Two companions, which a generated
@@ -18,8 +17,8 @@ product always has, carry the rest under the same section numbers:
 
 - **A real service is deployed.** Add it with `docs/add-service.md` (its `Service` member, its
   Terraform entry, a deploy) before removing anything here. The `Service` enum is never left
-  empty: the kernel's tests, the admin seed and the provider tests all need a service to run
-  against, and the sections below move them to that one. It is called `<new>` (`Service.<NEW>`)
+  empty: the kernel's and the providers' tests run against its first member
+  (`control_plane._testutils.deployables.a_service()`), and the admin seed needs a service to call. It is called `<new>` (`Service.<NEW>`)
   below.
 - **A real backfill exists**, if the product keeps backfills: the example is the note word count,
   and the backfill tests need a migration to run (section 6 of the language companion).
@@ -73,9 +72,9 @@ its files; an ignored `.venv` or build output left in `services/notes` does not 
 | --- | --- |
 | `control-plane/control_plane/domain/value_objects/common.py` | Remove `NOTES` from the `Service` enum. `<new>` is already there (section 0); `App` holds the backend apps, if any (`docs/add-app.md`). |
 | `control-plane/control_plane/infrastructure/persistence/storage.py` | Re-key the `Service.NOTES` entry of `SERVICE_BUCKETS` to `Service.<NEW>` when the new service uses the cache bucket, and remove it otherwise. Provider tests that build a bucket for a service follow it (section 4 of the provider companion). |
-| `control-plane/tests/` | `Service.NOTES` and the string `notes` are the service under test throughout: the port conformance suite (`CONFORMANCE_SERVICE` in `application/ports/conformance/providers.py`, and its event bus, identity and task queue tests), `domain/value_objects/test_common.py`, `infrastructure/test_idempotency.py`, the `presentation/` tests that set `SERVICE` or mint tokens, and `providers/local/test_document_store.py`. Switch every one to `<new>`; `git grep -l -i -w notes -- control-plane` lists them. |
+| `control-plane/tests/` | Nothing: the kernel's tests run against `a_service()` from `control_plane._testutils.deployables`, the first `Service` member, so they pass with whichever services the product declares. |
 | `control-plane/tests/fixtures/documents/note.json` | The golden stored-document shape of a note. Replace it with the first real aggregate's shape; the test that asserts it lives with the service that owns the aggregate (section 6 of the language companion). |
-| `control-plane/tests/fixtures/documents/{audit_event,command,event,outbound_message,task}.json` | `command.json` and `task.json` carry `notes` as `handled_by` (and the task as its invoking service), `audit_event.json` and `outbound_message.json` as the service, and the rest a note's ids and payloads. Once `NOTES` leaves the enum no kernel can parse a `notes` handler, so change them to `<new>` in the same commit, with every kernel's golden-document test. |
+| `control-plane/tests/fixtures/documents/{audit_event,command,event,outbound_message,task}.json` | The golden documents of the sample's `SummarizeNote` command and `NoteCreated` event, which the backend kernel's golden-document test produces and compares (section 4 of the language companion). Rebuild them from the new service's payloads in the same commit as that test. |
 
 Section 4 of `docs/remove-sample.language.md`: the notes value objects, events and commands in the
 backend's kernel, and the kernel tests that use `notes` as the service under test. Section 4 of

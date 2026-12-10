@@ -40,7 +40,7 @@ def test_group_is_recovered_from_execution_id() -> None:
 
 def test_unknown_execution_id_is_not_found() -> None:
     with pytest.raises(ApplicationError) as error:
-        group_for_execution("testnotes-j-other-abc12")
+        group_for_execution("testelsewhere-j-other-abc12")
 
     assert error.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
 

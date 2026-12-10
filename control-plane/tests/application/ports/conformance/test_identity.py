@@ -3,10 +3,13 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from control_plane._testutils.deployables import a_service
 from control_plane.application.ports.identity import IIdentity
 from control_plane.presentation.auth.tokens import verified_identity_claims
 
-SERVICE = "notes"
+A_SERVICE = a_service()
+
+SERVICE = A_SERVICE
 PAYLOAD: dict[str, Any] = {"sub": "conformance", "scope": "read"}
 AUDIENCE = "https://conformance.invalid"
 
