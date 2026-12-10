@@ -131,9 +131,10 @@ locals {
   triggers = merge([
     for service_name, components in var.services : {
       for trigger_name, trigger_config in lookup(components, "triggers", {}) : "${service_name}-${trigger_name}" => {
-        service_name = service_name
-        trigger_name = trigger_name
-        collection   = trigger_config.collection
+        service_name          = service_name
+        trigger_name          = trigger_name
+        collection            = trigger_config.collection
+        max_delivery_attempts = lookup(trigger_config, "max_delivery_attempts", 5)
       }
   }]...)
 
@@ -354,6 +355,7 @@ module "cosmos-change-feed-trigger" {
   service_name           = each.value.service_name
   trigger_name           = each.value.trigger_name
   collection             = each.value.collection
+  max_delivery_attempts  = each.value.max_delivery_attempts
 
   provisioned_throughput = local.is_production
   max_throughput         = var.cosmos_lease_max_throughput

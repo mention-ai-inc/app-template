@@ -44,6 +44,12 @@ never edit the shared file here.
   names a collection in the services `terraform.tfvars` (`publish_event = { collection = "events" }`),
   and `modules/cosmos-change-feed-trigger` turns it into the `documentType` the document store writes,
   `<env><service>_<collection>`, which is what the pool filters the container's change feed on.
+- **A failed delivery is held before it is abandoned.** An executor or listener post that fails is
+  kept under its renewed lock for 2 seconds after attempt 1, doubling to at most a minute, then
+  abandoned, so a short dependency outage does not spend every attempt at once. Service Bus counts
+  the deliveries and dead-letters at `max_task_attempts` / `max_delivery_attempts` as before; a crash
+  during the wait lets the lock expire and the message return
+  (`control-plane/providers/azure/README.md`).
 - **One replica reads each trigger's change feed.** A trigger's continuation lives in one lease
   document in its lease container, and a pool replica reads the feed only while it owns that lease:
   it takes the lease when it is free, released or not renewed for thirty seconds, renews it before
@@ -53,8 +59,18 @@ never edit the shared file here.
   replica stops after the item in flight and releases the lease so the next revision starts at once. The continuation is recorded after every
   delivered page of the feed, so delivery stays at least once: a takeover or a failed post resends
   only the page that was not recorded. A failed post is retried with a backoff capped at a minute and
-  an error log naming the trigger, the item and its consecutive failures; nothing parks a change, so
-  an item the handler never accepts blocks its trigger until someone intervenes.
+  an error log naming the trigger, the item and its consecutive failures.
+- **A change the handler keeps refusing is parked, not dropped.** After the trigger's
+  `max_delivery_attempts` consecutive failures of one version of an item (5 unless the trigger sets
+  it in the services `terraform.tfvars`, as executors and listeners do), the pool writes a parked
+  record (`trigger`, `itemId`, `item`, `failures`, `reason`, `parkedAt`) into the trigger's lease
+  container, logs an error, and delivers the items after it. The record is written before the
+  continuation moves past the item; if it cannot be written the trigger stays where it was and keeps
+  retrying. An operator finds parked changes by running
+  `SELECT * FROM c WHERE IS_DEFINED(c.parkedAt)` on `<service>-<trigger>-leases` in the portal's Data
+  Explorer, and replays one by saving the item named by `itemId` unchanged in the service's container
+  once the handler is fixed, then deleting the record (`control-plane/providers/azure/README.md`).
+  There is no replay tool.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
   `azure/login@v2` against the federated credentials in `modules/github-federation`. Entra matches a
   credential's subject exactly, so every subject is built from the operations configuration's

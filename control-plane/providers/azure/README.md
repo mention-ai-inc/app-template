@@ -82,7 +82,7 @@ operations join the earlier patch (a later `set` of a field wins, and the compos
 first etag either carried) or are applied to an earlier upsert's body. A patch cannot create an item,
 so `update_fields` of a document that is absent, or that the block itself deleted, raises
 `RESOURCE_NOT_FOUND` and the block writes nothing, as a Firestore commit that updates a deleted
-document fails (the `local` and AWS adapters instead recreate it holding only the updated fields). A filter, sort or cursor on `ttl` is translated to
+document fails; every provider does the same. A filter, sort or cursor on `ttl` is translated to
 `expiresAt`. An item written before this, with `ttl` as an ISO string, reads back as that instant and
 is converted to the native form the next time it is written; until then Cosmos does not expire it.
 
@@ -127,6 +127,22 @@ returns a driver that receives from the queue or subscription, then replays the 
 arrived into the same FastAPI app in-process over `httpx.ASGITransport`. Handlers, dependencies,
 `publish_command_result` and the exception wrapping all run unchanged.
 
+**A failed command or event waits before it is retried.** Service Bus redelivers an abandoned message
+at once, and `abandon_message` in the pinned `azure-servicebus` (7.15) takes no delay, so the driver
+holds a failed message before abandoning it: 2 seconds after attempt 1, doubling per attempt to at
+most 60 (2, 4, 8, 16, 32 seconds across the default 5 attempts), the attempt being the message's
+`delivery_count` plus one, as the route was told. Throughout, the message stays locked: the
+`AutoLockRenewer` it was registered with at receive renews its lock (queue locks are at most the
+300 seconds Service Bus allows, a listener's subscription lock is its `timeout_seconds`), well
+inside the renewer's one-hour ceiling. Nothing is re-sent and nothing is deferred, so
+`delivery_count` and the queue's or subscription's `max_delivery_count` keep counting real
+deliveries and the last attempt still dead-letters. If the process dies during the delay its lock
+expires and Service Bus redelivers the message with its count raised, as it does for a crash in the
+handler; a pool that is told to stop abandons a waiting message at once. A waiting message keeps its
+place among the pool's 8 concurrent deliveries, so an outage slows receiving rather than piling
+locked messages up. An abandon or completion that Service Bus refuses (its lock already lost) is
+logged, and the message comes back when its lock expires.
+
 **A trigger delivers its change feed in order, one page at a time.** The pool reads the feed in pages
 of 100 with `by_page()` and posts each item of the trigger's `documentType` to the trigger route.
 Once every item of a page is delivered it records that page's continuation token (the page
@@ -134,9 +150,39 @@ iterator's `continuation_token`) in the lease, so progress is durable from the f
 that fails stops the batch: the pool logs an error naming the trigger, the item id and how many times
 in a row that item has failed, waits (twice the poll interval of 2 seconds per consecutive failure,
 at most 60 seconds, back to 2 once an item is delivered), and reads again from the last recorded
-page, so the items of the failed page that were delivered before it are sent again. Nothing parks
-or dead-letters a change: an item that never succeeds blocks its trigger, and everything after it,
-until the handler accepts it or someone intervenes, and the error log is how that shows.
+page, so the items of the failed page that were delivered before it are sent again. The route is
+told no attempt: a trigger reads only the item, through `IDocumentChangeFeed`.
+
+**A change that keeps failing is parked.** After `max_delivery_attempts` consecutive failed posts of
+one version of one item (the trigger's routing entry; 5 unless the trigger sets it in the services
+`terraform.tfvars`, the budget `max_task_attempts` and `max_delivery_attempts` give executors and
+listeners), the pool upserts a parked record into the trigger's own lease container, logs an error
+naming the trigger, the item and the record, and reads the page again, skipping that version, so the
+items after it are delivered. The record's id is `parked-` and the SHA-256 of the item's `id` and
+`_lsn`, so parking the same version twice writes one record, and a later version of the item is
+delivered as usual. It holds `trigger`, `itemId`, `item` (the change as the feed delivered it),
+`failures`, `reason` (the last status or exception) and `parkedAt`. The upsert completes before the
+page's continuation is recorded; if Cosmos refuses it, the pool logs that it could not park the item,
+backs off, and keeps retrying the item without moving the continuation. The versions skipped are
+held in memory until that continuation is recorded, so a replica that restarts or takes the lease
+over in between delivers the item again, up to the budget, and parks it again onto the same record.
+
+The lease container needs no Terraform of its own for this: it already exists for every trigger
+(`modules/cosmos-change-feed-trigger`), every identity that runs the trigger already holds the data
+role on it, and clearing a feature environment empties it with every other container of the
+environment's database (`helpers/delete_feature_database.py`), as destroying the environment removes
+it. To find parked changes, open the lease container (`<service>-<trigger>-leases`, underscores as
+hyphens) in the portal's Data Explorer and run
+
+```
+SELECT * FROM c WHERE IS_DEFINED(c.parkedAt)
+```
+
+There is no replay tool. Once the handler is fixed, open the item named by `itemId` in the service's
+container and save it unchanged (Data Explorer's Update, or an upsert of the same body): the write
+puts it at the end of the change feed and the trigger delivers it again. If the item has been written
+since `parkedAt` (its `_lsn` is past the one in `item`), the trigger has already delivered the later
+version and there is nothing to replay. Then delete the parked record.
 
 While a batch is being delivered the pool renews the lease every 10 seconds, under its etag, so a
 handler that runs longer than the lease's 30-second expiry does not let another replica take over.
