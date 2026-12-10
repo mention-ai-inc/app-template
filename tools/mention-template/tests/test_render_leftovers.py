@@ -16,6 +16,7 @@ LAUNCHER_NAMES = re.compile(r"mention[-_]template", re.IGNORECASE)
 ALLOWED = (
     "tools/mention-template/**",
     "infrastructure/cli/_helpers/project_setup.py",
+    "infrastructure/cli/provider/project.json",
     "infrastructure/cli/tests/test_project_setup.py",
     "infrastructure/cli/tests/test_project_exports.py",
     setup.STATE,
