@@ -11,6 +11,7 @@ from control_plane.application.ports.documents import (
     ArrayRemove,
     ArrayUnion,
     DocumentID,
+    FieldUpdate,
     Increment,
     Primitive,
     QueryFilter,
@@ -175,6 +176,32 @@ class TestFieldWrites:
         await simple_store.field_set(document_id=seeded["before"], field="name", value="after")
 
         assert (await simple_store.get(document_id=seeded["before"])).name == "after"
+
+    async def test_field_set_of_an_absent_document_is_not_found_and_creates_nothing(
+        self, simple_store: SimpleStore
+    ) -> None:
+        with pytest.raises(ApplicationError) as exc_info:
+            await simple_store.field_set(document_id=DocumentID("absent"), field="name", value="after")
+
+        assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
+        assert await simple_store.exists(document_id=DocumentID("absent")) is False
+
+    @pytest.mark.parametrize(
+        ("field", "update"),
+        [
+            pytest.param("name", "after", id="value"),
+            pytest.param("counter", Increment(1), id="increment"),
+            pytest.param("tags", ArrayUnion(["x"]), id="array_union"),
+        ],
+    )
+    async def test_mutate_fields_of_an_absent_document_is_not_found_and_creates_nothing(
+        self, simple_store: SimpleStore, field: str, update: FieldUpdate
+    ) -> None:
+        with pytest.raises(ApplicationError) as exc_info:
+            await simple_store.mutate_fields(document_id=DocumentID("absent"), field_updates={field: update})
+
+        assert exc_info.value.error_type == ApplicationErrorType.RESOURCE_NOT_FOUND
+        assert await simple_store.exists(document_id=DocumentID("absent")) is False
 
     async def test_set_merge_leaves_untouched_fields_alone(self, simple_store: SimpleStore) -> None:
         seeded = await _seed(simple_store, ("original",))
