@@ -188,8 +188,9 @@ gh run watch <id>
 
 The demo leg applies services terraform (and MCP and admin terraform for the surfaces project.json
 enables), then runs `m deploy-changes`: only the services and backend apps changed since the last
-complete demo deploy, every one when `library/` or `control-plane/` changed. It deploys web and MCP
-when they are enabled, and admin when it is. Report what actually deployed from the run log rather than from the plan.
+complete demo deploy, every one when `library/` or `control-plane/` changed, and web or MCP, when
+enabled, only when their files changed. It then deploys admin when it is enabled, whether or not it
+changed. The workflow's own web and MCP steps run only on a manual dispatch. Report what actually deployed from the run log rather than from the plan.
 
 If the branch has backfills, they have **not** run on demo, and until they do a schema change leaves
 demo broken — new code reading unmigrated documents. Ask whether to run them there. From a **current
