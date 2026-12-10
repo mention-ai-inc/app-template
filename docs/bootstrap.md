@@ -189,7 +189,10 @@ Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to 
 resources. It clears the environment's Clerk metadata first with the feature `CLERK_SECRET_KEY`, which
 it reads from `feature/CLERK_SECRET_KEY` in Secrets Manager the same way locally and in the Destroy
 Feature Environment workflow (a value already in the environment, such as one in `.env`, is used
-instead). If removing an optional surface, destroy it before disabling it in project.json so its state
+instead). Clerk keeps each environment's metadata under the environment's own key, and clearing
+removes only that key from every organization and membership; the organizations and test users
+themselves are shared by every feature environment in the development instance, so they stay. If
+removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
 storage are not removed by feature cleanup.
 
