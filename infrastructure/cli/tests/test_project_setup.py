@@ -440,3 +440,42 @@ def test_a_service_missing_from_the_deployment_declarations_blocks(product: Path
 
 def test_without_the_cloud_hook_there_is_no_declaration_check(product: Path) -> None:
     assert setup.deployment_declarations(product) == []
+
+
+def _cloud_check(product: Path, capsys: pytest.CaptureFixture[str], **declared: object) -> dict[str, str]:
+    metadata = setup.load(product / setup.PROVIDER)
+    metadata["checks"] = [{"name": "cloud-account", "requires": [], "remedy": "Sign in", "stage": "cloud", **declared}]
+    setup.save(product / setup.PROVIDER, metadata)
+    capsys.readouterr()
+    with patch.object(setup, "provider_diagnostics", return_value=[]):
+        setup.doctor(product, "cloud", True)
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    return next(check for check in checks if check["check"] == "cloud-account")
+
+
+def test_a_failed_cloud_check_reports_the_command_s_own_error_beside_its_remedy(
+    product: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    check = _cloud_check(
+        product, capsys, command=["sh", "-c", "echo 'The config profile (product) could not be found' >&2; exit 255"]
+    )
+
+    assert check["status"] == "blocked"
+    assert check["detail"].startswith("Sign in. ")
+    assert "The config profile (product) could not be found" in check["detail"]
+
+
+def test_a_cloud_check_answering_for_another_account_names_both(
+    product: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    check = _cloud_check(product, capsys, command=["echo", "999999999999"], equals="{account}")
+
+    assert check["status"] == "blocked"
+    assert "'999999999999'" in check["detail"]
+    assert "'123456789012'" in check["detail"]
+
+
+def test_a_passing_cloud_check_passes(product: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    check = _cloud_check(product, capsys, command=["echo", "123456789012"], equals="{account}")
+
+    assert check["status"] == "pass"
