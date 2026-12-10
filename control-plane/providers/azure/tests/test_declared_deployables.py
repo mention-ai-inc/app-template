@@ -54,7 +54,7 @@ services = {
       }
     }
     servers  = { rest = {} }
-    triggers = { publish_event = { document_type = "events" } }
+    triggers = { publish_event = { collection = "events" } }
   }
   "billing" = {}
 }

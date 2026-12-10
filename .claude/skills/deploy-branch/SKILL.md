@@ -19,10 +19,10 @@ work around a bad token.
 You also need an Azure sign-in that can apply Terraform. `az account show` proves it;
 `infrastructure/cli/provider/envrc` sets the subscription and tenant. Everything CI does is Entra
 federated credentials through `azure/login@v2` — there are no client secrets anywhere, and you should
-never create one. Deploys sign in as the `GitHub Actions CI` identity, scoped to the production and
-feature resource groups; operations Terraform signs in as the `Terraform` identity, Owner on the
-subscription, only in the Deployment workflow's `operations` job, which waits for a reviewer of the
-`operations` GitHub environment.
+never create one. Deploys sign in as the `Acme GitHub Actions CI` identity, scoped to the production and
+feature resource groups; operations Terraform signs in as the `Acme Terraform` identity, Owner on the
+subscription, only in the Deployment workflow's `operations` job, which the `operations` GitHub
+environment limits to `main` and, where the repository's plan offers required reviewers, holds for one.
 
 Production needs no separate go-ahead: invoking this skill is the approval, and the run continues
 through section 7 without stopping to ask. Stop only when something earlier failed or when the plan
@@ -325,9 +325,10 @@ Notes that bite:
 - `terraform_operations=true` applies operations terraform — shared infrastructure, and the
   subscription's only Container App Environments, Cosmos DB accounts, Service Bus namespaces,
   registry and DNS zone live in it. Confirm with the user before including it even if the diff
-  implies it. It runs in the `operations` job as the subscription-Owner `Terraform` identity, which
-  waits for a required reviewer of the `operations` GitHub environment to approve it; the deploy job
-  starts once it has applied.
+  implies it. It runs in the `operations` job as the subscription-Owner `Acme Terraform` identity, which
+  waits for a required reviewer of the `operations` GitHub environment when the environment has one
+  (GitHub offers them on public repositories and on Enterprise); the deploy job starts once it has
+  applied.
 - A branch that makes a deploy configuration assign a role it did not assign before, or that changes
   what operations outputs, needs operations applied first: the CI identity may assign only the roles
   `deploy_assigned_roles` in `modules/permissions` lists, and that list reaches its role condition

@@ -1,10 +1,18 @@
+import json
+import re
 from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from control_plane_provider_azure import jobs
 from control_plane_provider_azure.jobs import (
+    JOB_CONTAINER_NAME,
+    ContainerAppJobRunner,
     _as_job_execution,  # pyright: ignore[reportPrivateUsage]
     _execution_name_of,  # pyright: ignore[reportPrivateUsage]
 )
@@ -21,7 +29,7 @@ def _execution(*, status: str) -> dict[str, Any]:
             "status": status,
             "startTime": "2026-07-26T10:00:05Z",
             "endTime": "2026-07-26T10:01:00Z",
-            "template": {"containers": [{"name": "app", "args": ARGS}]},
+            "template": {"containers": [{"name": "job", "args": ARGS}]},
         },
     }
 
@@ -77,3 +85,91 @@ class TestExecutionDetail:
 
         assert execution.started_at == datetime(2026, 7, 26, 10, 0, 5, tzinfo=UTC)
         assert execution.completed_at == datetime(2026, 7, 26, 10, 1, tzinfo=UTC)
+
+
+JOB_MODULE = (
+    Path(__file__).parents[4] / "infrastructure/terraform/modules/container-app-job/azurerm_container_app_job.tf"
+)
+JOB_DEFINITION = {
+    "properties": {
+        "template": {
+            "containers": [
+                {
+                    "name": "job",
+                    "image": "operations0000.azurecr.io/admin@sha256:abc",
+                    "command": ["backfill"],
+                    "env": [{"name": "FEATURE_ENVIRONMENT", "value": "test"}],
+                    "resources": {"cpu": 0.5, "memory": "1Gi"},
+                    "probes": [],
+                    "volumeMounts": [],
+                }
+            ]
+        }
+    }
+}
+
+
+def _job_path(name: str, /) -> str:
+    return f"/jobs/{name}"
+
+
+class _Credential:
+    async def get_token(self, *_scopes: str) -> SimpleNamespace:
+        return SimpleNamespace(token="token")
+
+
+@pytest.fixture
+def arm(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json=JOB_DEFINITION)
+        return httpx.Response(202, json={"name": EXECUTION_ID})
+
+    transport = httpx.MockTransport(handle)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(jobs.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    monkeypatch.setattr(jobs.AzureClients, "credential", lambda: _Credential())
+    monkeypatch.setattr(jobs, "arm_endpoint", lambda: "https://management.example")
+    monkeypatch.setattr(jobs, "job_resource_path", _job_path)
+    return requests
+
+
+class TestStart:
+    async def test_a_start_overrides_the_jobs_own_container_with_its_arguments(self, arm: list[httpx.Request]) -> None:
+        execution = await ContainerAppJobRunner().run_job(job_name=JOB_NAME, args=ARGS)
+
+        start = arm[-1]
+        assert execution == EXECUTION_ID
+        assert start.url.path == f"/jobs/{JOB_NAME}/start"
+        assert json.loads(start.content) == {
+            "containers": [
+                {
+                    "name": "job",
+                    "image": "operations0000.azurecr.io/admin@sha256:abc",
+                    "command": ["backfill"],
+                    "env": [{"name": "FEATURE_ENVIRONMENT", "value": "test"}],
+                    "resources": {"cpu": 0.5, "memory": "1Gi"},
+                    "args": ARGS,
+                }
+            ]
+        }
+
+    async def test_a_job_without_its_container_is_not_found(
+        self, arm: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(JOB_DEFINITION["properties"]["template"], "containers", [{"name": "app"}])
+
+        with pytest.raises(InfrastructureError) as error:
+            await ContainerAppJobRunner().run_job(job_name=JOB_NAME, args=ARGS)
+
+        assert error.value.error_type == InfrastructureErrorType.NOT_FOUND_ERROR
+        assert all(request.method == "GET" for request in arm)
+
+    def test_the_container_name_is_the_one_the_job_module_declares(self) -> None:
+        declared = re.search(r'container \{\s*name\s*=\s*"([^"]+)"', JOB_MODULE.read_text())
+
+        assert declared is not None
+        assert declared.group(1) == JOB_CONTAINER_NAME

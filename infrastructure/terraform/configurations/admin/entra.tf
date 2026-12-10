@@ -73,7 +73,7 @@ resource "azapi_resource" "admin-built-in-auth" {
 
       login = {
         tokenStore = {
-          enabled = true
+          enabled = false
         }
       }
     }

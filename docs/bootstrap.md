@@ -36,14 +36,20 @@ that follows the rules below but names nothing of yours.
    Service Bus namespace at least 6, a storage account 3 to 24 including `tf`, a registry at least 5.
    `m configure-project` refuses a value outside them. Run `m configure-project -- --apply`; from then on
    this guide shows your names.
-3. Create the operations resource group `operations-0000` in the deployment region. It is the
-   only resource group Terraform treats as pre-existing (`data "azurerm_resource_group" "operations"`);
+3. Register the resource providers section 2 lists (`az provider register --namespace <name>`, then
+   wait for `az provider show --namespace <name> --query registrationState` to say `Registered`). A
+   new subscription has even `Microsoft.Storage` unregistered, and the next step fails with
+   `SubscriptionNotFound` until it is. Then create the operations resource group `operations-0000`
+   in the deployment region. It is the only resource group Terraform treats as pre-existing (`data "azurerm_resource_group" "operations"`);
    the production and feature groups are created by the first apply.
 4. Create a storage account named `operations0000tf` in that group, with a blob container named
-   `terraform-state`. Turn on versioning and blob soft delete, turn off public blob access, and leave
-   shared-key access enabled **or** grant yourself Storage Blob Data Contributor on it — the backend
-   is configured with `use_azuread_auth = true`, so it authenticates as you, not with a key. State
-   locking uses blob leases; there is no separate lock table to create.
+   `terraform-state`. Turn on versioning and blob soft delete, turn off public blob access, and grant
+   yourself **Storage Blob Data Contributor** on the `terraform-state` container. The backend is
+   configured with `use_azuread_auth = true`, so it reads and writes state as you through the data
+   plane and never uses the account key: Owner alone gets `AuthorizationPermissionMismatch`, and
+   leaving shared-key access enabled does not help. Disable shared-key access. State locking uses
+   blob leases; there is no separate lock table to create. `m doctor -- --stage cloud` reads the
+   container's blobs the same way.
 5. Grant yourself, for the first apply only, roles that Owner does not imply because they are
    data-plane rather than control-plane: **Key Vault Secrets Officer** and **Key Vault Crypto Officer**
    at the subscription scope. Terraform writes secrets and creates the per-service signing keys through
@@ -53,22 +59,33 @@ that follows the rules below but names nothing of yours.
    **object id**. Azure role assignments address principals by object id, and an assignment to one
    that does not exist fails the first apply half way through. The GitHub repository and the domain
    come from `github_repository` and `domain`. Apply the configuration again.
+7. Set `github_subject_prefix` in `infrastructure/terraform/configurations/operations/terraform.tfvars`
+   to what `m github-subject-prefix` prints: the `sub_claim_prefix` GitHub reports for the repository
+   (`gh api repos/<owner>/<repo>/actions/oidc/customization/sub`). Entra matches a federated
+   credential's subject exactly, and a new repository issues immutable subjects,
+   `repo:<owner>@<owner id>/<repo>@<repo id>`; with the `repo:<owner>/<repo>` configure-project writes
+   left in place, every workflow's `azure/login` fails with `AADSTS700213`. It is the one identifier
+   you edit by hand, because only GitHub knows it. A repository whose prefix changes needs operations
+   applied again from a laptop before CI can sign in.
 
 ## 2. Quotas and registrations
 
 Raise or check these before the first real deploy, not after it fails:
 
 - **Resource providers.** A new subscription has most of them unregistered. Register
-  `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.DocumentDB`, `Microsoft.ServiceBus`,
-  `Microsoft.Cache`, `Microsoft.KeyVault`, `Microsoft.OperationalInsights`, `Microsoft.Cdn` and
-  `Microsoft.Network` with `az provider register --namespace <name>`. Registration is asynchronous and
-  the first apply fails outright against an unregistered provider.
+  `Microsoft.Storage`, `Microsoft.ManagedIdentity`, `Microsoft.App`, `Microsoft.ContainerRegistry`,
+  `Microsoft.DocumentDB`, `Microsoft.ServiceBus`, `Microsoft.Cache`, `Microsoft.KeyVault`,
+  `Microsoft.OperationalInsights`, `Microsoft.Cdn` and `Microsoft.Network` with
+  `az provider register --namespace <name>` before section 1, step 3. Registration is asynchronous,
+  and the state account and the first apply fail outright against an unregistered provider.
 - **Container Apps cores** in the deployment region. The default is small enough that one feature
   environment plus production exhausts it.
 - **Cosmos DB accounts per subscription**, which defaults to 50 but counts the serverless feature
   account as one of them.
-- The `containerapp` extension for the CLI. `infrastructure/cli/provider/envrc` installs it on
-  `direnv allow`, and every deployment script re-checks, but CI installs it explicitly.
+- The `containerapp` extension for the CLI. Shell activation does not install it: the deploy scripts
+  and the admin and MCP Terraform runs install it when it is missing, CI workflows install it
+  explicitly, and `m doctor -- --stage cloud` reports whether it is there. Install it yourself with
+  `az extension add --name containerapp` to run other `az containerapp` commands.
 
 ## 3. Domain
 
@@ -88,7 +105,10 @@ az account set --subscription "$AZURE_SUBSCRIPTION_ID"
 ```
 
 `infrastructure/cli/provider/envrc` sets the region, subscription and tenant, and points Terraform's
-`ARM_*` variables at the same values; `az` must be on `PATH` (`PROVIDER_REQUIRED_PACKAGES` warns if it
+`ARM_*` variables at the same values. The `m` targets call `az` without `--subscription`, so they act
+on the CLI's default subscription: `az account set` makes it the configured one, and doctor checks that
+it is. To leave your default alone, point `AZURE_CONFIG_DIR` at a copy of `~/.azure` for this product.
+`az` must be on `PATH` (`PROVIDER_REQUIRED_PACKAGES` warns if it
 is not). You also need Docker with `buildx`, because images build locally and push straight to the
 container registry.
 
@@ -103,7 +123,7 @@ This creates the production and feature resource groups, the container registry,
 the three storage accounts and the `static-assets` container, the two Service Bus namespaces, the two
 Cosmos DB accounts, the two Log Analytics workspaces and Container App Environments, the two Front Door
 profiles, the DNS zone, the engineers' role assignments, the job-operator roles, admin's two Entra ID
-applications and their sign-in secrets, and the `GitHub Actions CI` and `Terraform` Entra ID
+applications and their sign-in secrets, and the `Acme GitHub Actions CI` and `Acme Terraform` Entra ID
 applications with their GitHub federated credentials and roles. Operations always applies in the
 `default` workspace; the target does not take a feature environment.
 
@@ -111,7 +131,9 @@ The apply prints the resource group ids, both Container App Environment ids, the
 and the `github_actions_client_id` and `terraform_client_id` that CI needs (section 8). Nothing
 downstream needs copying by hand — the other configurations read them through `terraform_remote_state`.
 `infrastructure/terraform/configurations/operations/README.md` lists both identities' roles, and the
-Microsoft Graph permission the `Terraform` application needs, which you grant by hand after this apply.
+Microsoft Graph steps a tenant administrator takes by hand after this apply: consenting to the
+`Acme Terraform` application's `Application.ReadWrite.OwnedBy` and making its service principal an owner
+of the four applications operations creates.
 List the feature environments whose admin staff sign in to in `admin_feature_environments` of the
 operations `terraform.tfvars` (`demo` by default) before enabling admin there.
 
@@ -154,8 +176,14 @@ m doctor -- --stage demo
 
 Terraform validates the complete configuration and permissions; doctor checks prerequisites and read-only
 access, not every cloud permission. Deploy only after requesting/reviewing the infrastructure changes.
-The create command deploys configured surfaces, stops on failed commands, and limits health polling to ten
-minutes. Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
+The create command builds every image the registry lacks before Terraform creates the apps that name it,
+deploys configured surfaces, stops on failed commands, and prints the API and web addresses. A first
+create takes about an hour: Azure Cache for Redis takes about 35 minutes to create, and a new Front Door
+endpoint about 20 minutes to serve its routes, so health polling waits up to thirty minutes
+(`HEALTH_TIMEOUT_SECONDS`). Running it again after a failure is safe: a Container App whose first
+revision failed is left in Azure outside Terraform's state, and the services apply deletes it in a
+feature environment before its next attempt (never in production, where it stops and names the app).
+Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
 
 A backend app a product adds under `apps/` goes in the `apps` map of the services `terraform.tfvars`,
 beside `services`, before its first `m deploy-<app>`.
@@ -165,25 +193,31 @@ beside `services`, before its first `m deploy-<app>`.
 CI signs in as two identities, neither with a client secret:
 
 - Set the repository variables `AZURE_CLIENT_ID` to `github_actions_client_id`, and `AZURE_TENANT_ID`
-  and `AZURE_SUBSCRIPTION_ID`. Every workflow job signs in as this `GitHub Actions CI` identity, which
+  and `AZURE_SUBSCRIPTION_ID`. Every workflow job signs in as this `Acme GitHub Actions CI` identity, which
   holds roles in the production and feature resource groups and a few narrow ones beside them, and
   nothing on the subscription. Its federated subjects are this repository's `main` branch and its pull
-  requests, so they must match your exact repository.
-- Create a GitHub environment named `operations` with required reviewers and deployment branches
-  limited to `main`, and give it the variable `AZURE_OPERATIONS_CLIENT_ID` set to `terraform_client_id`.
-  The `Terraform` identity holds Owner on the subscription and federates only that environment; the
-  Deployment workflow's `operations` job, run when a dispatch ticks `terraform_operations`, is the only
-  job that uses it, and waits for a reviewer.
+  requests under `github_subject_prefix` (section 1, step 7), so they match your exact repository.
+- Create a GitHub environment named `operations` with deployment branches limited to `main` and, where
+  the plan allows it, required reviewers, and give it the variable `AZURE_OPERATIONS_CLIENT_ID` set to
+  `terraform_client_id`. The `Acme Terraform` identity holds Owner on the subscription and federates
+  only that environment; the Deployment workflow's `operations` job, run when a dispatch ticks
+  `terraform_operations`, is the only job that uses it. GitHub offers required reviewers on a private
+  repository only on GitHub Enterprise (on Free and Team plans it answers `422`), and on any public
+  repository. Without them, the branch policy is the only guard: anyone who can merge to `main` or
+  dispatch the Deployment workflow from it can run as subscription Owner. Then either keep
+  `AZURE_OPERATIONS_CLIENT_ID` unset and apply operations from a laptop, or limit who can push to
+  `main` with a branch ruleset.
 
 The CI identity also reads production Cosmos DB, through a Data Reader role operations Terraform
 grants, for the pull-request `validate-schemas` check. That check runs the pull request's own code
 with that identity, for branches of this repository only: anyone who can push a branch can read
 production data through it. `PROVIDER.md` describes moving it behind a protected GitHub environment
 with an identity of its own. Backfills do not run as the CI identity: see `backfill_operators` in
-`PROVIDER.md`. Install the containerapp CLI extension manually before deployment; shell activation no
-longer installs it implicitly.
+`PROVIDER.md`.
 
-`GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
+The feature-environment workflows read Clerk's secret key from the feature vault's `CLERK-SECRET-KEY`
+as the CI identity, so the repository holds no Clerk secret. `GEMINI_API_KEY` is needed by integration
+tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 
 PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
@@ -191,7 +225,25 @@ an explicit Deployment workflow dispatch: configure the production Clerk publish
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.
 
-## 9. Optional surfaces and cleanup
+## 9. Running admin from a laptop
+
+`m admin` starts admin's jobs with your own Azure sign-in and needs settings only Terraform knows: the
+resource group, the Log Analytics workspace id and the Cosmos DB endpoint and database. A backfill run
+without `--organization-id` also writes one audit record per Clerk organization, so it needs the
+environment's Clerk secret key, which `m environment-settings` never prints:
+
+```sh
+eval "$(m environment-settings)"
+export CLERK_SECRET_KEY="$(az keyvault secret show --vault-name feature-0000-kv --name CLERK-SECRET-KEY --query value --output tsv)"
+m admin -- backfill list
+m admin -- backfill run <backfill-name>
+```
+
+Use the production vault `production-0000-kv` from a `main` checkout. Without the settings `m admin`
+stops with `AZURE_LOG_ANALYTICS_WORKSPACE_ID is not set`; without the Clerk key a run fails after it has
+started the job, with nothing audited. `PROVIDER.md` lists the roles an operator holds.
+
+## 10. Optional surfaces and cleanup
 
 Enable admin, MCP, mobile, Sentry, or Logfire in project.json when needed, supply their credentials, then
 run configure-project and deployment for the enabled surfaces. MCP also needs Clerk OAuth configuration;
@@ -200,7 +252,36 @@ mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabl
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
 resources. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
-storage are not removed by feature cleanup. Review the operations destroy plan separately, preserve any
-state needed for recovery, and remove the state bucket/container last through the cloud console.
+storage are not removed by feature cleanup.
+
+To take the whole product down, after production's web, MCP, admin and services configurations and
+every feature environment are destroyed:
+
+1. Remove the NS records that delegate `domain` to the operations DNS zone (section 3), at the
+   registrar or in the parent zone.
+2. `m terraform-plan-destroy-operations` shows the destroy plan. Review it. It lists the `Acme Terraform`
+   application, its service principal, federated credential and role assignments, which the next step
+   keeps.
+3. `CONFIRM_DESTROY_OPERATIONS=<subscription_id> m destroy-operations` takes the Terraform
+   identity out of Terraform's state (it stays in Entra ID with Owner on the subscription), then
+   destroys everything else operations created. Because that identity and its state role survive, the
+   run can always write its state back, whether it runs as that identity or as you; if it stops part
+   way, run it again and it resumes. Run as yourself, it needs Owner and the state role of section 1,
+   step 4, not the engineers' role on the operations group it deletes. A plain
+   `run-terraform -f operations -o destroy` is refused.
+4. What Azure keeps after the destroy: the operations and production vaults have purge protection, so
+   they stay soft-deleted for 90 days and their names cannot be used again until then
+   (`az keyvault list-deleted`); the feature vault is purged on destroy. Deleted Entra applications wait
+   30 days in the directory's deleted items (`az ad app list-deleted`), where
+   `az rest --method DELETE --url https://graph.microsoft.com/v1.0/directory/deletedItems/<id>` removes
+   one for good. Log Analytics workspaces stay recoverable for 14 days.
+5. By hand, last: list and delete the Terraform identity's role assignments
+   (`az role assignment list --assignee <terraform_client_id> --all`, then `az role assignment delete
+   --ids ...`), then the application (`az ad app delete --id <terraform_client_id>`, which deletes its
+   service principal and Graph permission with it); the two Key Vault roles you gave yourself on the
+   subscription in section 1, step 5; and finally the operations resource group `operations-0000`
+   (`az group delete`), which deletes the state storage account `operations0000tf` with every state
+   version and the container role you hold on it. Delete the repository's `AZURE_*` variables and the
+   `operations` environment in GitHub.
 
 Fresh-account deployment and cleanup on this cloud are unverified until a dated walkthrough is recorded.

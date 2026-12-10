@@ -61,3 +61,23 @@ def test_every_operations_compact_name_the_rule_allows_makes_a_registry_and_a_st
 def test_every_environment_compact_name_the_rule_allows_makes_a_storage_account(field: str) -> None:
     assert STORAGE_ACCOUNT_NAME.fullmatch(shortest(field))
     assert STORAGE_ACCOUNT_NAME.fullmatch(longest(field))
+
+
+CHECKS: dict[str, dict[str, Any]] = {
+    check["name"]: check
+    for check in json.loads((REPOSITORY / "infrastructure/cli/provider/project.json").read_text())["checks"]
+}
+
+
+def test_doctor_checks_the_subscription_az_defaults_to_because_the_targets_pass_none() -> None:
+    check = CHECKS["azure-account"]
+
+    assert "--subscription" not in check["command"]
+    assert check["equals"] == "{subscription_id}"
+
+
+def test_doctor_checks_the_state_by_reading_its_blobs_as_terraform_does() -> None:
+    command = CHECKS["terraform-state"]["command"]
+
+    assert command[:4] == ["az", "storage", "blob", "list"]
+    assert command[command.index("--auth-mode") + 1] == "login"

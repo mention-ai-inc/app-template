@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import httpx
+from azure.cosmos.aio import ContainerProxy
 from azure.servicebus import ServiceBusReceivedMessage, ServiceBusSubQueue
 from azure.servicebus.aio import AutoLockRenewer, ServiceBusReceiver
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from control_plane.logs import SIMPLE_LOGGER_NAME
 from control_plane.presentation.api.environment import ComponentType
 from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.documents import DOCUMENT_TYPE_FIELD
+from control_plane_provider_azure.leases import ChangeFeedLease, LeaseLostError
 from control_plane_provider_azure.messaging import DELIVERY_COUNT_HEADER, HEADERS_PROPERTY, PARAMS_PROPERTY
 from control_plane_provider_azure.settings import (
     CHANGE_FEED_TRIGGERS_JSON,
@@ -32,7 +34,6 @@ MAX_LOCK_RENEWAL_SECONDS = 3600
 RECEIVE_WAIT_SECONDS = 5
 CHANGE_FEED_POLL_SECONDS = 2
 DRAIN_TIMEOUT_SECONDS = 30
-CONTINUATION_FIELD = "continuation"
 
 logger = logging.getLogger(SIMPLE_LOGGER_NAME)
 
@@ -334,46 +335,49 @@ class AzurePoolDriver:
         self, *, client: httpx.AsyncClient, source: ChangeFeedSource, stopping: asyncio.Event
     ) -> None:
         container = AzureClients.container(source.container_name)
-        continuation = await self.__read_continuation(source)
-
-        while not stopping.is_set():
-            feed = (
-                container.query_items_change_feed(continuation=continuation)
-                if continuation is not None
-                else container.query_items_change_feed(start_time="Beginning")
-            )
-
-            delivered = 0
-            async for item in feed:
-                if item.get(DOCUMENT_TYPE_FIELD) != source.document_type:
-                    continue
-                response = await client.post(source.path, json=item)
-                if not response.is_success:
-                    logger.error(f"{source.route_name} returned {response.status_code}; the change feed will retry")
-                    break
-                delivered += 1
-            else:
-                continuation = cast(
-                    str | None, container.client_connection.last_response_headers.get("etag", continuation)
-                )
-                await self.__write_continuation(source, continuation=continuation)
-
-            if delivered == 0:
-                await asyncio.sleep(CHANGE_FEED_POLL_SECONDS)
-
-    async def __read_continuation(self, source: ChangeFeedSource, /) -> str | None:
-        leases = AzureClients.container(source.lease_container_name)
-        items = [
-            item
-            async for item in leases.query_items(
-                query="SELECT * FROM c WHERE c.id = @id", parameters=[{"name": "@id", "value": source.route_name}]
-            )
-        ]
-        return cast(str | None, items[0].get(CONTINUATION_FIELD)) if items else None
-
-    async def __write_continuation(self, source: ChangeFeedSource, /, *, continuation: str | None) -> None:
-        if continuation is None:
-            return
-        await AzureClients.container(source.lease_container_name).upsert_item(
-            body={"id": source.route_name, CONTINUATION_FIELD: continuation}
+        lease = ChangeFeedLease(
+            container=AzureClients.container(source.lease_container_name), lease_id=source.route_name
         )
+
+        try:
+            while not stopping.is_set():
+                if not lease.held and not await lease.acquire():
+                    await asyncio.sleep(CHANGE_FEED_POLL_SECONDS)
+                    continue
+                try:
+                    delivered = await self.__deliver_changes(
+                        client=client, container=container, source=source, lease=lease
+                    )
+                except LeaseLostError:
+                    logger.info(f"{source.route_name} lost its change feed lease to another replica")
+                    continue
+                if delivered == 0:
+                    await asyncio.sleep(CHANGE_FEED_POLL_SECONDS)
+        finally:
+            await lease.release()
+
+    async def __deliver_changes(
+        self, *, client: httpx.AsyncClient, container: ContainerProxy, source: ChangeFeedSource, lease: ChangeFeedLease
+    ) -> int:
+        continuation = lease.continuation
+        feed = (
+            container.query_items_change_feed(continuation=continuation)
+            if continuation is not None
+            else container.query_items_change_feed(start_time="Beginning")
+        )
+
+        delivered = 0
+        async for item in feed:
+            if item.get(DOCUMENT_TYPE_FIELD) != source.document_type:
+                continue
+            response = await client.post(source.path, json=item)
+            if not response.is_success:
+                logger.error(f"{source.route_name} returned {response.status_code}; the change feed will retry")
+                await lease.record(continuation)
+                return delivered
+            delivered += 1
+
+        await lease.record(
+            cast(str | None, container.client_connection.last_response_headers.get("etag", continuation))
+        )
+        return delivered

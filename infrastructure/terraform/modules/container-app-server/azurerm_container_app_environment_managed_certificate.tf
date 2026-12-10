@@ -6,8 +6,5 @@ resource "azurerm_container_app_environment_managed_certificate" "server" {
   subject_name                 = var.custom_domain_fqdn
   domain_control_validation    = "CNAME"
 
-  depends_on = [
-    azurerm_dns_cname_record.server,
-    azurerm_dns_txt_record.server-domain-verification,
-  ]
+  depends_on = [azurerm_container_app_custom_domain.server]
 }

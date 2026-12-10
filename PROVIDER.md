@@ -40,24 +40,40 @@ never edit the shared file here.
   a Terraform workspace whose name prefixes the resources it creates.
 - **Pools pull.** Service Bus has no push delivery, so a pool receives from its queue or subscription
   and replays the request into its own FastAPI app in process. `SERVICE_BUS_QUEUES_JSON`,
-  `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources.
+  `SERVICE_BUS_SUBSCRIPTIONS_JSON` and `CHANGE_FEED_TRIGGERS_JSON` are how it finds its sources. A trigger
+  names a collection in the services `terraform.tfvars` (`publish_event = { collection = "events" }`),
+  and `modules/cosmos-change-feed-trigger` turns it into the `documentType` the document store writes,
+  `<env><service>_<collection>`, which is what the pool filters the container's change feed on.
+- **One replica reads each trigger's change feed.** A trigger's continuation lives in one lease
+  document in its lease container, and a pool replica reads the feed only while it owns that lease:
+  it takes the lease when it is free, released or not renewed for thirty seconds, renews it with every
+  continuation it writes, and writes only with an `If-Match` on the lease's etag. A replica whose lease
+  was taken over stops at the next write instead of moving the continuation, and a stopping replica
+  releases the lease so the next revision starts at once. Delivery stays at least once: a takeover
+  may resend the batch the previous holder had not recorded.
 - **CI holds no secret.** Every workflow exchanges a GitHub OIDC token for an Entra token through
-  `azure/login@v2` against the federated credentials in `modules/github-federation`.
+  `azure/login@v2` against the federated credentials in `modules/github-federation`. Entra matches a
+  credential's subject exactly, so every subject is built from the operations configuration's
+  `github_subject_prefix`, the `sub_claim_prefix` GitHub issues for the repository
+  (`m github-subject-prefix` prints it): `repo:<owner>/<repo>` by default,
+  `repo:<owner>@<owner id>/<repo>@<repo id>` for a repository with immutable subject claims (every new
+  repository).
 - **Nothing a merge or a pull request runs holds the subscription.** Every job signs in with
-  `AZURE_CLIENT_ID` as the `GitHub Actions CI` identity, federated for `main` and `pull_request`,
+  `AZURE_CLIENT_ID` as the `<display name> GitHub Actions CI` identity, federated for `main` and `pull_request`,
   which holds Contributor, Storage Blob Data Contributor and a conditioned Role Based Access Control
   Administrator on the production and feature resource groups, Key Vault Secrets and Crypto Officer on
   their vaults, Reader on the operations resource group, DNS Zone Contributor on the zone, AcrPush on
   the registry and data access to the `terraform-state` container. The
   condition admits only the roles the deploy configurations assign (`deploy_assigned_roles` in
   `modules/permissions`), so a role a configuration starts assigning goes there, and operations is
-  applied, first. The `Terraform` identity, Owner on the subscription, federates only the `operations`
-  GitHub environment, which carries required reviewers and `AZURE_OPERATIONS_CLIENT_ID`; the
+  applied, first. The `<display name> Terraform` identity, Owner on the subscription, federates only the `operations`
+  GitHub environment, which carries a `main`-only branch policy, required reviewers where GitHub's
+  plan offers them, and `AZURE_OPERATIONS_CLIENT_ID`; the
   Deployment workflow's `operations` job is the one job that declares it. Resource groups, role
   definitions and Entra applications (admin's included) are therefore operations' alone: the
   `operations/README.md` lists every role and how to move a deployment applied before this.
 - **`validate-schemas` runs pull-request code against production data.** The job authenticates as
-  the GitHub Actions CI identity through its `pull_request` federated subject, and that identity holds
+  the `<display name> GitHub Actions CI` identity through its `pull_request` federated subject, and that identity holds
   Cosmos DB Data Reader on the production account (and its other production roles, Contributor and
   the vaults' Secrets and Crypto Officer among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
   with that reach, so the job runs only for branches of this repository, never forks, and anyone who
@@ -66,7 +82,7 @@ never edit the shared file here.
   carries counts and document ids, never field values. To put it behind a reviewer: create a GitHub
   environment (for example `production-data`) with required reviewers and `main`-only deployment
   branches off, give the job `environment: production-data`, add a `github-federation` module in
-  operations Terraform with the single subject `repo:<owner>/<repo>:environment:production-data`
+  operations Terraform with the single subject `<github_subject_prefix>:environment:production-data`
   holding Reader on the production resource group and Cosmos DB Data Reader on its account, set that
   environment's `AZURE_CLIENT_ID` to its client id, and then remove
   `github-actions-production-data-reader` and the `pull_request` subject's production reach from the
@@ -75,6 +91,14 @@ never edit the shared file here.
   truncates and appends a digest. `infrastructure/cli/provider/helpers/container-app-name` mirrors
   that function for the scripts that have to name an app the `deployable_components` output does not
   cover.
+- **Front Door endpoints are named after their host.** An endpoint's name, and its
+  `<name>-<hash>.azurefd.net` host, is reserved across every tenant, so `<env>api` would collide with
+  any other product's. `modules/front-door` names the endpoint after the API's own host
+  (`demoapi.example.com` becomes `demoapi-example-com`, shortened with a digest past Front Door's 46 characters) and tags it
+  with its feature environment, which `m list-feature-environments` and
+  `m ensure-feature-environment` read. An environment whose endpoint was named `<env>api` before this
+  gets a new endpoint on its next services apply; Front Door takes up to twenty minutes to serve a new
+  endpoint's routes.
 - **The control plane needs its own role.** `IJobRunner` starts a `manual_trigger_config` job through
   the ARM jobs API, which `Reader` does not permit, so `admin-identity` carries a custom role with
   exactly `Microsoft.App/jobs/read`, `start/action` and `executions/read`. Operations defines it once
@@ -97,6 +121,16 @@ never edit the shared file here.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
   `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
+  They are nonsecret by design, so a `backfill run` without `--organization-id`, which lists the
+  environment's Clerk organizations to write one audit record each, also needs `CLERK_SECRET_KEY`
+  exported from the environment's vault (`docs/bootstrap.md` section 9). `m admin` starts the job
+  before it writes the audit record, so a missing key fails the command after the job has started.
+- **A custom domain's certificate is bound outside the provider.** Azure issues a managed certificate
+  only for a hostname an app already carries, and azurerm has no resource that binds one, so
+  `modules/container-app-server` adds the hostname unbound, then creates the certificate, then binds
+  it with `az containerapp hostname bind` from a `terraform_data` provisioner (and removes the
+  hostname with `az containerapp hostname delete` before the certificate is destroyed). Wherever
+  admin or MCP Terraform runs needs `az`; `run-terraform` installs the `containerapp` extension there.
 - **The gate is the platform's.** `IOperatorAuth` reads the `X-MS-CLIENT-PRINCIPAL` header the
   container app's built-in auth injects after terminating Entra sign-in. `admin_ip_allowlist` narrows
   who can reach the login page; it is not the thing keeping anyone out.

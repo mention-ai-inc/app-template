@@ -101,7 +101,7 @@ load_cache_environment() {
     fi
     export REDIS_HOST
     export REDIS_PORT="${REDIS_PORT:-6380}"
-    export REDIS_SSL=true
+    export REDIS_TLS=true
 
     source infrastructure/cli/provider/helpers/load-feature-environment-secrets
 }

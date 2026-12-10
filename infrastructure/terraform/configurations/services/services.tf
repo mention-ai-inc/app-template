@@ -20,7 +20,7 @@ locals {
     "BLOB_ACCOUNT_URL"      = "https://${local.storage_account_name}.blob.core.windows.net"
     "REDIS_HOST"            = module.redis.hostname
     "REDIS_PORT"            = tostring(module.redis.ssl_port)
-    "REDIS_SSL"             = "true"
+    "REDIS_TLS"             = "true"
   }
 
   servers = merge([
@@ -131,9 +131,9 @@ locals {
   triggers = merge([
     for service_name, components in var.services : {
       for trigger_name, trigger_config in lookup(components, "triggers", {}) : "${service_name}-${trigger_name}" => {
-        service_name  = service_name
-        trigger_name  = trigger_name
-        document_type = trigger_config.document_type
+        service_name = service_name
+        trigger_name = trigger_name
+        collection   = trigger_config.collection
       }
   }]...)
 
@@ -350,9 +350,10 @@ module "cosmos-change-feed-trigger" {
   cosmos_account_name    = local.cosmos_account_name
   cosmos_database_name   = azurerm_cosmosdb_sql_database.services.name
   watched_container_name = azurerm_cosmosdb_sql_container.service[each.value.service_name].name
+  feature_environment    = local.feature_environment
   service_name           = each.value.service_name
   trigger_name           = each.value.trigger_name
-  document_type          = each.value.document_type
+  collection             = each.value.collection
 
   provisioned_throughput = local.is_production
   max_throughput         = var.cosmos_lease_max_throughput

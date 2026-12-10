@@ -8,6 +8,7 @@ if [ -z "$FEATURE_ENVIRONMENT" ]; then
     echo "Choose a feature environment, for example FEATURE_ENVIRONMENT=demo"
     exit 1
 fi
+infrastructure/cli/provider/deployment/build-missing-images
 source infrastructure/cli/provider/deployment/run-terraform -f services -o apply -a 3
 SERVICES=()
 for service_directory in services/*/; do
@@ -45,7 +46,7 @@ while IFS= read -r deployable; do
     [ -n "$deployable" ] && REST_DEPLOYABLES+=("$deployable")
 done < <(rest_deployables "$DEPLOYABLE_COMPONENTS")
 START_TIME=$SECONDS
-HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-600}
+HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-1800}
 for deployable in "${REST_DEPLOYABLES[@]}"; do
     URL="https://${FEATURE_ENVIRONMENT}api.acme.example.com/rest/${deployable}/health"
     until [ "$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' "$URL" || true)" = 200 ]; do
@@ -57,4 +58,7 @@ for deployable in "${REST_DEPLOYABLES[@]}"; do
     done
     echo "API is healthy: $URL"
 done
+if [ "$PROJECT_ENABLE_WEB" = true ]; then
+    echo "Web app: https://${FEATURE_ENVIRONMENT}app.acme.example.com"
+fi
 echo "Feature environment $FEATURE_ENVIRONMENT is deployed. Complete the signed-in walkthrough in docs/getting-started.md."

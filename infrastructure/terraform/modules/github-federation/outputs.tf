@@ -17,3 +17,8 @@ output "subjects" {
   description = "Subject claims the application accepts."
   value       = var.subjects
 }
+
+output "display_name" {
+  description = "Display name of the Entra ID application registration."
+  value       = azuread_application.application.display_name
+}

@@ -195,9 +195,10 @@ class TestRuntimeContext:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv(RESOURCE_GROUP, raising=False)
-        monkeypatch.setenv(SUBSCRIPTION_ID, "00000000-0000-0000-0000-000000000000")
+        subscription = "11111111-2222-3333-4444-555555555555"
+        monkeypatch.setenv(SUBSCRIPTION_ID, subscription)
 
-        assert AzureRuntimeContext().get_deployment_id() == "00000000-0000-0000-0000-000000000000"
+        assert AzureRuntimeContext().get_deployment_id() == subscription
 
     def test_an_unnamed_deployment_is_an_environment_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(RESOURCE_GROUP, raising=False)

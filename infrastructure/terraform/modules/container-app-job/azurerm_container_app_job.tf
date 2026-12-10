@@ -14,6 +14,7 @@ resource "azurerm_container_app_job" "job" {
   container_app_environment_id = var.container_app_environment_id
   replica_timeout_in_seconds   = var.task_timeout_seconds
   replica_retry_limit          = var.max_retries
+  workload_profile_name        = "Consumption"
   tags                         = var.tags
 
   identity {

@@ -123,6 +123,10 @@ run "the_admin_api_writes_only_its_own_containers" {
     error_message = "admin-s's data role is scoped to admin's container"
   }
   assert {
+    condition     = alltrue([for path in one(azurerm_cosmosdb_sql_container.admin.indexing_policy).excluded_path : path.path != "/\"_etag\"/?"])
+    error_message = "admin's container leaves the _etag exclusion to Cosmos DB, which adds it and which the provider never reads back"
+  }
+  assert {
     condition     = azurerm_role_assignment.admin-jobs.role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-0000000000c1"
     error_message = "admin starts jobs through the production job-operator role operations defines"
   }
@@ -157,5 +161,29 @@ run "admin_assigns_only_roles_the_ci_identity_may_assign" {
       contains(assignment.scope == local.resource_group_id ? module.permissions.deploy_assigned_roles.environment : module.permissions.deploy_assigned_roles.operations, assignment.role)
     ]) && alltrue([for role in module.permissions.admin_roles.workspace : contains(module.permissions.deploy_assigned_roles.environment, role)])
     error_message = "every role admin assigns is one the CI identity's Role Based Access Control Administrator condition admits"
+  }
+}
+
+run "the_audit_trigger_matches_the_document_type_admin_writes" {
+  command = plan
+  assert {
+    condition     = module.admin-audit-trigger.routing.document_type == "admin_audit"
+    error_message = "admin's audit trigger acts on admin_audit, the documentType its audit records carry"
+  }
+}
+
+run "admin_reaches_the_cache_over_tls" {
+  command = plan
+  assert {
+    condition     = local.env_variables["REDIS_TLS"] == "true" && !contains(keys(local.env_variables), "REDIS_SSL")
+    error_message = "the cache client reads REDIS_TLS, and Azure Cache for Redis serves only TLS on its SSL port"
+  }
+}
+
+run "built_in_auth_keeps_no_token_store" {
+  command = plan
+  assert {
+    condition     = azapi_resource.admin-built-in-auth.body.properties.login.tokenStore.enabled == false
+    error_message = "the admin API reads X-MS-CLIENT-PRINCIPAL, which needs no token store, and Azure refuses a token store without a blob SAS setting"
   }
 }

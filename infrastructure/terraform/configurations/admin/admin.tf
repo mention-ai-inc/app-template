@@ -17,7 +17,7 @@ locals {
     "BLOB_ACCOUNT_URL"      = "https://${local.storage_account_name}.blob.core.windows.net"
     "REDIS_HOST"            = local.services.redis_hostname
     "REDIS_PORT"            = tostring(local.services.redis_ssl_port)
-    "REDIS_SSL"             = "true"
+    "REDIS_TLS"             = "true"
   }
 
   admin_image     = "${local.registry_login_server}/${local.feature_environment}admin:main"
@@ -38,10 +38,6 @@ resource "azurerm_cosmosdb_sql_container" "admin" {
 
     included_path {
       path = "/*"
-    }
-
-    excluded_path {
-      path = "/\"_etag\"/?"
     }
 
     composite_index {
@@ -177,9 +173,10 @@ module "admin-audit-trigger" {
   cosmos_account_name    = local.cosmos_account_name
   cosmos_database_name   = local.services.cosmos_database_name
   watched_container_name = azurerm_cosmosdb_sql_container.admin.name
+  feature_environment    = local.feature_environment
   service_name           = "admin"
   trigger_name           = "publish_audit_event"
-  document_type          = "audit"
+  collection             = "audit"
 
   provisioned_throughput = local.is_production
 }

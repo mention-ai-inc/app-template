@@ -5,6 +5,8 @@ module "permissions" {
 }
 
 locals {
+  graph_application_read_write_owned_by = "18a4783c-866b-4cc7-a460-3d5e5662c884"
+
   subscription_scope = "/subscriptions/${var.subscription_id}"
 
   environment_scopes = {
@@ -48,11 +50,13 @@ locals {
 
   deploy_assigned_role_names = toset(flatten(values(module.permissions.deploy_assigned_roles)))
 
+  deploy_assigned_role_guids = { for role, definition in data.azurerm_role_definition.deploy-assigned : role => basename(definition.role_definition_id) }
+
   deploy_assignable_role_ids = {
-    production    = concat([for role in module.permissions.deploy_assigned_roles.environment : data.azurerm_role_definition.deploy-assigned[role].role_definition_id], [azurerm_role_definition.job-operator["production"].role_definition_id])
-    feature       = concat([for role in module.permissions.deploy_assigned_roles.environment : data.azurerm_role_definition.deploy-assigned[role].role_definition_id], [azurerm_role_definition.job-operator["feature"].role_definition_id])
-    operations    = [for role in module.permissions.deploy_assigned_roles.operations : data.azurerm_role_definition.deploy-assigned[role].role_definition_id]
-    static_assets = [for role in module.permissions.deploy_assigned_roles.static_assets : data.azurerm_role_definition.deploy-assigned[role].role_definition_id]
+    production    = concat([for role in module.permissions.deploy_assigned_roles.environment : local.deploy_assigned_role_guids[role]], [azurerm_role_definition.job-operator["production"].role_definition_id])
+    feature       = concat([for role in module.permissions.deploy_assigned_roles.environment : local.deploy_assigned_role_guids[role]], [azurerm_role_definition.job-operator["feature"].role_definition_id])
+    operations    = [for role in module.permissions.deploy_assigned_roles.operations : local.deploy_assigned_role_guids[role]]
+    static_assets = [for role in module.permissions.deploy_assigned_roles.static_assets : local.deploy_assigned_role_guids[role]]
   }
 
   deploy_assignment_conditions = {
@@ -194,11 +198,11 @@ resource "azurerm_cosmosdb_sql_role_assignment" "engineers-feature-data" {
 module "github-actions-federation" {
   source = "../../modules/github-federation"
 
-  display_name = "GitHub Actions CI"
+  display_name = "Acme GitHub Actions CI"
   description  = "Federated identity GitHub Actions deploys with: services, admin, MCP and web Terraform, images, and feature environments, inside the production and feature resource groups."
   subjects = [
-    "repo:${var.github_repo}:ref:refs/heads/main",
-    "repo:${var.github_repo}:pull_request",
+    "${var.github_subject_prefix}:ref:refs/heads/main",
+    "${var.github_subject_prefix}:pull_request",
   ]
   role_assignments = local.github_actions_role_assignments
 }
@@ -206,10 +210,11 @@ module "github-actions-federation" {
 module "terraform-federation" {
   source = "../../modules/github-federation"
 
-  display_name = "Terraform"
-  description  = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
+  display_name            = "Acme Terraform"
+  description             = "Federated identity that applies operations Terraform, usable only from the protected operations GitHub environment."
+  graph_application_roles = [local.graph_application_read_write_owned_by]
   subjects = [
-    "repo:${var.github_repo}:environment:operations",
+    "${var.github_subject_prefix}:environment:operations",
   ]
   role_assignments = local.terraform_role_assignments
 }

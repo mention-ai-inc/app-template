@@ -8,7 +8,8 @@ from control_plane.infrastructure.control_plane import JobExecutionNotFoundError
 from control_plane_provider_azure.clients import AzureClients
 from control_plane_provider_azure.settings import ARM_SCOPE, JOBS_API_VERSION, arm_endpoint, job_resource_path
 
-JOB_CONTAINER_NAME = "app"
+JOB_CONTAINER_NAME = "job"
+EXECUTION_CONTAINER_FIELDS = frozenset({"name", "image", "command", "env", "resources"})
 REQUEST_TIMEOUT_SECONDS = 60
 SUCCEEDED_STATUSES = frozenset({"Succeeded"})
 FAILED_STATUSES = frozenset({"Failed", "Degraded", "Stopped", "Cancelled"})
@@ -17,7 +18,8 @@ RUNNING_STATUSES = frozenset({"Running", "Processing"})
 
 class ContainerAppJobRunner:
     async def run_job(self, *, job_name: str, args: list[str]) -> str:
-        body = {"template": {"containers": [{"name": JOB_CONTAINER_NAME, "args": args}]}}
+        definition = await self.__request("GET", job_resource_path(job_name), missing=JobNotFoundError(job_name))
+        body = {"containers": [{**_job_container_of(definition, job_name=job_name), "args": args}]}
         payload = await self.__request(
             "POST", f"{job_resource_path(job_name)}/start", json=body, missing=JobNotFoundError(job_name)
         )
@@ -55,6 +57,14 @@ class ContainerAppJobRunner:
             raise missing
         response.raise_for_status()
         return cast(dict[str, Any], response.json() or {})
+
+
+def _job_container_of(payload: dict[str, Any], /, *, job_name: str) -> dict[str, Any]:
+    template = cast(dict[str, Any], cast(dict[str, Any], payload.get("properties", {})).get("template", {}))
+    for container in cast(list[dict[str, Any]], template.get("containers", [])):
+        if container.get("name") == JOB_CONTAINER_NAME:
+            return {field: value for field, value in container.items() if field in EXECUTION_CONTAINER_FIELDS}
+    raise JobNotFoundError(job_name)
 
 
 def _execution_name_of(payload: dict[str, Any], /, *, job_name: str) -> str:

@@ -4,6 +4,11 @@ mock_provider "azurerm" {
       id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/operations-0000"
     }
   }
+  mock_data "azurerm_role_definition" {
+    defaults = {
+      role_definition_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/7f951dda-4ed3-4680-a7ca-43fe172d538d"
+    }
+  }
 }
 mock_provider "azuread" {
   mock_resource "azuread_application" {
@@ -16,6 +21,22 @@ mock_provider "azuread" {
     defaults = {
       object_id = "00000000-0000-0000-0000-0000000000a3"
     }
+  }
+}
+
+override_resource {
+  target          = azurerm_role_definition.job-operator["production"]
+  override_during = plan
+  values = {
+    role_definition_id = "5c1d5b8e-4b9a-4f4e-9c55-0b0b6c1e2f3a"
+  }
+}
+
+override_resource {
+  target          = azurerm_role_definition.job-operator["feature"]
+  override_during = plan
+  values = {
+    role_definition_id = "6d2e6c9f-5cab-405f-8d66-1c1c7d2f3a4b"
   }
 }
 
@@ -135,6 +156,33 @@ run "the_terraform_identity_is_reachable_only_from_the_operations_environment" {
   }
 }
 
+run "an_immutable_subject_prefix_is_what_both_identities_federate" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "repo:example-owner@281985414/example-repo@1490814102"
+  }
+
+  assert {
+    condition     = toset(module.github-actions-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:ref:refs/heads/main", "repo:example-owner@281985414/example-repo@1490814102:pull_request"])
+    error_message = "the CI identity federates the subjects GitHub issues for the repository"
+  }
+  assert {
+    condition     = toset(module.terraform-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:environment:operations"])
+    error_message = "the Terraform identity federates the operations environment under the same prefix"
+  }
+}
+
+run "a_prefix_that_is_not_one_repository_is_refused" {
+  command = plan
+
+  variables {
+    github_subject_prefix = "repo:example-owner/*"
+  }
+
+  expect_failures = [var.github_subject_prefix]
+}
+
 run "the_ci_identity_may_assign_only_what_the_deploy_configurations_assign" {
   command = plan
   assert {
@@ -146,8 +194,34 @@ run "the_ci_identity_may_assign_only_what_the_deploy_configurations_assign" {
     error_message = "on the operations group the CI identity may grant AcrPull and Key Vault Secrets User only, and Storage Blob Data Reader on the static-assets container"
   }
   assert {
-    condition     = strcontains(local.deploy_assignment_conditions["operations"], "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId]") && strcontains(local.deploy_assignment_conditions["operations"], "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId]") && strcontains(local.deploy_assignment_conditions["operations"], data.azurerm_role_definition.deploy-assigned["AcrPull"].role_definition_id) && !strcontains(local.deploy_assignment_conditions["operations"], data.azurerm_role_definition.deploy-assigned["Storage Blob Data Reader"].role_definition_id)
+    condition     = strcontains(local.deploy_assignment_conditions["operations"], "@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId]") && strcontains(local.deploy_assignment_conditions["operations"], "@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId]")
     error_message = "the condition constrains both creating and deleting role assignments"
+  }
+  assert {
+    condition = alltrue(flatten([
+      for condition in values(local.deploy_assignment_conditions) : [
+        for match in regexall("GuidEquals \\{([^}]*)\\}", condition) : [
+          for role_id in split(", ", match[0]) : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", role_id))
+        ]
+      ]
+    ]))
+    error_message = "GuidEquals compares bare role definition GUIDs, never the ARM ids a role definition looked up by name returns"
+  }
+  assert {
+    condition     = strcontains(local.deploy_assignment_conditions["production"], "7f951dda-4ed3-4680-a7ca-43fe172d538d") && strcontains(local.deploy_assignment_conditions["production"], "5c1d5b8e-4b9a-4f4e-9c55-0b0b6c1e2f3a")
+    error_message = "the environment groups' conditions name the deploy-assigned roles and the job-operator role"
+  }
+}
+
+run "every_entra_application_is_named_for_the_product" {
+  command = plan
+  assert {
+    condition     = module.github-actions-federation.display_name == "Acme GitHub Actions CI" && module.terraform-federation.display_name == "Acme Terraform"
+    error_message = "the CI and Terraform applications carry the product's name, so two products in one tenant are told apart"
+  }
+  assert {
+    condition     = azuread_application.admin["production"].display_name == "Acme Admin" && azuread_application.admin["feature"].display_name == "Acme Admin (feature)"
+    error_message = "the admin applications carry the product's name"
   }
 }
 
@@ -164,5 +238,13 @@ run "admin_entra_applications_live_in_operations" {
   assert {
     condition     = azurerm_key_vault_secret.admin-auth-client-secret["feature"].name == "ADMIN-ENTRA-CLIENT-SECRET"
     error_message = "the admin sign-in secret is written into each environment group's vault"
+  }
+}
+
+run "container_app_environments_declare_the_profile_azure_adds" {
+  command = plan
+  assert {
+    condition     = [for profile in azurerm_container_app_environment.production.workload_profile : { name = profile.name, type = profile.workload_profile_type }] == [{ name = "Consumption", type = "Consumption" }] && [for profile in azurerm_container_app_environment.feature.workload_profile : { name = profile.name, type = profile.workload_profile_type }] == [{ name = "Consumption", type = "Consumption" }]
+    error_message = "both environments declare the Consumption profile Azure adds to them, so no apply removes it"
   }
 }

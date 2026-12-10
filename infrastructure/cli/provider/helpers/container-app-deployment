@@ -1,17 +1,31 @@
 #!/bin/bash
 
+image_digest() {
+    local reference=$1
+    local digest
+
+    digest=$(az acr repository show --name "$CONTAINER_REGISTRY_NAME" --image "$reference" --query digest --output tsv) || return 1
+
+    if [ -z "$digest" ]; then
+        echo "The registry ${CONTAINER_REGISTRY_NAME} gave no digest for ${reference}; nothing is deployed by tag." >&2
+        return 1
+    fi
+
+    echo "$digest"
+}
+
 __pinned_to_digest() {
     local image=$1
     local repository="${image%:*}"
     local tag="${image##*:}"
     local digest
 
-    digest=$(az acr repository show --name "$CONTAINER_REGISTRY_NAME" --image "${repository#*/}:${tag}" --query digest --output tsv 2>/dev/null)
-
-    if [ -z "$digest" ]; then
+    if [[ "$image" == *@* ]]; then
         echo "$image"
         return
     fi
+
+    digest=$(image_digest "${repository#*/}:${tag}") || return 1
 
     echo "${repository}@${digest}"
 }
@@ -21,9 +35,11 @@ __container_app_arguments() {
     local image=$2
     local command=$3
     local command_words=()
+    local pinned
     shift 3 2>/dev/null || shift $#
 
-    CONTAINER_APP_ARGUMENTS=(--name "$name" --resource-group "$AZURE_RESOURCE_GROUP" --image "$(__pinned_to_digest "$image")")
+    pinned=$(__pinned_to_digest "$image") || return 1
+    CONTAINER_APP_ARGUMENTS=(--name "$name" --resource-group "$AZURE_RESOURCE_GROUP" --image "$pinned")
 
     if [ -n "$command" ]; then
         read -r -a command_words <<< "$command"
@@ -41,7 +57,7 @@ update_container_app() {
     local command=${3:-}
     shift 3 2>/dev/null || shift $#
 
-    __container_app_arguments "$name" "$image" "$command" "$@"
+    __container_app_arguments "$name" "$image" "$command" "$@" || return 1
 
     az containerapp update "${CONTAINER_APP_ARGUMENTS[@]}" --query 'name' --output tsv
 }
@@ -52,7 +68,7 @@ update_container_app_job() {
     local command=${3:-}
     shift 3 2>/dev/null || shift $#
 
-    __container_app_arguments "$name" "$image" "$command" "$@"
+    __container_app_arguments "$name" "$image" "$command" "$@" || return 1
 
     az containerapp job update "${CONTAINER_APP_ARGUMENTS[@]}" --query 'name' --output tsv
 }

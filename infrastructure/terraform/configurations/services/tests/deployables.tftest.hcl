@@ -208,6 +208,10 @@ run "the_committed_configuration" {
     condition     = length(local.deployables) > 0
     error_message = "the committed terraform.tfvars declares the deployables m doctor reads"
   }
+  assert {
+    condition     = alltrue([for container in azurerm_cosmosdb_sql_container.service : alltrue([for path in one(container.indexing_policy).excluded_path : path.path != "/\"_etag\"/?"])])
+    error_message = "the container leaves the _etag exclusion to Cosmos DB, which adds it and which the provider never reads back, so declaring it is a change on every apply"
+  }
 }
 
 run "an_executor_on_a_pool_its_service_does_not_have" {
@@ -244,7 +248,7 @@ run "an_app_with_a_trigger" {
   command = plan
   variables {
     services = { ledger = {} }
-    apps     = { channels = { triggers = { publish_event = { document_type = "events" } } } }
+    apps     = { channels = { triggers = { publish_event = { collection = "events" } } } }
   }
   expect_failures = [var.apps]
 }
@@ -279,5 +283,42 @@ run "services_assign_only_roles_the_ci_identity_may_assign" {
       )
     ])) && alltrue([for role in concat(module.permissions.default_identity_roles.host, values(module.permissions.signing_key_roles)) : contains(module.permissions.deploy_assigned_roles.environment, role)]) && contains(module.permissions.deploy_assigned_roles.static_assets, azurerm_role_assignment.service-static-assets-reader["ledger"].role_definition_name)
     error_message = "every role services Terraform assigns is one the CI identity's Role Based Access Control Administrator condition admits"
+  }
+}
+
+run "triggers_match_the_document_types_the_store_writes" {
+  command = plan
+  assert {
+    condition     = module.cosmos-change-feed-trigger["notes-publish_event"].routing.document_type == "notes_events" && module.cosmos-change-feed-trigger["notes-submit_command"].routing.document_type == "notes_commands" && module.cosmos-change-feed-trigger["notes-publish_audit_event"].routing.document_type == "notes_audit"
+    error_message = "a production trigger acts on <service>_<collection>, the documentType the outbox writes"
+  }
+}
+
+run "feature_triggers_match_their_environments_document_types" {
+  command = plan
+  override_module {
+    target = module.environment
+    outputs = {
+      settings = {
+        resource_group_name = "feature-0000"
+        feature_environment = "issue12"
+        tokens = {
+          clerk_jwks_url        = "https://feature.clerk.example.com/.well-known/jwks.json"
+          clerk_publishable_key = "pk_test_REPLACE_ME"
+        }
+      }
+    }
+  }
+  assert {
+    condition     = module.cosmos-change-feed-trigger["notes-publish_event"].routing.document_type == "issue12notes_events"
+    error_message = "a feature environment's trigger acts on <env><service>_<collection>"
+  }
+}
+
+run "deployables_reach_the_cache_over_tls" {
+  command = plan
+  assert {
+    condition     = local.env_variables["REDIS_TLS"] == "true" && !contains(keys(local.env_variables), "REDIS_SSL")
+    error_message = "the cache client reads REDIS_TLS, and Azure Cache for Redis serves only TLS on its SSL port"
   }
 }

@@ -1,3 +1,7 @@
+locals {
+  document_type = "${var.feature_environment}${var.service_name}_${var.collection}"
+}
+
 resource "azurerm_cosmosdb_sql_container" "leases" {
   name                = "${var.service_name}-${replace(var.trigger_name, "_", "-")}-leases"
   resource_group_name = var.resource_group_name

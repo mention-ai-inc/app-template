@@ -10,8 +10,10 @@ configuration can be successfully applied with a `terraform apply`.
 1. Create a resource group named `operations-0000` (`operations_name`) in `eastus`.
 1. Create a storage account named `operations0000tf` (`operations_compact_name` and `tf`) in that resource group.
    - Enable blob versioning, and keep 7 versions.
-   - Disable shared key access, so that the backend authenticates with Entra ID only.
-1. Create a blob container in it named `terraform-state`.
+   - Disable shared key access: the backend authenticates with Entra ID only.
+1. Create a blob container in it named `terraform-state`, and grant whoever applies Terraform
+   `Storage Blob Data Contributor` on that container. Owner on the subscription does not reach the
+   data plane.
 
 Terraform manages everything else, including the production and feature resource groups. The
 operations resource group is read as a data source rather than managed, because it holds the state
@@ -24,8 +26,14 @@ Operations Terraform creates two federated Entra ID applications. Neither has a 
 
 | Identity | Federated subjects | Repository variable | Applies |
 | --- | --- | --- | --- |
-| `GitHub Actions CI` | `repo:<owner>/<repo>:ref:refs/heads/main`, `repo:<owner>/<repo>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
-| `Terraform` | `repo:<owner>/<repo>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
+| `Acme GitHub Actions CI` | `<prefix>:ref:refs/heads/main`, `<prefix>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
+| `Acme Terraform` | `<prefix>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
+
+`<prefix>` is `github_subject_prefix` in `terraform.tfvars`, the `sub_claim_prefix` GitHub issues for
+the repository, which `m github-subject-prefix` prints: `repo:<owner>@<owner id>/<repo>@<repo id>`
+for a repository with immutable subject claims (every new repository), `repo:<owner>/<repo>` for
+one with the legacy format. Entra matches subjects exactly, so a wrong prefix fails every sign-in
+with `AADSTS700213`.
 
 The CI identity holds nothing on the subscription. Its roles (`github_actions_roles` in
 `modules/permissions`):
@@ -53,15 +61,39 @@ when a configuration assigns a role outside the list.
 The Terraform identity holds Owner on the subscription, Key Vault Secrets Officer on the production
 and feature key vaults (operations writes admin's sign-in secret there), and Storage Blob Data
 Contributor on the `terraform-state` container. Owner implies none of these data-plane roles. It
-also needs a Microsoft Graph application permission to create and update the Entra applications,
-which Terraform cannot grant to itself: after the first apply, grant the `Terraform` application
-`Application.ReadWrite.OwnedBy` with admin consent, and add its service principal as an owner of
-the `GitHub Actions CI`, `Terraform` and both admin applications (or grant `Application.ReadWrite.All`
-instead of the owners).
+also needs a Microsoft Graph application permission to update the Entra applications, which
+Terraform cannot grant to itself. Operations declares `Application.ReadWrite.OwnedBy` as the
+`Acme Terraform` application's required resource access, and two steps stay manual, for a person
+who holds Privileged Role Administrator or Global Administrator in the tenant, once, after the
+first apply:
+
+1. Consent to the permission by assigning the app role to the Terraform service principal.
+   `az ad app permission admin-consent` returned without creating the assignment in a trial, so
+   assign it directly:
+
+   ```sh
+   TERRAFORM_SP=$(terraform -chdir=infrastructure/terraform/configurations/operations output -raw terraform_service_principal_object_id)
+   GRAPH_SP=$(az ad sp show --id 00000003-0000-0000-c000-000000000000 --query id --output tsv)
+   az rest --method POST --uri "https://graph.microsoft.com/v1.0/servicePrincipals/$TERRAFORM_SP/appRoleAssignments" \
+     --body "{\"principalId\": \"$TERRAFORM_SP\", \"resourceId\": \"$GRAPH_SP\", \"appRoleId\": \"18a4783c-866b-4cc7-a460-3d5e5662c884\"}"
+   ```
+
+2. Make the Terraform service principal an owner of the four applications it updates, because
+   `Application.ReadWrite.OwnedBy` reaches only applications it owns:
+   `az ad app owner add --id <application id> --owner-object-id "$TERRAFORM_SP"` for the
+   `Acme GitHub Actions CI`, `Acme Terraform`, `Acme Admin` and `Acme Admin (feature)`
+   applications (`az ad app list --display-name "<name>" --query "[].appId"`).
+
+Operations ignores changes to the applications' owners, so a later apply, by a person or by the
+Terraform identity, keeps them; and because the permission is declared in Terraform, no apply
+removes it. Granting `Application.ReadWrite.All` instead would make the owners unnecessary, and
+would let the Terraform identity change every application in the tenant.
 
 Its only federated subject is the `operations` GitHub environment. Create that environment in the
-repository settings with required reviewers, deployment branches limited to `main`, and an
-environment variable `AZURE_OPERATIONS_CLIENT_ID` set to `terraform_client_id`. The Deployment
+repository settings with deployment branches limited to `main`, required reviewers where GitHub
+offers them (a public repository, or GitHub Enterprise for a private one; `docs/bootstrap.md`
+section 8 says what to do without them), and an environment variable `AZURE_OPERATIONS_CLIENT_ID`
+set to `terraform_client_id`. The Deployment
 workflow's `operations` job is the only job that declares it, and runs only when a dispatch ticks
 `terraform_operations`. A person with Owner on the subscription, Key Vault Secrets Officer on the
 vaults and Storage Blob Data Contributor on the state container can still apply operations from a
@@ -69,15 +101,15 @@ laptop, signed in as themselves.
 
 ## Initial identity setup
 
-1. Grant whoever applies Terraform first `Owner` and `Storage Blob Data Contributor` on the
-   subscription, and the Key Vault roles `docs/bootstrap.md` section 1 lists.
+1. Grant whoever applies Terraform first `Owner` on the subscription, `Storage Blob Data Contributor`
+   on the `terraform-state` container, and the Key Vault roles `docs/bootstrap.md` section 1 lists.
    - `Owner` rather than `Contributor`, because the configuration creates role assignments.
    - Keep it for as long as they apply operations Terraform locally, or create feature environments
      or apply the other configurations from a laptop; `m create-feature-environment` and
      `m terraform-*` sign in as whoever is logged in to `az`.
 1. After the first apply, set the repository variable `AZURE_CLIENT_ID` to `github_actions_client_id`,
    create the `operations` environment as above with `AZURE_OPERATIONS_CLIENT_ID` set to
-   `terraform_client_id`, and grant the Graph permission above.
+   `terraform_client_id`, and take the two Graph steps above.
 
 ## Admin's Entra applications
 
@@ -119,7 +151,7 @@ secret and job-operator role. In this order:
    subject, adds the roles above, removes the `main` and `environment:production` subjects from the
    Terraform identity, and creates the job-operator roles and admin's applications.
    From here on a workflow signs in only if `AZURE_CLIENT_ID` names the CI identity (step 2).
-2. **GitHub.** Create the `operations` environment and its variable, and grant the Graph permission,
+2. **GitHub.** Create the `operations` environment and its variable, and take the two Graph steps,
    as above. Check that `AZURE_CLIENT_ID` is `github_actions_client_id`; if it was set to
    `terraform_client_id`, change it, or the next deploy runs as subscription Owner.
 3. **Admin, in every workspace.** Apply admin Terraform in production (dispatch the Deployment
@@ -146,9 +178,11 @@ secret and job-operator role. In this order:
 
 ## Register resource providers
 
-Some resource providers must be registered on the subscription before an apply succeeds:
+Register these resource providers on the subscription before creating the state storage account;
+the account and the first apply fail against an unregistered provider:
 
 - Microsoft.App
+- Microsoft.Cdn
 - Microsoft.ContainerRegistry
 - Microsoft.DocumentDB
 - Microsoft.KeyVault

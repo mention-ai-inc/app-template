@@ -1,0 +1,24 @@
+#!/bin/bash
+set -e
+source infrastructure/cli/_helpers/set-feature-environment
+
+CONFIGURATION=infrastructure/terraform/configurations/operations
+
+if [ -z "$AZURE_SUBSCRIPTION_ID" ] || [ "${CONFIRM_DESTROY_OPERATIONS:-}" != "$AZURE_SUBSCRIPTION_ID" ]; then
+    echo "m destroy-operations deletes every shared operations resource: the production and feature resource groups with their Container Apps environments, Cosmos DB accounts, Service Bus namespaces, storage accounts, Log Analytics workspaces and Front Door profiles; the container registry with its images; the key vaults with their secrets; the DNS zone; the job-operator roles; the CI and admin Entra applications; and every role assignment operations made." >&2
+    echo "It keeps the Terraform Entra application with its federated credential and role assignments, which it may be running as, and the operations resource group with the state storage account; delete those by hand last." >&2
+    echo "Destroy production and every feature environment first, follow docs/bootstrap.md section 10, review m terraform-plan-destroy-operations, then run:" >&2
+    echo "CONFIRM_DESTROY_OPERATIONS=$AZURE_SUBSCRIPTION_ID m destroy-operations" >&2
+    exit 1
+fi
+
+cd "$CONFIGURATION"
+terraform init
+terraform workspace select default
+
+if terraform state list | grep -q '^module\.terraform-federation\.'; then
+    echo "Keeping the Terraform identity this destroy may run as: it leaves Terraform's state and stays in Entra ID."
+    terraform state rm module.terraform-federation
+fi
+
+terraform destroy -auto-approve

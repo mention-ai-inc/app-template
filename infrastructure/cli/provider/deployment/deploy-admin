@@ -21,14 +21,6 @@ source infrastructure/cli/provider/deployment/build-backfills
 
 REPOSITORY="${FEATURE_ENVIRONMENT}admin"
 
-image_digest() {
-    az acr manifest show \
-        --registry "$CONTAINER_REGISTRY_NAME" \
-        --name "$1" \
-        --query digest \
-        --output tsv
-}
-
 IMAGE_DIGEST=$(image_digest "${REPOSITORY}:main")
 IMAGE_URI="${CONTAINER_REGISTRY}/${REPOSITORY}@${IMAGE_DIGEST}"
 BACKFILLS_IMAGE_DIGEST=$(image_digest "${REPOSITORY}/backfills:main")
@@ -73,7 +65,20 @@ deploy_job() {
 }
 
 deploy_server &
+DEPLOYMENTS=($!)
 deploy_trigger &
+DEPLOYMENTS+=($!)
 deploy_job backfill "$BACKFILLS_IMAGE_URI" "backfill" &
+DEPLOYMENTS+=($!)
 deploy_job seed "$IMAGE_URI" "admin seed" &
-wait
+DEPLOYMENTS+=($!)
+
+FAILED=0
+for DEPLOYMENT in "${DEPLOYMENTS[@]}"; do
+    wait "$DEPLOYMENT" || FAILED=1
+done
+
+if [ "$FAILED" = 1 ]; then
+    echo "Admin deployment failed." >&2
+    exit 1
+fi
