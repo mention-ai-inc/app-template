@@ -16,13 +16,13 @@ import os
 from typing import Any
 
 from admin.client.local_jobs import register_local_jobs
-from admin.server.audit import AdminAuditor
 from admin.server.catalogue import BackfillCatalogue, BackfillEntry
 from admin.server.jobs import JobLauncher, job_name
 from control_plane.application.audit.context import set_actor, set_source
 from control_plane.application.ports.jobs import JobExecution
 from control_plane.domain.audit.actor import AuditActor, AuditActorType
 from control_plane.domain.audit.event import AuditSource
+from control_plane.infrastructure.audit.admin_operations import ADMIN_SERVICE, AdminAuditor
 from control_plane.infrastructure.audit.publisher import AuditEventPublisher
 from control_plane.presentation.api.environment import ComponentType
 from control_plane.presentation.dependencies import get_users_client
@@ -30,7 +30,6 @@ from control_plane.providers.registry import get_cloud_provider
 
 POLL_INTERVAL_SECONDS = 2
 TERMINAL_STATUSES = ("succeeded", "failed")
-ADMIN_SERVICE = "admin"
 
 
 def runs_in_job() -> bool:
@@ -49,7 +48,18 @@ async def launch_and_follow(
         organization_id=organization_id,
         parameters={**parameters, "execution_id": execution_id},
     )
+    return await _follow_to_the_end(launcher, group=group, execution_id=execution_id)
 
+
+async def launch_self_auditing_and_follow(*, group: str, args: list[str]) -> JobExecution:
+    launcher = _launcher()
+    requested_by = await get_cloud_provider().operator_auth().caller_identity()
+    execution_id = await launcher.launch(group=group, args=[*args, "--requested-by", requested_by])
+    print(f"Execution: {execution_id}")
+    return await _follow_to_the_end(launcher, group=group, execution_id=execution_id)
+
+
+async def _follow_to_the_end(launcher: JobLauncher, *, group: str, execution_id: str) -> JobExecution:
     execution = await _follow(launcher, execution_id=execution_id)
     await _print_logs(group=group, execution_id=execution_id)
     if execution.status != "succeeded":

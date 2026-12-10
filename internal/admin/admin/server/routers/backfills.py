@@ -4,23 +4,19 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from admin.server.audit import AdminAuditor
-from admin.server.auth import require_operator
+from admin.server.auth import Operator, require_operator
 from admin.server.catalogue import BACKFILL_GROUP, BackfillCatalogue
 from admin.server.dependencies import get_auditor, get_backfill_catalogue, get_job_launcher
 from admin.server.jobs import JobLauncher
-from control_plane.application.audit.context import set_source
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
-from control_plane.application.ports.users import IUsersClient
-from control_plane.domain.audit.event import AuditSource
-from control_plane.presentation.dependencies import get_users_client
+from control_plane.infrastructure.audit.admin_operations import AdminAuditor
 
 router = APIRouter(tags=["Backfills"], dependencies=[Depends(require_operator)])
 
 AuditorDependency = Annotated[AdminAuditor, Depends(get_auditor)]
 LauncherDependency = Annotated[JobLauncher, Depends(get_job_launcher)]
 CatalogueDependency = Annotated[BackfillCatalogue, Depends(get_backfill_catalogue)]
-UsersClientDependency = Annotated[IUsersClient, Depends(get_users_client)]
+OperatorDependency = Annotated[Operator, Depends(require_operator)]
 
 
 class BackfillSummary(BaseModel):
@@ -65,8 +61,7 @@ async def run_backfill(
     request: RunBackfillRequest,
     launcher: LauncherDependency,
     catalogue: CatalogueDependency,
-    auditor: AuditorDependency,
-    users_client: UsersClientDependency,
+    operator: OperatorDependency,
 ) -> LaunchedRun:
     if not await catalogue.has(name):
         raise ApplicationError(
@@ -79,14 +74,6 @@ async def run_backfill(
         args.append("--apply")
     if request.organization_id is not None:
         args.extend(["--organization-id", request.organization_id])
+    args.extend(["--requested-by", operator.email])
 
-    execution_id = await launcher.launch(group=BACKFILL_GROUP, args=args)
-
-    set_source(AuditSource.JOB)
-    await auditor.launch_requested(
-        operation="backfill.run",
-        organization_id=request.organization_id,
-        parameters={"backfill": name, "apply": request.apply, "execution_id": execution_id},
-        users_client=users_client,
-    )
-    return LaunchedRun(execution_id=execution_id)
+    return LaunchedRun(execution_id=await launcher.launch(group=BACKFILL_GROUP, args=args))

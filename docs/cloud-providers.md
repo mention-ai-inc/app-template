@@ -333,8 +333,14 @@ actor stay on `main`, because they are the same everywhere.
 
 The deployed API is for people. No cloud's gate admits a machine, so `m admin` does not call it: the
 CLI resolves the same ports and launches the job itself, with the operator's own cloud credentials.
-That is why `IOperatorAuth` also answers `caller_identity()` — a CLI-launched run writes its own
-audit record, and it should name whoever actually ran it.
+That is why `IOperatorAuth` also answers `caller_identity()`: the CLI hands it to a backfill job as
+the identity that asked for the run.
+
+A backfill job audits its own run, so no run escapes the audit trail and an operator needs no data
+role. `IJobRunner.current_execution()` tells code inside a job which execution it is, and
+`JobExecution.started_by` is whom the cloud attests started it: Cloud Run's `creator` on GCP, ARM's
+`systemData.createdBy` on Azure when present, and nothing on AWS, where ECS records no caller. Where
+the cloud attests nothing, the identity the launcher passed is recorded as claimed.
 
 `admin` depends on `control-plane` alone and never imports a service or the language kernel. Its
 backfill commands launch the language slot's `backfills` image and read the catalogue out of the

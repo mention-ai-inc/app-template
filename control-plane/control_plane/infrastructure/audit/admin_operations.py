@@ -8,6 +8,7 @@ from control_plane.domain.audit.change import FieldChange
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.audit.publisher import AuditEventPublisher
 
+ADMIN_SERVICE = "admin"
 ADMIN_OPERATION_RESOURCE_TYPE = "AdminOperation"
 
 

@@ -82,17 +82,11 @@ class LocalJobRunner:
         execution = self.executions.get(execution_id)
         if execution is None:
             raise JobExecutionNotFoundError(execution_id)
-        return JobExecution(
-            execution_id=execution.execution_id,
-            job_name=execution.job_name,
-            status=execution.status,
-            args=list(execution.args),
-            created_at=execution.created_at,
-            started_at=execution.started_at,
-            completed_at=execution.completed_at,
-            succeeded_count=1 if execution.status == "succeeded" else 0,
-            failed_count=1 if execution.status == "failed" else 0,
-        )
+        return _as_job_execution(execution)
+
+    async def current_execution(self) -> JobExecution | None:
+        execution = _current_execution.get()
+        return None if execution is None else _as_job_execution(execution)
 
     def clear(self) -> None:
         self.executions.clear()
@@ -128,6 +122,20 @@ class LocalLogReader:
         if execution is None:
             raise JobExecutionNotFoundError(execution_id)
         return list(execution.lines[:limit])
+
+
+def _as_job_execution(execution: LocalExecution, /) -> JobExecution:
+    return JobExecution(
+        execution_id=execution.execution_id,
+        job_name=execution.job_name,
+        status=execution.status,
+        args=list(execution.args),
+        created_at=execution.created_at,
+        started_at=execution.started_at,
+        completed_at=execution.completed_at,
+        succeeded_count=1 if execution.status == "succeeded" else 0,
+        failed_count=1 if execution.status == "failed" else 0,
+    )
 
 
 def _start_capturing() -> None:
