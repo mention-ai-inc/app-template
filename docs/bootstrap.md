@@ -11,20 +11,23 @@ provider quotas and resource charges: inspect plans and review them before apply
 ## 1. AWS, by hand
 
 Terraform cannot create the account it runs in, the bucket it keeps its state in, or the role it
-assumes to do either. Those come first, manually, exactly once. They mirror
-`infrastructure/terraform/configurations/operations/README.md`.
+assumes to do either. Those come first, manually, exactly once. This section is the one list of them;
+`infrastructure/terraform/configurations/operations/README.md` points here.
 
-1. Create the AWS account, or pick the existing one. Note its id: it replaces `000000000000`
-   throughout the Terraform and in `infrastructure/cli/provider/targets.mk`.
-2. Create an S3 bucket named `acme-operations-0000--terraform-state` in `us-east-1`, with versioning
-   on and public access blocked. State locking uses the bucket's own lock files (`use_lockfile`), so
-   there is no DynamoDB lock table to create. The name is `bucket_name_prefix` plus `--terraform-state`
-   and is repeated in every configuration's `base.tf`.
+1. Create the AWS account, or pick the existing one. Record its id as `account_id` in project.json;
+   configure-project writes it into the Terraform and `infrastructure/cli/provider/targets.mk`.
+2. Choose a globally unique `bucket_prefix`, record it in project.json, and create an S3 bucket named
+   `acme-operations-0000--terraform-state` (the prefix plus `--terraform-state`) in `us-east-1`, with
+   versioning on and public access blocked. State locking uses the bucket's own lock files
+   (`use_lockfile`), so there is no DynamoDB lock table to create. Every configuration's `base.tf`
+   names this bucket.
 3. Create an IAM role named `terraform` with `AdministratorAccess`, trusted by the account root so an
-   engineer can assume it. Terraform takes the role over on the first apply, including the GitHub
-   trust policy that lets CI assume it, so the hand-made version only has to survive one apply.
-4. Put a real engineer account in `infrastructure/terraform/modules/permissions/main.tf`. IAM rejects
-   members that do not exist, which fails the first apply half way through.
+   engineer can assume it. The first `m terraform-operations` adopts it (an `import` block in
+   `operations/iam.tf`) and from then on manages its trust policy, including the GitHub trust that
+   lets CI assume it. Nothing else bootstrap makes by hand is managed by Terraform: the state bucket
+   and the secrets in section 6 stay yours.
+4. `engineer_email` in project.json is the engineer admin lets in (its staff allowlist) and the
+   address production's alarms are sent to. It is not an IAM identity, so it needs no AWS account.
 5. Fill `infrastructure/terraform/configurations/operations/terraform.tfvars` with the account id,
    the bucket name prefix, the GitHub repository, the region, and the domain. Set
    `github_subject_prefix` to what `m github-subject-prefix` prints: the `sub_claim_prefix` GitHub
@@ -55,13 +58,18 @@ DNS and `aws_acm_certificate_validation` will wait forever otherwise.
 ```
 m doctor -- --stage local
 direnv allow
-aws configure sso
-aws sso login
+aws configure sso --profile acme
+aws sso login --profile acme
 ```
 
-`infrastructure/cli/provider/envrc` sets `AWS_REGION` and `AWS_PROFILE`; `aws` must be on `PATH`
-(`PROVIDER_REQUIRED_PACKAGES` warns if it is not). You also need Docker with `buildx`, because images
-build locally and push straight to ECR.
+`infrastructure/cli/provider/envrc` sets `AWS_REGION`, and sets `AWS_PROFILE` to `acme`, the product's
+slug, unless `AWS_PROFILE`, `AWS_ACCESS_KEY_ID` or `AWS_ROLE_ARN` is already set. Name the SSO profile
+`acme` as above, or export `AWS_PROFILE` with the name of yours. `m` does not read the envrc: without
+direnv, export `AWS_PROFILE` (and `AWS_REGION`) in your shell, or every `aws` call uses the default
+profile. A blocked doctor check prints the `aws` CLI's own error after its remedy, such as
+`The config profile (acme) could not be found`. `aws` must be on `PATH` (`PROVIDER_REQUIRED_PACKAGES`
+warns if it is not). You also need Docker with `buildx`, because images build locally and push
+straight to ECR.
 
 ## 5. Operations configuration
 
@@ -75,8 +83,10 @@ This creates the VPC and its subnets, the ECS cluster, the hosted zone, the shar
 secret, the GitHub OIDC provider, and the `github-actions` and `terraform` roles. Operations always
 applies in the `default` workspace; the target does not take a feature environment.
 
-The apply prints the account id, the VPC id, the subnet ids, and both role ARNs. Nothing downstream
-needs copying by hand — the other configurations read them through `terraform_remote_state`.
+The apply prints the account id, the VPC id, the subnet ids, and both role ARNs; `m operations-outputs`
+prints the ones you need later (the `terraform` role ARN for CI, the hosted zone's name servers for
+section 3). Nothing goes back into project.json: the other configurations read the outputs through
+`terraform_remote_state`.
 
 If a configuration was ever initialised with `-backend=false`, delete its `.terraform` directory before
 the first real apply.
@@ -105,9 +115,7 @@ configuration alongside a feature that actually consumes it.
 
 ## 7. Demo
 
-After operations exists, copy its returned identifiers into project.json and apply configuration again.
-Delegate the DNS zone before requesting certificates. Diagnostic cloud checks may report missing outputs
-until that provisioning step is complete; never invent provider-assigned project numbers or object ids.
+After operations exists, delegate the DNS zone (section 3) before anything requests a certificate.
 
 ```sh
 m doctor -- --stage cloud
@@ -118,8 +126,11 @@ m doctor -- --stage demo
 
 Terraform validates the complete configuration and permissions; doctor checks prerequisites and read-only
 access, not every cloud permission. Deploy only after requesting/reviewing the infrastructure changes.
-The create command deploys configured surfaces, stops on failed commands, and limits health polling to ten
-minutes. Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
+The create command deploys configured surfaces, stops on failed commands, limits health polling to ten
+minutes, and prints the web app's URL. Run the demo doctor after it, not before: a lookup of the API's
+name before its record exists can stay in your resolver's negative cache for up to the zone's 15
+minutes, and the health poll waits that out. Complete the signed-in note walkthrough and record actual
+results in `docs/setup-verification.md`.
 
 ## 8. CI and production
 
