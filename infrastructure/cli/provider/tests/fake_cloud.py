@@ -31,13 +31,21 @@ elif words[:3] == ["resource-manager", "folders", "list"]:
 elif words[:3] == ["resource-manager", "folders", "create"]:
     state["folder"] = True
 elif words[:2] == ["projects", "list"]:
-    result = [{"projectId": "example-operations"}] if state.get("project") else []
+    result = [{"projectId": "example-operations"}] if state.get("project") and mode != "listing_lags" else []
 elif words[:2] == ["projects", "create"]:
     state["project"] = True
     if mode == "interrupted":
         exit_code = 1
 elif words[:2] == ["projects", "describe"]:
-    result = {"parent": {"type": "folder", "id": "123456"}, "lifecycleState": "ACTIVE", "projectNumber": "123456789012"}
+    if state.get("project"):
+        result = {
+            "parent": {"type": "folder", "id": "123456"},
+            "lifecycleState": "ACTIVE",
+            "projectNumber": "123456789012",
+        }
+    else:
+        result = "ERROR: (gcloud.projects.describe) project may not exist"
+        exit_code = 1
 elif words[:3] == ["billing", "projects", "describe"]:
     result = {
         "billingEnabled": bool(state.get("billing")),
@@ -62,16 +70,31 @@ elif words[:3] == ["storage", "buckets", "describe"]:
 elif words[:3] == ["storage", "buckets", "update"]:
     state["versioning"] = True
 elif words[:3] == ["iam", "service-accounts", "list"]:
-    result = [{"email": "terraform@example-operations.iam.gserviceaccount.com"}] if state.get("identity") else []
+    identity_listed = state.get("identity") and mode != "listing_lags"
+    result = [{"email": "terraform@example-operations.iam.gserviceaccount.com"}] if identity_listed else []
+elif words[:3] == ["iam", "service-accounts", "describe"]:
+    if state.get("identity"):
+        result = {"email": "terraform@example-operations.iam.gserviceaccount.com"}
+    else:
+        result = "ERROR: (gcloud.iam.service-accounts.describe) NOT_FOUND"
+        exit_code = 1
 elif words[:3] == ["iam", "service-accounts", "create"]:
     state["identity"] = True
 elif "get-iam-policy" in words:
     result = {"bindings": state["bindings"]}
 elif "add-iam-policy-binding" in words:
-    state["bindings"].append({"role": option("role"), "members": [option("member")]})
+    member = option("member")
+    state["rejections"] = state.get("rejections", 0)
+    if mode == "binding_lags" and member.startswith("serviceAccount:") and state["rejections"] < 3:
+        state["rejections"] += 1
+        result = f"ERROR: Service account {member} does not exist."
+        exit_code = 1
+    else:
+        state["bindings"].append({"role": option("role"), "members": [member]})
 elif words[:2] == ["auth", "print-access-token"]:
+    state["token_requests"] = state.get("token_requests", 0) + 1
     result = "private-test-token"
-    exit_code = int(mode == "identity_timeout")
+    exit_code = int(mode == "identity_timeout" or (mode == "identity_slow" and state["token_requests"] <= 30))
 state_path.write_text(json.dumps(state))
 print(result if isinstance(result, str) else json.dumps(result))
 sys.exit(exit_code)

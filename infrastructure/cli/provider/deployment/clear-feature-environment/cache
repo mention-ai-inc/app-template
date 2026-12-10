@@ -7,5 +7,5 @@ if [ -z "$FEATURE_ENVIRONMENT" ]; then
     exit 1
 fi
 
-source library/.venv/bin/activate
+source control-plane/providers/gcp/.venv/bin/activate
 python infrastructure/cli/provider/helpers/clear_feature_cache.py

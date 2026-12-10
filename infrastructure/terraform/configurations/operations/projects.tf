@@ -9,6 +9,7 @@ module "production-project" {
   billing_account_id = var.billing_account_id
   gcp_services       = var.gcp_services
   firebase           = true
+  deletion_policy    = var.project_deletion_policy
 }
 
 module "feature-project" {
@@ -22,6 +23,7 @@ module "feature-project" {
   billing_account_id = var.billing_account_id
   gcp_services       = var.gcp_services
   firebase           = true
+  deletion_policy    = var.project_deletion_policy
 }
 
 output "production_project_id" {

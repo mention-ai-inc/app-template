@@ -14,7 +14,7 @@ check-cloud-foundation-script:
 
 operations-outputs:
 	@set -euo pipefail
-	terraform -chdir=infrastructure/terraform/configurations/operations output -json | jq 'with_entries(select(.key | IN("feature_project_id", "feature_project_number", "production_project_id", "production_project_number", "dns_zone_name"))) | map_values(.value)'
+	terraform -chdir=infrastructure/terraform/configurations/operations output -json | jq 'with_entries(select(.key | IN("feature_project_id", "feature_project_number", "production_project_id", "production_project_number", "dns_zone_name", "terraform_service_account", "terraform_workload_identity_provider"))) | map_values(.value)'
 
 inspect-cloud-dns:
 	@set -euo pipefail

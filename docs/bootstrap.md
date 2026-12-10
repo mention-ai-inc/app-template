@@ -13,10 +13,16 @@ provider quotas and resource charges: inspect plans and review them before apply
 Run `m inspect-cloud-account` to list the configured account, accessible organizations, and open
 billing accounts before choosing the product's foundation. This command is read-only and prints no tokens.
 
-With foundation inputs set in project.json, `m bootstrap-cloud-foundation` previews the target.
-After explicitly approving cloud creation and the IAM grants below, run
+Set the foundation inputs in project.json's `cloud_values` first: `engineer_email`,
+`organization_id`, `billing_account_id`, `region`, and `operations_project_id`. The operations project
+does not exist yet, so choose its id: a new, globally unique Google Cloud project id of 6 to 30
+lowercase letters, digits and hyphens, such as `<slug>-operations-<four hex digits>`. Then
+`m bootstrap-cloud-foundation` previews the target; it names any input still missing and makes no
+cloud call until all are set. After explicitly approving cloud creation and the IAM grants below, run
 `m bootstrap-cloud-foundation -- --apply`. It records assigned folder and operations-project numbers
-and resumes existing resources in the selected folder. It enables bucket versioning without installing
+and resumes existing resources in the selected folder, finding them by name rather than by listing,
+which lags for minutes after a creation. It retries each IAM grant for up to three minutes while a new
+service account propagates, and waits up to five minutes for impersonation to work. It enables bucket versioning without installing
 a deletion lifecycle policy; review a seven-version cleanup policy separately before enabling it.
 
 Terraform cannot create the project that holds its own state, so these steps are manual. They
@@ -37,7 +43,7 @@ mirror `infrastructure/terraform/configurations/operations/README.md`.
 5. Grant yourself Service Account Token Creator on that service account and keep it for as long
    as you create feature environments or apply Terraform locally: `m create-feature-environment`
    and `m terraform-*` impersonate it. Production ships through GitHub Actions with workload
-   identity and does not need it. The grant takes a minute or two to propagate; `gcloud auth
+   identity and does not need it. The grant can take several minutes to propagate; `gcloud auth
    print-access-token --impersonate-service-account=<email>` tells you when it has.
 6. Enable these APIs on the operations project: artifactregistry, cloudbilling, cloudbuild,
    cloudresourcemanager, compute, domains, dns, iam, iamcredentials, identitytoolkit,
@@ -174,14 +180,17 @@ m doctor -- --stage demo
 
 Terraform validates the complete configuration and permissions; doctor checks prerequisites and read-only
 access, not every cloud permission. Deploy only after requesting/reviewing the infrastructure changes.
-The create command deploys configured surfaces, stops on failed commands, and limits health polling to ten
-minutes. Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
+The create command deploys configured surfaces, stops on failed commands, limits health polling to ten
+minutes, and ends by printing the web app's URL (`https://demoapp.<domain>` for demo). Complete the signed-in note walkthrough and record actual results in `docs/setup-verification.md`.
 
 ## 8. CI and production
 
-Set repository variables `TERRAFORM_SERVICE_ACCOUNT` and `TERRAFORM_WORKLOAD_IDENTITY_PROVIDER`
-from the operations identity configuration. The federation must trust your exact repository. No cloud
-service-account key belongs in GitHub secrets.
+Set repository variables `TERRAFORM_SERVICE_ACCOUNT` and `TERRAFORM_WORKLOAD_IDENTITY_PROVIDER` to the
+`terraform_service_account` and `terraform_workload_identity_provider` values `m operations-outputs`
+prints after the operations apply (for example `gh variable set TERRAFORM_SERVICE_ACCOUNT --body
+<value>`). The provider value is the full resource name,
+`projects/<operations project number>/locations/global/workloadIdentityPools/terraform/providers/terraform`.
+The federation must trust your exact repository. No cloud service-account key belongs in GitHub secrets.
 
 `GEMINI_API_KEY` is needed by integration tests that call the model. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
@@ -195,6 +204,9 @@ production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.
+`m terraform-services`, which the workflow runs, tries the apply up to three times, as
+`m create-feature-environment` does: in a new project, Google's service agents (Eventarc's among them)
+can still be propagating when the first apply needs them.
 
 Pull Request Cloud Checks' `validate-schemas` job runs `m validate-data` against production and demo
 on every pull request. It runs the pull request's own code with the Terraform service account, which can
@@ -215,11 +227,30 @@ run configure-project and deployment for the enabled surfaces. MCP also needs Cl
 mobile needs Expo/EAS and the appropriate store accounts. Keep monitoring disabled until its secrets exist.
 
 Use `FEATURE_ENVIRONMENT=demo m destroy-feature-environment` only when ready to delete demo's data and
-resources. Its `CONFIRMATION_TOKEN_SECRET` goes with it. If removing an optional surface, destroy it before disabling it in project.json so its state
+resources. Its `CONFIRMATION_TOKEN_SECRET` goes with it. It clears the environment's Clerk metadata
+first with the feature `CLERK_SECRET_KEY`, which it reads from Secret Manager the same way locally and
+in the Destroy Feature Environment workflow (a value already in the environment, such as one in `.env`,
+is used instead); no repository secret holds it. If removing an optional surface, destroy it before disabling it in project.json so its state
 remains selected for cleanup. Shared operations resources, DNS delegation, and manually created state
-storage are not removed by feature cleanup. Review the operations destroy plan separately; the provider-issued
-secrets carry `prevent_destroy`, so remove that from `secrets.tf` first if they are really to go.
-Preserve any state needed for recovery, and remove the state bucket/container last through the cloud console.
+storage are not removed by feature cleanup.
+
+To take the whole product down, after its feature environments are destroyed:
+
+1. Remove the NS records that delegate `domain` to the operations zone (section 2), at the registrar or
+   in the parent zone.
+2. In this checkout, set `prevent_destroy = false` on the provider-issued secrets in
+   `infrastructure/terraform/configurations/operations/secrets.tf`; it stops an ordinary apply from
+   deleting typed secret values. Do not commit the change.
+3. `m terraform-plan-destroy-operations` shows the destroy plan. Review it.
+4. `CONFIRM_DESTROY_OPERATIONS=<operations project id> m destroy-operations` first lets Terraform delete
+   the production and feature projects (they are created with deletion prevented), then destroys
+   everything operations created, production's data included. If it stops because
+   `cloud-run-subnet` is still in use, Cloud Run's Direct VPC egress addresses from destroyed services
+   are not released yet; Google Cloud releases them within a few hours. Rerun the command then; it
+   resumes.
+5. Delete the operations project in the console or with `gcloud projects delete`; the Terraform state
+   bucket and service account go with it. Delete the product folder once Google Cloud has purged the
+   deleted projects.
 
 Fresh-account deployment and cleanup on this cloud are unverified until a dated walkthrough is recorded.
 

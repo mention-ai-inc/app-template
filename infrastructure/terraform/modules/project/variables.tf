@@ -41,3 +41,9 @@ variable "firebase" {
   description = "If true, firebase will be enabled for the project."
   type        = bool
 }
+
+variable "deletion_policy" {
+  description = "DELETE lets terraform destroy delete the project; PREVENT makes it fail."
+  type        = string
+  default     = "PREVENT"
+}
