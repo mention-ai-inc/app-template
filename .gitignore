@@ -49,6 +49,8 @@ notebooks
 playground
 .aider*
 .env
+.env.*
+!.env.example
 .vercel
 
 .expo/
