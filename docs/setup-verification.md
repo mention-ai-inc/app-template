@@ -194,3 +194,19 @@ and each cloud archive matches the hash in the release manifest. Installation fr
 index outside this checkout returned `mention-template 0.1.0b4`; the first request, seconds after
 publication, did not yet find the version. The published launcher was not run through to a generated
 product, because it starts an agent session.
+
+## 0.1.0b5 candidate — December 14, 2026
+
+Launcher `0.1.0b5` pins leaves that add, after `0.1.0b4`: a root `.vercelignore`, so the web
+deployment uploads only `apps/web`, `packages/*` and the root pnpm, npm and TypeScript files instead
+of the whole checkout, which had sent gitignored local credentials (`.adc.json`, `.env.*`) and agent
+worktrees to Vercel; and a `.gitignore` that ignores `.env.*` while keeping `.env.example`. No
+application, provider or infrastructure code changed.
+
+Before publication, on macOS: launcher 74 passed (9 skipped); project setup 264 passed (13 skipped);
+real exports 12 passed. The backend and provider suites were not rerun, because no code they cover
+changed. The release build and the installed-release suite run in the `publish=false` validation
+workflow from the synchronized main. On GCP the ignore file was verified live in a generated
+product: `m terraform-plan-web` listed only the web app's sources, `m deploy-web` shipped them, and
+the signed-in notes walkthrough passed against that deployment. The same upload on AWS and Azure
+is unverified in a live account.

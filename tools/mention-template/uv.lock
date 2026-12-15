@@ -22,7 +22,7 @@ wheels = [
 
 [[package]]
 name = "mention-template"
-version = "0.1.0b4"
+version = "0.1.0b5"
 source = { editable = "." }
 
 [package.dev-dependencies]
