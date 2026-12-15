@@ -210,3 +210,16 @@ workflow from the synchronized main. On GCP the ignore file was verified live in
 product: `m terraform-plan-web` listed only the web app's sources, `m deploy-web` shipped them, and
 the signed-in notes walkthrough passed against that deployment. The same upload on AWS and Azure
 is unverified in a live account.
+
+## Published 0.1.0b5 — December 14, 2026
+
+Published from main revision `a7f47e3474a2543a9014d23642cd7c387153170e`. The manifest pins GCP
+`2409cfa`, AWS `a754d70`, and Azure `d62815a`. Validation workflow run `49437982453` passed Linux and
+macOS checks. Publication workflow run `49445554908` repeated those checks and published GitHub
+prerelease `template-v0.1.0b5` and PyPI `mention-template==0.1.0b5` through the release environment.
+
+The wheel and source distribution on the GitHub release have the same hashes as the files on PyPI,
+and each cloud archive matches the hash in the release manifest. Installation from the public PyPI
+index into a clean virtual environment outside this checkout returned `mention-template 0.1.0b5`.
+The published launcher was not run through to a generated product, because it starts an agent
+session.
