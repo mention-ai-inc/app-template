@@ -5,6 +5,7 @@ paths:
   - "packages/acme-api-client/src/**"
   - "services/*/*/**/application/**/dtos.py"
   - "services/*/*/**/infrastructure/queries/**/*.py"
+  - "services/*/*/**/presentation/routers/**/*.py"
   - "services/*/*/**/presentation/servers/rest/routers/**/*.py"
 ---
 
