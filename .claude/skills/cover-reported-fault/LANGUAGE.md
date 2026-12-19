@@ -4,6 +4,6 @@
 - An aggregate's rule: `tests/[<module>/]domain/aggregates/test_<name>.py`, building the aggregate from the stored values with `model_validate`.
 - A flow across use cases: `tests/[<module>/]application/<feature>/use_cases/test_<verb>.py`, over `InMemoryRepository` subclasses in `tests/stubs/`, `FakeUnitOfWork`, `FakeCommandDispatcher` and `FakeEventPublisher` from `library/library/_testutils/`, and `FakeUsersClient` from `control-plane/control_plane/_testutils/`. Assert on `repository.published_commands` and `published_events` for the hand-off to the next step.
 - A payload from an external system: `tests/[<module>/]infrastructure/services/<name>/`, feeding the payload the product received.
-- A route's request or response: `tests/[<module>/]presentation/servers/rest/routers/<feature>/test_routes.py`.
+- A route's request or response: `tests/presentation/servers/rest/routers/<feature>/test_routes.py`, or in a module-first service `tests/<module>/presentation/routers/<feature>/test_routes.py`.
 - A stored document that no longer parses: `m validate-data -- --service <svc> --organization-id <id>` names the document and the failing field; the test builds the aggregate from that document.
 - A kernel step (outbox, repository, auth, triggers): `library/tests/`, run with `m test-library`.
