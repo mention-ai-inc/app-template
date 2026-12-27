@@ -135,7 +135,7 @@ the API contract described below.
 | `infrastructure/cli/provider/pyright.json` | A partial pyright configuration for the provider package, merged like the language one. |
 | `infrastructure/docker/provider/<component>/` | The build-and-push recipe for `services`, `apps`, `mcp`, `admin`, and `backfills`. The `Dockerfile`s themselves are language or base files and stay out of it. |
 | `.github/workflows/` | `deployment.yaml`, `create-feature-environment.yaml`, `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`. Base owns `pull-request-checks.yaml`, `mobile-deployment.yaml`, `mobile-version.yaml`, `template-checks.yaml` and `template-release.yaml`; the last two run only in this template (`template-checks.yaml` runs the launcher tests, the snapshot exports and `m check-branches` on every pull request) and are left out of generated products. `deployment.yaml` plans with `m deployment-settings`, whose `services` output is the space-separated names to deploy (empty when there are none): every service (a directory under `services/` holding a file git tracks or would track, `services/README.md`) and every backend app, a directory under `apps/` with a `pyproject.toml`. A name that is both is refused. The workflow offers a `services` text input that takes those names on a manual run, refuses any other name, and runs `m deploy-<name>` for each, so the cloud's `targets.mk` defines `deploy-<app>` for a backend app as it does `deploy-<service>`. |
-| `.agents/rules.provider.json` and the rules it names | Provider-specific agent rules, `deployment-plan.md` among them, merged by `m sync-agent-parity` like the language manifest. |
+| `.agents/rules.provider.json` and the rules it names | Provider-specific agent rules (`firestore-indexes.md` on Google Cloud), merged by `m sync-agent-parity` like the language manifest. |
 | `.agents/skills/` | `deploy-branch/` and `investigate-systems/`. Skills are discovered by directory, so no manifest edit is needed. |
 | `docs/bootstrap.md` | Taking an empty account to a first deploy. |
 | `docs/rename.provider.md` | The account, project or subscription ids this cloud names, and where they live. |
@@ -145,7 +145,7 @@ the API contract described below.
 
 ### Required `m` targets
 
-A cloud branch's `targets.mk` must define every target `AGENTS.md` and the `deployment-plan` rule
+A cloud branch's `targets.mk` must define every target `AGENTS.md` and the `deploy-branch` skill
 name, because the rest of the repository and the agent guidance assume they exist:
 
 `deploy-<service>`, `deploy-<app>` (a backend app under `apps/`), `deploy-admin`, `deploy-changes`, `deploy-web`, `deploy-mcp`,
