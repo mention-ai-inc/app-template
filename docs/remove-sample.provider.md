@@ -45,7 +45,6 @@ Registry; delete them with `gcloud artifacts docker images delete`.
 
 ## 8. Guidance that names notes
 
-`.agents/rules/deployment-plan.md` and `.agents/skills/deploy-branch/SKILL.md` name `notes` as the
-scaffold's service in their examples (`m deploy-notes`, `-f services="notes"`); name the new service
-instead. `.agents/rules/firestore-indexes.md` declares indexes on a `note` collection as an
+`.agents/skills/deploy-branch/SKILL.md` names `notes` as the scaffold's service in its examples
+(`-f services="notes"`); name the new service instead. `.agents/rules/firestore-indexes.md` declares indexes on a `note` collection as an
 illustration and stays valid. Then `m sync-agent-parity` and `m check-agent-parity`.
