@@ -120,6 +120,6 @@ Production is the same, through the deployment workflow, on the merge that remov
 
 The rules under `.agents/rules/` and the review skill's standards use `Note` in their examples.
 They are illustrative and stay valid. The `build-feature`, `web-frontend`, `mobile-frontend` and
-`walk-paths` skills (and their `LANGUAGE.md`), and the cloud's `deployment-plan` rule and
+`walk-paths` skills (and their `LANGUAGE.md`), and the cloud's
 `deploy-branch` skill, name `notes` as the scaffold's reference service; update them to name the
 service that replaced it, then run `m sync-agent-parity` and `m check-agent-parity`.
