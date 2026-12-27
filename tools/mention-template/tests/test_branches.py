@@ -85,7 +85,7 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "control-plane/providers/gcp/pyproject.toml": "[project]\nname = 'control-plane-provider-gcp'\n",
             "infrastructure/cli/provider/project.json": json.dumps({"cloud": "gcp", "fields": []}),
             "infrastructure/terraform/main.tf": 'provider "google" {}\n',
-            ".agents/rules/deployment-plan.md": "rule\n",
+            ".agents/rules/provider-only.md": "rule\n",
             "PROVIDER.md": "GCP\n",
             ".gcloudignore": "node_modules\n",
         },

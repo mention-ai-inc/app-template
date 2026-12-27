@@ -110,4 +110,3 @@ Design each screen before writing it. The PRD's User experience prose explains b
 
 - Walk the PRD's acceptance criteria and say which are met, which need a feature environment to confirm, and which were consciously left out.
 - Run `m run-checks` before handing over. The type checker must report zero errors on every package you touched; fix every error it reports, including ones you did not introduce. None is ever left as pre-existing.
-- End with the deployment plan the `deployment-plan` rule requires, derived from the diff. A new executor's queue, a new listener's subscription, a new pool, and a new index are Terraform; the routes themselves ship with the service.
