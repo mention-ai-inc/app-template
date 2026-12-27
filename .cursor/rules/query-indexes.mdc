@@ -12,5 +12,5 @@ The installed provider's rule says which query shapes need a declared index and 
 ### Review checklist
 
 - Does a new or changed query combine a filter with an ordering, a range, an inequality, or a second filtered field?
-- If so, is its index declared in the same change, and does the deployment plan apply it first?
+- If so, is its index declared in the same change, to be applied before the service deploys?
 - Does anything query the store without going through the control plane's document store? It must not.
