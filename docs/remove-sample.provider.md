@@ -35,8 +35,7 @@ Two things stay behind:
 
 ## 8. Guidance that names notes
 
-`docs/bootstrap.md` (the demo walkthrough), the `deployment-plan` rule (`m deploy-notes`,
-`m deploy-notes-pool-standard`), the `deploy-branch` skill (its plan example and the nightly
+`docs/bootstrap.md` (the demo walkthrough), the `deploy-branch` skill (its plan example and the nightly
 `purge_notes` job) and the `investigate-systems` skill's `references/azure-access.md` (its container
 and log queries) name `notes` as the example service. Point them at the new service, then run
 `m sync-agent-parity` and `m check-agent-parity`.

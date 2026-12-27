@@ -24,7 +24,7 @@ never edit the shared file here.
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
-- [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
+- [x] `.agents/rules.provider.json`, empty: this cloud adds no rules of its own.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty Azure subscription to a first deploy.
 - [x] `docs/rename.provider.md` and `docs/remove-sample.provider.md` — Azure's sections of the rename and
