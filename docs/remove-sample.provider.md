@@ -35,7 +35,6 @@ groups. It leaves:
 
 ## 8. Guidance
 
-`.agents/rules/deployment-plan.md` (`m deploy-notes`, `m deploy-notes-pool-standard`) and
 `.agents/skills/deploy-branch/SKILL.md` (the plan's example order, the nightly `purge_notes` job,
-`-f services="notes"`) name the sample in examples. Name `<new>` instead, then run
+`-f services="notes"`) names the sample in examples. Name `<new>` instead, then run
 `m sync-agent-parity` and `m check-agent-parity`.

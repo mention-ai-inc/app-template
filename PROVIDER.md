@@ -26,7 +26,7 @@ never edit the shared file here.
       `Dockerfile`s are portable and stay on `main`.
 - [x] `.github/workflows/` — `deployment.yaml`, `create-feature-environment.yaml`,
       `destroy-feature-environment.yaml`, `pull-request-cloud-checks.yaml`.
-- [x] `.agents/rules.provider.json` and `.agents/rules/deployment-plan.md`.
+- [x] `.agents/rules.provider.json`, empty: this cloud adds no rules of its own.
 - [x] `.agents/skills/deploy-branch/` and `.agents/skills/investigate-systems/`.
 - [x] `docs/bootstrap.md` — an empty AWS account to a first deploy.
 - [x] `docs/rename.provider.md` — the AWS ids a renamed product replaces.
