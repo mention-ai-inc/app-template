@@ -28,10 +28,10 @@ def root(tmp_path: Path) -> Path:
     rules.mkdir(parents=True)
     (rules / "base.md").write_text("## Base\n")
     (rules / "python-only.md").write_text("## Python\n")
-    (rules / "deployment-plan.md").write_text("## Deploy\n")
+    (rules / "provider-only.md").write_text("## Deploy\n")
     write_json(tmp_path / ".agents" / "rules.json", {"base": ["**/*.py"]})
     write_json(tmp_path / ".agents" / "rules.language.json", {"python-only": ["services/**/*.py"]})
-    write_json(tmp_path / ".agents" / "rules.provider.json", {"deployment-plan": []})
+    write_json(tmp_path / ".agents" / "rules.provider.json", {"provider-only": []})
     skill = tmp_path / ".agents" / "skills" / "build-feature"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: build-feature\ndescription: Build a feature.\n---\n")
@@ -45,7 +45,7 @@ def test_sync_merges_language_and_provider_manifests(root: Path) -> None:
 
     language_rule = (root / ".claude" / "rules" / "python-only.md").read_text()
     assert language_rule == '---\npaths:\n  - "services/**/*.py"\n---\n\n## Python\n'
-    provider_rule = (root / ".cursor" / "rules" / "deployment-plan.mdc").read_text()
+    provider_rule = (root / ".cursor" / "rules" / "provider-only.mdc").read_text()
     assert provider_rule == "---\nalwaysApply: true\n---\n\n## Deploy\n"
     assert (root / ".claude" / "skills" / "build-feature" / "LANGUAGE.md").read_text() == "Python paths.\n"
     assert (root / ".cursor" / "skills" / "build-feature" / "LANGUAGE.md").read_text() == "Python paths.\n"
@@ -64,7 +64,7 @@ def test_language_manifest_may_not_redefine_a_base_rule(root: Path) -> None:
 
 
 def test_provider_manifest_may_not_redefine_a_language_rule(root: Path) -> None:
-    write_json(root / ".agents" / "rules.provider.json", {"deployment-plan": [], "python-only": []})
+    write_json(root / ".agents" / "rules.provider.json", {"provider-only": [], "python-only": []})
 
     result = run(root, "--sync")
 
