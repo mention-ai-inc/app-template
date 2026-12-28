@@ -20,7 +20,9 @@ import { routeTree } from "@/routeTree.gen";
 import type { AppUser } from "@/routes/__root";
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-const API_BASE_PATH = `https://${import.meta.env.VITE_FEATURE_ENVIRONMENT ?? ""}api.acme.example.com`;
+const API_BASE_PATH =
+  import.meta.env.VITE_API_URL ||
+  `https://${import.meta.env.VITE_FEATURE_ENVIRONMENT ?? ""}api.acme.example.com`;
 const CLERK_TEMPLATE = "main";
 const ENVIRONMENT = import.meta.env.VITE_FEATURE_ENVIRONMENT || "production";
 
