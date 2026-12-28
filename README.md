@@ -48,6 +48,9 @@ The first milestone is the deployed notes web sample in demo. Monitoring, admin,
 production setup follow separately. Fresh-account deployment status is recorded honestly in
 [Setup verification](docs/setup-verification.md).
 
+[Cloud sessions](docs/cloud-sessions.md) covers working on this template, or on a product generated
+from it, in Claude Code on the web.
+
 The branch rules describe maintenance of this template. A generated product uses normal
 main-branch development and does not inherit the template's multi-branch workflow.
 
