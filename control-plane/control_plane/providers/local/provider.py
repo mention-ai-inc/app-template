@@ -1,3 +1,4 @@
+import os
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -17,7 +18,8 @@ from control_plane.providers.local.events import LocalMessageParser
 from control_plane.providers.local.jobs import LocalJobRunner, LocalLogReader
 from control_plane.providers.local.messaging import LocalEventBus, LocalTaskQueue
 from control_plane.providers.local.operators import LocalOperatorAuth
-from control_plane.providers.local.state import shared_state
+from control_plane.providers.local.pools import LocalPoolDriver
+from control_plane.providers.local.state import STATE_PATH_VARIABLE, shared_state
 from control_plane.providers.local.storage import LocalBlobStore, LocalIdentity, LocalRuntimeContext, LocalSecretStore
 from control_plane.providers.local.unit_of_work import get_current_local_transaction, local_unit_of_work
 
@@ -109,7 +111,7 @@ class LocalProvider:
         return self._operator_auth
 
     def pool_driver(self) -> IPoolDriver | None:
-        return None
+        return LocalPoolDriver() if os.getenv(STATE_PATH_VARIABLE) else None
 
 
 PROVIDER = LocalProvider()

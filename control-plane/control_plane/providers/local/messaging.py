@@ -15,6 +15,9 @@ from control_plane.providers.local.deliveries import DeliverySource, LocalDelive
 from control_plane.providers.local.events import LocalMessage
 from control_plane.providers.local.state import LocalState, private_state, shared_state
 
+DELIVERY_ATTEMPT_HEADER = "x-local-delivery-attempt"
+LAST_SEQUENCE = 2**63 - 1
+
 
 @dataclass
 class PublishedMessage:
@@ -36,22 +39,31 @@ class EnqueuedTask:
     name: str | None
 
 
-class PublishedMessages:
-    def __get__(self, instance: object, owner: type | None = None) -> list[PublishedMessage]:
-        with shared_state().connect() as connection:
-            rows = connection.execute(
-                "SELECT topic, data, attributes, message_id, publish_time FROM messages ORDER BY sequence"
-            ).fetchall()
-        return [
+def stored_messages(*, after: int = 0, through: int = LAST_SEQUENCE) -> list[tuple[int, PublishedMessage]]:
+    with shared_state().connect() as connection:
+        rows = connection.execute(
+            "SELECT sequence, topic, data, attributes, message_id, publish_time FROM messages"
+            " WHERE sequence > ? AND sequence <= ? ORDER BY sequence",
+            (after, through),
+        ).fetchall()
+    return [
+        (
+            sequence,
             PublishedMessage(
                 topic_name=topic,
                 data=data,
                 attributes=json.loads(attributes),
                 message_id=message_id,
                 publish_time=datetime.fromtimestamp(publish_time, UTC),
-            )
-            for topic, data, attributes, message_id, publish_time in rows
-        ]
+            ),
+        )
+        for sequence, topic, data, attributes, message_id, publish_time in rows
+    ]
+
+
+class PublishedMessages:
+    def __get__(self, instance: object, owner: type | None = None) -> list[PublishedMessage]:
+        return [message for _, message in stored_messages()]
 
 
 class LocalEventBus:
@@ -94,21 +106,29 @@ class LocalTaskQueue:
 
     @property
     def enqueued(self) -> list[EnqueuedTask]:
+        return [task for _, task in self.stored()]
+
+    def stored(self, *, after: int = 0, through: int = LAST_SEQUENCE) -> list[tuple[int, EnqueuedTask]]:
         with self.open_state().connect() as connection:
             rows = connection.execute(
-                "SELECT handled_by, task, body, params, headers, scheduled_time, name FROM tasks ORDER BY sequence"
+                "SELECT sequence, handled_by, task, body, params, headers, scheduled_time, name FROM tasks"
+                " WHERE sequence > ? AND sequence <= ? ORDER BY sequence",
+                (after, through),
             ).fetchall()
         return [
-            EnqueuedTask(
-                handled_by=handled_by,
-                task=task,
-                body=json.loads(body),
-                params=None if params is None else json.loads(params),
-                headers=None if headers is None else json.loads(headers),
-                scheduled_time=None if scheduled_time is None else datetime.fromtimestamp(scheduled_time, UTC),
-                name=name,
+            (
+                sequence,
+                EnqueuedTask(
+                    handled_by=handled_by,
+                    task=task,
+                    body=json.loads(body),
+                    params=None if params is None else json.loads(params),
+                    headers=None if headers is None else json.loads(headers),
+                    scheduled_time=None if scheduled_time is None else datetime.fromtimestamp(scheduled_time, UTC),
+                    name=name,
+                ),
             )
-            for handled_by, task, body, params, headers, scheduled_time, name in rows
+            for sequence, handled_by, task, body, params, headers, scheduled_time, name in rows
         ]
 
     def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
@@ -146,12 +166,8 @@ class LocalTaskQueue:
                 ),
             )
 
-    def delivery_attempt(
-        self,
-        headers: Mapping[str, str],  # noqa: ARG002
-        /,
-    ) -> int:
-        return 1
+    def delivery_attempt(self, headers: Mapping[str, str], /) -> int:
+        return int(headers.get(DELIVERY_ATTEMPT_HEADER, "1"))
 
     def clear(self) -> None:
         with self.open_state().transaction() as connection:
