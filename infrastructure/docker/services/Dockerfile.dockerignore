@@ -8,6 +8,7 @@
 .claude/
 .cursor/
 .vscode/
+.local/
 internal/
 apps/
 backfills/

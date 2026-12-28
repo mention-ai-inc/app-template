@@ -1,0 +1,23 @@
+#!/bin/bash
+set -e
+
+unset VIRTUAL_ENV
+
+if [ $# -ne 2 ]; then
+    echo "Usage: run-component <service> <component>, for example run-component notes run-server-rest" >&2
+    exit 2
+fi
+
+SERVICE_NAME=$1
+COMPONENT=$2
+
+uv run python infrastructure/cli/language/helpers/require_component.py "$SERVICE_NAME" "$COMPONENT"
+
+cd "services/$SERVICE_NAME"
+
+if [ ! -x ".venv/bin/$COMPONENT" ]; then
+    echo "services/$SERVICE_NAME/.venv has no $COMPONENT: run m init first." >&2
+    exit 1
+fi
+
+exec ".venv/bin/$COMPONENT"
