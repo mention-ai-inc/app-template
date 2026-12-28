@@ -79,6 +79,23 @@ def test_unknown_service_is_rejected() -> None:
         )
 
 
+@pytest.mark.parametrize("auto", [True, False])
+def test_a_push_to_main_deploys_like_a_merge(auto: bool) -> None:
+    config = {"surfaces": {"web": True, "mcp": True, "admin": True}, "deployment": {"auto_demo": auto}}
+    pushed = plan(config, "push", {"ref": "refs/heads/main", "created": False}, ["billing", "notes"])
+    assert pushed == plan(config, "pull_request", {"pull_request": {"merged": True}}, ["billing", "notes"])
+    assert pushed["enabled"] == str(auto).lower()
+
+
+@pytest.mark.parametrize(
+    "event", [{"ref": "refs/heads/main", "created": True}, {"ref": "refs/heads/feature", "created": False}]
+)
+def test_a_push_that_creates_main_or_goes_elsewhere_does_not_deploy(event: dict[str, object]) -> None:
+    result = plan({"surfaces": {"web": True, "mcp": True, "admin": True}}, "push", event, ["notes"])
+    assert result["enabled"] == "false"
+    assert result["services"] == ""
+
+
 def test_unmerged_pr_does_not_deploy() -> None:
     config = {"surfaces": {"web": True, "mcp": True, "admin": True}}
     result = plan(config, "pull_request", {"pull_request": {"merged": False}}, ["notes"])
