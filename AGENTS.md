@@ -70,7 +70,8 @@ One suite at a time: `m test-control-plane`, `m test-admin`, `m test-internal-<n
 
 | Task | Target |
 | --- | --- |
-| Walk the web app's user paths against a feature environment (`walk-paths`) | `FEATURE_ENVIRONMENT=<env> m run-walk` |
+| Run the web app and the whole backend on one machine, with nothing deployed; needs a backend language installed and development keys (`docs/getting-started.md`) | `m run-local` |
+| Walk the web app's user paths against a feature environment, or `local` for a running `m run-local` (`walk-paths`) | `FEATURE_ENVIRONMENT=<env> m run-walk` |
 | Parse every stored document against the current schemas, read-only; the last stdout line's `outcome` is `valid`, `invalid` or `could_not_run` (`infrastructure/cli/language/README.md`). Like every `m` target that touches an environment, it takes `FEATURE_ENVIRONMENT`, or without it the branch name when that is a valid name (`issue-12` gives `issue12`), and otherwise refuses; `production` is the only name for production; `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local` runs it with no cloud (`docs/cloud-providers.md`, Choosing a provider) | `FEATURE_ENVIRONMENT=<env> m validate-data` |
 | Remove merged, idle agent worktrees | `m clean-worktrees` |
 
