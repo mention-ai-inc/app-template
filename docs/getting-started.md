@@ -104,7 +104,7 @@ Enable the sign-in/sign-up method you intend to use. Visit demo, sign in, and cr
 
 ### Run the whole app on one machine
 
-With the development instance set up, `m run-local` runs the web app and the whole backend with nothing deployed, at `http://localhost:3000`. It needs `m init` to have run, `redis-server` and `jq` (`brew install redis jq` on macOS, `sudo apt-get install redis-server jq` on Ubuntu), port 3000 free, and these in `.env` or the shell:
+With the development instance set up, `m run-local` runs the web app and the whole backend with nothing deployed, at `http://localhost:3000`. It needs `m init` to have run, `redis-server` (`brew install redis` on macOS, `sudo apt-get install redis-server` on Ubuntu), port 3000 free, and these in `.env` or the shell:
 
 | Variable | Value |
 | --- | --- |
