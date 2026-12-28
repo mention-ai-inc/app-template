@@ -260,16 +260,16 @@ to the same contract and is the definition of done for a new cloud.
 
 | Port | local | GCP | AWS | Azure |
 | --- | --- | --- | --- | --- |
-| `IDocumentStore` | in-memory dict | Firestore | DynamoDB | Cosmos DB NoSQL |
+| `IDocumentStore` | SQLite table | Firestore | DynamoDB | Cosmos DB NoSQL |
 | `ITransaction` | `LocalTransaction` | Firestore transaction | `TransactWriteItems` | transactional batch |
 | `IDocumentChangeFeed` | request body | Eventarc trigger | Streams via EventBridge Pipes | change feed with leases |
-| `IEventBus` | in-process list | Pub/Sub topic | SNS topic to SQS | Service Bus topic |
-| `ITaskQueue` | in-process list | Cloud Tasks | SQS queue | Service Bus queue |
-| `IBlobStore` | in-memory dict | Cloud Storage | S3 | Blob Storage |
+| `IEventBus` | SQLite table | Pub/Sub topic | SNS topic to SQS | Service Bus topic |
+| `ITaskQueue` | SQLite table | Cloud Tasks | SQS queue | Service Bus queue |
+| `IBlobStore` | SQLite table | Cloud Storage | S3 | Blob Storage |
 | `ISecretStore` | environment | Secret Manager | Secrets Manager | Key Vault secrets |
-| `IIdentity` | unsigned token | IAM `signJwt` | KMS asymmetric sign | Key Vault keys |
+| `IIdentity` | RSA key per identity in SQLite | IAM `signJwt` | KMS asymmetric sign | Key Vault keys |
 | `IRuntimeContext` | environment | project metadata | STS caller identity | subscription settings |
-| `IPoolDriver` | none | none | `SqsPoolDriver` | `AzurePoolDriver` |
+| `IPoolDriver` | `LocalPoolDriver` when state is shared | none | `SqsPoolDriver` | `AzurePoolDriver` |
 | `IJobRunner` | in-process task | Cloud Run job | ECS `RunTask` | Container Apps job |
 | `ILogReader` | captured log records | Cloud Logging | CloudWatch Logs | Log Analytics |
 | `IOperatorAuth` | a header | IAP assertion | ALB OIDC data | built-in auth principal |
@@ -278,9 +278,10 @@ to the same contract and is the definition of done for a new cloud.
 implementation and a cloud branch supplies nothing but `REDIS_HOST`, `REDIS_PORT`, and `REDIS_TLS`.
 
 `IPoolDriver` is where the clouds differ most. GCP pushes work over HTTP — Pub/Sub and Cloud Tasks
-both deliver into Cloud Run — so a pool is an ordinary server and the port returns `None`, exactly as
-it does locally. AWS and Azure have no push delivery, so their drivers long-poll the queue and
-dispatch into the application's own routes. Everything above `run_pool()` is unaware of which it got.
+both deliver into Cloud Run — so a pool is an ordinary server and the port returns `None`. AWS and
+Azure have no push delivery, so their drivers long-poll the queue and dispatch into the application's
+own routes. The local provider does the same from its SQLite file when `LOCAL_STATE_PATH` names one,
+and returns `None` without it. Everything above `run_pool()` is unaware of which it got.
 
 The ports are the same for every backend language. A Python backend calls them through
 `control-plane` directly; a TypeScript backend reimplements the same protocols and holds its
@@ -307,13 +308,24 @@ The web app deploys to Vercel from every branch.
 that one, with no configuration. More than one is an error rather than a guess, and `CLOUD_PROVIDER`
 says which to use — set it in CI, where a branch may install a second provider to test against.
 
-`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in the process, over
-an installed one. It is how to run without a cloud: `m validate-data`, a backend app's image, or a
-server on your machine. Name a feature environment at the same time, because an `m` target that is
+`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in one SQLite
+database, over an installed one. `LOCAL_STATE_PATH` names that database's file, which every process
+given the same path shares and which survives a restart; without it each process keeps its own in
+memory. It is how to run without a cloud: `m validate-data`, a backend app's image, or a server on
+your machine. Name a feature environment at the same time, because an `m` target that is
 not given one takes it from the branch, and on `main` that is production:
-`CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Against the local provider
-`m validate-data` reads an empty store, so it proves the hook and the schemas load, not that stored
-data parses.
+`CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Without
+`LOCAL_STATE_PATH`, `m validate-data` against the local provider reads an empty store, so it proves
+the hook and the schemas load, not that stored data parses.
+
+A server and its pools run together that way as one process each, the entry points they have when
+deployed, with the same `LOCAL_STATE_PATH` and `FEATURE_ENVIRONMENT`, and `SERVICE` and
+`COMPONENT_TYPE` set for each as a deployment sets them. `PORT` is the port a server binds, 8080
+without it, and `GUNICORN_ERROR_LOG` is where gunicorn writes its errors (`-` for stderr), which are
+discarded without it. The cache is still a real Redis.
+
+Finished deliveries, messages and tasks are kept, so the state file only grows. To reset it, stop
+every process that uses it and delete it together with its `-wal` and `-shm` files.
 
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops
