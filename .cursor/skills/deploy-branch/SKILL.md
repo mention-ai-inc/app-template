@@ -222,11 +222,9 @@ nightly `purge_notes` job) and wait out the window rather than asking about it.
 Read the plan back from the PR body (`gh pr view <number> --json body`) rather than from memory —
 this step frequently runs in a fresh session.
 
-**Always dispatch from `main`.** `.envrc` derives `FEATURE_ENVIRONMENT` from the current branch and
-blanks it only on `main`, so a `workflow_dispatch` on any other ref silently becomes a *feature*
-deploy: images build into `<branch>services` and `<branch>admin` repositories in the registry that no
-Container App points at, while the terraform steps still apply against production. Pass `--ref main`
-explicitly.
+**Always dispatch from `main`.** The workflow names the environment itself, `demo` or `production`, and
+deploys the code of the ref it runs on. The identity that deploys accepts runs from `main` only, so a
+dispatch on any other ref fails when it signs in. Pass `--ref main` explicitly.
 
 **Run the backfill with `m admin`, after exporting the environment's settings.** The CLI resolves the
 Azure `IJobRunner` and `ILogReader` the admin API uses and writes the same audit record, as your own
@@ -234,15 +232,18 @@ Azure identity. Its adapters read `AZURE_SUBSCRIPTION_ID` and `AZURE_RESOURCE_GR
 `AZURE_LOG_ANALYTICS_WORKSPACE_ID` (the workspace GUID) for the catalogue and the execution's logs, and
 `COSMOS_ENDPOINT` and `COSMOS_DATABASE` for the audit record. `m environment-settings` reads them from
 the services and admin configurations' `local_environment` outputs and prints them as `export` lines;
-it reads Terraform state, so it needs the sign-in `m terraform-*` uses. From a `main` checkout
-(production):
+it reads Terraform state, so it needs the sign-in `m terraform-*` uses. For production,
+from a `main` checkout:
 
 ```bash
-eval "$(m environment-settings)"
-m admin -- backfill list
-m admin -- backfill run <backfill-name>
-m admin -- backfill run <backfill-name> --apply
+eval "$(FEATURE_ENVIRONMENT=production m environment-settings)"
+FEATURE_ENVIRONMENT=production m admin -- backfill list
+FEATURE_ENVIRONMENT=production m admin -- backfill run <backfill-name>
+FEATURE_ENVIRONMENT=production m admin -- backfill run <backfill-name> --apply
 ```
+
+The settings stay in that shell without choosing its environment, so name it on every `m` command; one
+that names another environment, or none, is refused there. Close the shell when the backfill is done.
 
 The CLI starts `admin-j-backfill` (`<env>admin-j-backfill` elsewhere) with `run <name> [--apply]
 [--organization-id <id>]` as its arguments, polls the execution and prints its Log Analytics output,

@@ -219,7 +219,8 @@ CI signs in as three identities, none with a client secret:
 `validate-schemas` runs `m validate-data` against demo on every pull request of this repository's own
 branches, and fails when documents do not parse and when demo's data could not be read. Nothing in a
 pull request reads production: before a production deploy that changes a stored document, validate
-production yourself with its settings (`m environment-settings`) and its Clerk key. Backfills do not run as
+production yourself with its Clerk key: `eval "$(FEATURE_ENVIRONMENT=production m environment-settings)"`,
+then `FEATURE_ENVIRONMENT=production m validate-data`. Backfills do not run as
 the CI identity: see `backfill_operators` in `PROVIDER.md`.
 
 Actions are pinned to a commit, with the version after it; raise both together.
@@ -243,10 +244,14 @@ resource group and the Log Analytics workspace id. The backfill and seed jobs au
 neither needs a Clerk secret or a data role from you:
 
 ```sh
-eval "$(m environment-settings)"
-m admin -- backfill list
-m admin -- backfill run <backfill-name>
+eval "$(FEATURE_ENVIRONMENT=demo m environment-settings)"
+FEATURE_ENVIRONMENT=demo m admin -- backfill list
+FEATURE_ENVIRONMENT=demo m admin -- backfill run <backfill-name>
 ```
+
+Name the same environment on every command. The settings stay in that shell, which refuses an `m` command
+that names another environment. After `demo`'s settings a command that names none runs on `demo`; after
+`production`'s it never runs on production.
 
 Without the settings `m admin` stops with `AZURE_LOG_ANALYTICS_WORKSPACE_ID is not set`. `PROVIDER.md`
 lists the roles an operator holds.

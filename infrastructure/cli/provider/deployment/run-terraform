@@ -48,6 +48,10 @@ if [ "$FOLDER" = "operations" ] && [ "$OPERATION" = "destroy" ]; then
     exit 1
 fi
 
+if [ "$FOLDER" != "operations" ]; then
+    source infrastructure/cli/_helpers/set-feature-environment
+fi
+
 __failed_creates() {
     grep -Eo '[Aa] resource with the ID "[^"]*/providers/Microsoft.App/(containerApps|jobs)/[^"]*" already exists' "$1" \
         | sed -E 's/^[Aa] resource with the ID "//; s/" already exists$//' \
@@ -59,7 +63,7 @@ __remove_failed_creates() {
     local id
     local state
 
-    [ -n "$FEATURE_ENVIRONMENT" ] && [ "$OPERATION" = "apply" ] || return 0
+    [ -n "$FEATURE_ENVIRONMENT" ] && [ "$FOLDER" != "operations" ] && [ "$OPERATION" = "apply" ] || return 0
 
     for id in $(__failed_creates "$log"); do
         state=$(az resource show --ids "$id" --query properties.provisioningState --output tsv 2>/dev/null) || continue

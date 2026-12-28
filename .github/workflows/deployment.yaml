@@ -111,7 +111,7 @@ jobs:
       - operations
     if: always() && needs.plan.outputs.enabled == 'true' && (needs.operations.result == 'success' || needs.operations.result == 'skipped')
     env:
-      FEATURE_ENVIRONMENT: ${{ needs.plan.outputs.target == 'demo' && 'demo' || '' }}
+      FEATURE_ENVIRONMENT: ${{ needs.plan.outputs.target }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
