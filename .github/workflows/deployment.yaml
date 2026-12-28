@@ -73,7 +73,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.enabled == 'true'
     env:
-      FEATURE_ENVIRONMENT: ${{ needs.plan.outputs.target == 'demo' && 'demo' || '' }}
+      FEATURE_ENVIRONMENT: ${{ needs.plan.outputs.target }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
