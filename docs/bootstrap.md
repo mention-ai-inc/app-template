@@ -190,7 +190,16 @@ Set repository variables `TERRAFORM_SERVICE_ACCOUNT` and `TERRAFORM_WORKLOAD_IDE
 prints after the operations apply (for example `gh variable set TERRAFORM_SERVICE_ACCOUNT --body
 <value>`). The provider value is the full resource name,
 `projects/<operations project number>/locations/global/workloadIdentityPools/terraform/providers/terraform`.
-The federation must trust your exact repository. No cloud service-account key belongs in GitHub secrets.
+The federation trusts your exact repository, and only runs from `main`: a workflow dispatched from another
+branch cannot sign in. No cloud service-account key belongs in GitHub secrets.
+
+Then, once demo exists (section 7), set `PULL_REQUEST_WORKLOAD_IDENTITY_PROVIDER` and, last,
+`PULL_REQUEST_SERVICE_ACCOUNT`, to the `pull_request_workload_identity_provider` and
+`pull_request_service_account` values the same command prints. The checks of a pull request use this
+account: it reads the stored data and the `CLERK_SECRET_KEY` of the feature project, changes nothing, and has
+no rights in production. Until `PULL_REQUEST_SERVICE_ACCOUNT` is set, `validate-schemas` passes with a warning
+that it checked nothing, so a new product's pull requests are not red. Never give a pull request job the
+Terraform account.
 
 `GEMINI_API_KEY` is not a repository secret: deployables read it from Secret Manager, and the tests use a
 placeholder. `EXPO_TOKEN` is only needed for enabled mobile distribution. Keep all secret values out of the repository.
@@ -208,17 +217,20 @@ must exist before its first automated update. Operations changes are a separate 
 `m create-feature-environment` does: in a new project, Google's service agents (Eventarc's among them)
 can still be propagating when the first apply needs them.
 
-Pull Request Cloud Checks' `validate-schemas` job runs `m validate-data` against production and demo
-on every pull request. It runs the pull request's own code with the Terraform service account, which can
-read production and demo data. Only branches of this repository run it: a pull request from a fork skips
-the job, because a fork's code must never hold those credentials. Anyone who can push a branch here can
-therefore make the job read stored data. The report and the pull-request comment carry counts and
-document ids, never stored values, but the code that produces them is the pull request's. To require
-approval first: create a GitHub environment (for example `stored-data`) with required reviewers and
-`environment: stored-data` on the job; in `operations/iam.tf`, map `attribute.environment =
-"assertion.environment"`, give the job its own read-only service account (`roles/datastore.viewer` on
-the production and feature projects) bound only to tokens whose `attribute.environment` is
-`stored-data`, and point the job's `service_account` at it instead of `TERRAFORM_SERVICE_ACCOUNT`.
+Pull Request Cloud Checks' `validate-schemas` job runs `m validate-data` against demo on every pull request.
+It fails when documents do not parse and when demo's data could not be read; an empty demo passes. It runs the
+pull request's own code, so anyone who can push a branch here, and any package that code installs, can read
+what its account can read: the stored data of demo and every feature environment, and the feature Clerk
+key, which can also change the development Clerk instance. Keep real customers out of both. A pull request from a fork skips
+the job. The report and the comment carry counts and document ids, never stored values. The backend tests
+have no cloud access. Nothing in a pull request reads production: before a production deploy that changes a
+stored document, run `FEATURE_ENVIRONMENT= m validate-data` yourself with production's Clerk key.
+
+Actions are pinned to a commit, with the version after it; raise both together.
+
+To bring a deployed product to this setup: merge the change, run `m terraform-operations` from `main`, then set
+the two `PULL_REQUEST_` variables. From the apply on, a pull request whose branch still has the old workflow
+fails to sign in until it takes `main`.
 
 ## 9. Optional surfaces and cleanup
 
