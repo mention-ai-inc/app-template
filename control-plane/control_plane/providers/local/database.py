@@ -1,10 +1,16 @@
 import copy
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
 from control_plane.application.ports.documents import EXPIRY_FIELD, ArrayRemove, ArrayUnion, FieldUpdate, Increment
+from control_plane.providers.local.deliveries import DeliverySource, LocalDeliveries
+from control_plane.providers.local.serialization import decode_document, encode_document
+from control_plane.providers.local.state import shared_state
+from control_plane.providers.local.triggers import queue_outbox_trigger
 
 
 @dataclass
@@ -45,69 +51,99 @@ def apply_field_updates(document: dict[str, Any], field_updates: dict[str, Field
 
 
 class LocalDatabase:
-    _collections: dict[str, dict[str, StoredDocument]] = {}
-    _last_versions: dict[tuple[str, str], int] = {}
+    @classmethod
+    @contextmanager
+    def atomic(cls) -> Generator[None]:
+        with shared_state().transaction():
+            yield
 
     @classmethod
     def read(cls, *, collection_id: str, document_id: str) -> StoredDocument | None:
-        stored = cls._collections.get(collection_id, {}).get(document_id)
-        if stored is not None and _has_expired(stored.data):
-            cls.remove(collection_id=collection_id, document_id=document_id)
+        with shared_state().connect() as connection:
+            row = connection.execute(
+                "SELECT data, version FROM documents WHERE collection_id = ? AND document_id = ?",
+                (collection_id, document_id),
+            ).fetchone()
+        if row is None:
+            return None
+        stored = StoredDocument(data=decode_document(row[0]), version=row[1])
+        if _has_expired(stored.data):
+            cls.__purge(collection_id=collection_id, document_id=document_id, version=stored.version)
             return None
         return stored
 
     @classmethod
     def read_all(cls, *, collection_id: str) -> dict[str, StoredDocument]:
-        collection = cls._collections.get(collection_id, {})
-        for document_id in [document_id for document_id, stored in collection.items() if _has_expired(stored.data)]:
-            del collection[document_id]
+        with shared_state().connect() as connection:
+            rows = connection.execute(
+                "SELECT document_id, data, version FROM documents WHERE collection_id = ? ORDER BY document_id",
+                (collection_id,),
+            ).fetchall()
+        collection: dict[str, StoredDocument] = {}
+        for document_id, data, version in rows:
+            stored = StoredDocument(data=decode_document(data), version=version)
+            if _has_expired(stored.data):
+                cls.__purge(collection_id=collection_id, document_id=document_id, version=version)
+            else:
+                collection[document_id] = stored
         return collection
 
     @classmethod
     def write(cls, *, collection_id: str, document_id: str, data: dict[str, Any]) -> None:
-        version = cls._last_versions.get((collection_id, document_id), 0) + 1
-        cls._last_versions[(collection_id, document_id)] = version
-        cls._collections.setdefault(collection_id, {})[document_id] = StoredDocument(
-            data=copy.deepcopy(data), version=version
-        )
+        encoded = encode_document(data)
+        with shared_state().transaction() as connection:
+            (version,) = connection.execute(
+                "INSERT INTO versions (collection_id, document_id, version) VALUES (?, ?, 1)"
+                " ON CONFLICT DO UPDATE SET version = version + 1 RETURNING version",
+                (collection_id, document_id),
+            ).fetchone()
+            connection.execute(
+                "INSERT OR REPLACE INTO documents (collection_id, document_id, data, version) VALUES (?, ?, ?, ?)",
+                (collection_id, document_id, encoded, version),
+            )
+            queue_outbox_trigger(collection_id=collection_id, document_id=document_id, version=version, data=data)
 
     @classmethod
     def remove(cls, *, collection_id: str, document_id: str) -> None:
-        cls._collections.get(collection_id, {}).pop(document_id, None)
+        with shared_state().transaction() as connection:
+            connection.execute(
+                "DELETE FROM documents WHERE collection_id = ? AND document_id = ?", (collection_id, document_id)
+            )
 
     @classmethod
     def commit(cls, transaction: LocalTransaction, /) -> None:
-        for (collection_id, document_id), read_version in transaction.read_versions.items():
-            stored = cls.read(collection_id=collection_id, document_id=document_id)
-            current_version = 0 if stored is None else stored.version
-            if current_version != read_version:
-                raise ApplicationError(
-                    error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
-                    message=(
-                        f"{collection_id}/{document_id} changed during the transaction "
-                        f"(read version {read_version}, now {current_version})"
-                    ),
-                    public_message="Error connecting to the database. Probably temporary! Please try again.",
-                )
+        with cls.atomic():
+            for (collection_id, document_id), read_version in transaction.read_versions.items():
+                stored = cls.read(collection_id=collection_id, document_id=document_id)
+                current_version = 0 if stored is None else stored.version
+                if current_version != read_version:
+                    raise ApplicationError(
+                        error_type=ApplicationErrorType.TRANSACTION_CONFLICT,
+                        message=(
+                            f"{collection_id}/{document_id} changed during the transaction "
+                            f"(read version {read_version}, now {current_version})"
+                        ),
+                        public_message="Error connecting to the database. Probably temporary! Please try again.",
+                    )
 
-        cls.refuse_updates_of_absent_documents(transaction)
+            cls.refuse_updates_of_absent_documents(transaction)
 
-        for buffered in transaction.writes:
-            if buffered.operation == "delete":
-                cls.remove(collection_id=buffered.collection_id, document_id=buffered.document_id)
-            elif buffered.operation == "set":
-                cls.write(
-                    collection_id=buffered.collection_id,
-                    document_id=buffered.document_id,
-                    data=buffered.payload or {},
-                )
-            else:
-                stored = cls.read(collection_id=buffered.collection_id, document_id=buffered.document_id)
-                cls.write(
-                    collection_id=buffered.collection_id,
-                    document_id=buffered.document_id,
-                    data=apply_field_updates({} if stored is None else stored.data, buffered.payload or {}),
-                )
+            for buffered in transaction.writes:
+                if buffered.operation == "delete":
+                    cls.remove(collection_id=buffered.collection_id, document_id=buffered.document_id)
+                elif buffered.operation == "set":
+                    cls.write(
+                        collection_id=buffered.collection_id,
+                        document_id=buffered.document_id,
+                        data=buffered.payload or {},
+                    )
+                else:
+                    stored = cls.read(collection_id=buffered.collection_id, document_id=buffered.document_id)
+                    cls.write(
+                        collection_id=buffered.collection_id,
+                        document_id=buffered.document_id,
+                        data=apply_field_updates({} if stored is None else stored.data, buffered.payload or {}),
+                    )
 
     @classmethod
     def refuse_updates_of_absent_documents(cls, transaction: LocalTransaction, /) -> None:
@@ -129,8 +165,18 @@ class LocalDatabase:
 
     @classmethod
     def clear(cls) -> None:
-        cls._collections = {}
-        cls._last_versions = {}
+        with shared_state().transaction() as connection:
+            connection.execute("DELETE FROM documents")
+            connection.execute("DELETE FROM versions")
+            LocalDeliveries().clear(source_kind=DeliverySource.DOCUMENT)
+
+    @classmethod
+    def __purge(cls, *, collection_id: str, document_id: str, version: int) -> None:
+        with shared_state().transaction() as connection:
+            connection.execute(
+                "DELETE FROM documents WHERE collection_id = ? AND document_id = ? AND version = ?",
+                (collection_id, document_id, version),
+            )
 
 
 def _has_expired(data: dict[str, Any], /) -> bool:

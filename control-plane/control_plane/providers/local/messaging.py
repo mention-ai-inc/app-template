@@ -1,8 +1,9 @@
 import base64
+import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
@@ -10,7 +11,9 @@ from pydantic import ValidationError
 from control_plane.application.ports.eventbus import OutboundMessage
 from control_plane.application.ports.taskqueue import TASK_NAME_PATTERN
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
+from control_plane.providers.local.deliveries import DeliverySource, LocalDeliveries
 from control_plane.providers.local.events import LocalMessage
+from control_plane.providers.local.state import LocalState, private_state, shared_state
 
 
 @dataclass
@@ -19,6 +22,7 @@ class PublishedMessage:
     data: str
     attributes: dict[str, str]
     message_id: str
+    publish_time: datetime
 
 
 @dataclass
@@ -32,23 +36,44 @@ class EnqueuedTask:
     name: str | None
 
 
+class PublishedMessages:
+    def __get__(self, instance: object, owner: type | None = None) -> list[PublishedMessage]:
+        with shared_state().connect() as connection:
+            rows = connection.execute(
+                "SELECT topic, data, attributes, message_id, publish_time FROM messages ORDER BY sequence"
+            ).fetchall()
+        return [
+            PublishedMessage(
+                topic_name=topic,
+                data=data,
+                attributes=json.loads(attributes),
+                message_id=message_id,
+                publish_time=datetime.fromtimestamp(publish_time, UTC),
+            )
+            for topic, data, attributes, message_id, publish_time in rows
+        ]
+
+
 class LocalEventBus:
-    published: list[PublishedMessage] = []
+    published = PublishedMessages()
 
     async def publish(self, *, topic_name: str, messages: list[OutboundMessage]) -> list[str]:
-        message_ids: list[str] = []
-        for message in messages:
-            message_id = uuid.uuid4().hex
-            type(self).published.append(
-                PublishedMessage(
-                    topic_name=topic_name,
-                    data=base64.b64encode(message.get("data", "").encode()).decode(),
-                    attributes=message.get("attributes", {}),
-                    message_id=message_id,
-                )
+        publish_time = datetime.now(UTC).timestamp()
+        rows = [
+            (
+                topic_name,
+                base64.b64encode(message.get("data", "").encode()).decode(),
+                json.dumps(message.get("attributes", {})),
+                uuid.uuid4().hex,
+                publish_time,
             )
-            message_ids.append(message_id)
-        return message_ids
+            for message in messages
+        ]
+        with shared_state().transaction() as connection:
+            connection.executemany(
+                "INSERT INTO messages (topic, data, attributes, message_id, publish_time) VALUES (?, ?, ?, ?, ?)", rows
+            )
+        return [message_id for _, _, _, message_id, _ in rows]
 
     def delivered_attributes(self, body: bytes, /) -> dict[str, str]:
         try:
@@ -58,13 +83,33 @@ class LocalEventBus:
 
     @classmethod
     def clear(cls) -> None:
-        cls.published = []
+        with shared_state().transaction() as connection:
+            connection.execute("DELETE FROM messages")
+            LocalDeliveries().clear(source_kind=DeliverySource.MESSAGE)
 
 
 @dataclass
 class LocalTaskQueue:
-    enqueued: list[EnqueuedTask] = field(default_factory=list[EnqueuedTask])
-    names: set[tuple[str, str, str]] = field(default_factory=set[tuple[str, str, str]])
+    open_state: Callable[[], LocalState] = field(default_factory=private_state)
+
+    @property
+    def enqueued(self) -> list[EnqueuedTask]:
+        with self.open_state().connect() as connection:
+            rows = connection.execute(
+                "SELECT handled_by, task, body, params, headers, scheduled_time, name FROM tasks ORDER BY sequence"
+            ).fetchall()
+        return [
+            EnqueuedTask(
+                handled_by=handled_by,
+                task=task,
+                body=json.loads(body),
+                params=None if params is None else json.loads(params),
+                headers=None if headers is None else json.loads(headers),
+                scheduled_time=None if scheduled_time is None else datetime.fromtimestamp(scheduled_time, UTC),
+                name=name,
+            )
+            for handled_by, task, body, params, headers, scheduled_time, name in rows
+        ]
 
     def get_url(self, *, handled_by: str, task: str, params: dict[str, str] | None = None) -> str:
         query = "" if params is None else "?" + "&".join(f"{key}={value}" for key, value in params.items())
@@ -81,26 +126,25 @@ class LocalTaskQueue:
         scheduled_time: datetime | None = None,
         name: str | None = None,
     ) -> None:
-        if name is not None:
-            if TASK_NAME_PATTERN.fullmatch(name) is None:
-                raise InfrastructureError(
-                    error_type=InfrastructureErrorType.VALIDATION_ERROR,
-                    message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
-                )
-            if (handled_by, task, name) in self.names:
-                return
-            self.names.add((handled_by, task, name))
-        self.enqueued.append(
-            EnqueuedTask(
-                handled_by=handled_by,
-                task=task,
-                body=body,
-                params=params,
-                headers=headers,
-                scheduled_time=scheduled_time,
-                name=name,
+        if name is not None and TASK_NAME_PATTERN.fullmatch(name) is None:
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.VALIDATION_ERROR,
+                message=f"Task name {name!r} does not match {TASK_NAME_PATTERN.pattern}",
             )
-        )
+        with self.open_state().transaction() as connection:
+            connection.execute(
+                "INSERT INTO tasks (handled_by, task, body, params, headers, scheduled_time, name)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                (
+                    handled_by,
+                    task,
+                    json.dumps(body),
+                    None if params is None else json.dumps(params),
+                    None if headers is None else json.dumps(headers),
+                    None if scheduled_time is None else scheduled_time.timestamp(),
+                    name,
+                ),
+            )
 
     def delivery_attempt(
         self,
@@ -110,5 +154,6 @@ class LocalTaskQueue:
         return 1
 
     def clear(self) -> None:
-        self.enqueued.clear()
-        self.names.clear()
+        with self.open_state().transaction() as connection:
+            connection.execute("DELETE FROM tasks")
+            LocalDeliveries(self.open_state).clear(source_kind=DeliverySource.TASK)

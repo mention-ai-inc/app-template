@@ -31,7 +31,8 @@ services are written in:
   Sentry capturing transport, and the concurrency helpers (`race`, `transaction_conflicts`, `deliver_together`,
   `rerun_on_conflict`).
 - **Providers** — `providers/registry.py` resolves the installed cloud provider; `providers/local/`
-  is the in-memory provider the test suites run against. Cloud providers are distributions of
+  is the provider the test suites run against, whose state is private memory unless
+  `LOCAL_STATE_PATH` names an SQLite file for several processes to share. Cloud providers are distributions of
   their own under `control-plane/providers/<cloud>/`, added by the cloud branches.
 
 Product concerns — aggregates, repositories, the outbox, the LLM slice, service listeners — belong

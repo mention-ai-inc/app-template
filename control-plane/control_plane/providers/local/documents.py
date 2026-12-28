@@ -1,6 +1,7 @@
 import copy
+import os
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any, Literal, Self, cast
 
 from control_plane.application.errors import ApplicationError, ApplicationErrorType
@@ -17,7 +18,13 @@ from control_plane.domain.entities import IEntity
 from control_plane.domain.value_objects.common import Service
 from control_plane.domain.value_objects.core import IDValueObject, ModelValueObject, StringValueObject
 from control_plane.infrastructure.errors import InfrastructureError, InfrastructureErrorType
-from control_plane.providers.local.database import BufferedWrite, LocalDatabase, LocalTransaction, apply_field_updates
+from control_plane.providers.local.database import (
+    BufferedWrite,
+    LocalDatabase,
+    LocalTransaction,
+    StoredDocument,
+    apply_field_updates,
+)
 
 SUBCOLLECTION_METADATA_FIELD = "_subcollection_metadata"
 NoPartitionSelectedError = InfrastructureError(
@@ -39,9 +46,9 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
         self._model = model
         self._partition_key_type = partition_key_type
         self._active_partition_key: PartitionKeyT | None = None
-        resolved_service = service if service is not None else ""
+        resolved_service = service if service is not None else os.getenv("SERVICE", "")
         self._service = resolved_service.value if isinstance(resolved_service, Service) else resolved_service
-        self._feature_environment = feature_environment or ""
+        self._feature_environment = feature_environment or os.getenv("FEATURE_ENVIRONMENT", "")
         self._collection_id = f"{self._feature_environment}{self._service}_{collection}"
 
     @classmethod
@@ -69,57 +76,34 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
     async def get(self, *, document_id: DocumentID, uow: LocalTransaction | None = None) -> EntityT:
         self.__guard_read(uow)
-        stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
-        self.__record_read(uow, document_id=document_id)
+        with LocalDatabase.atomic():
+            stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
+            self.__record_read(uow, document_id=document_id, stored=stored)
 
-        if stored is None:
-            raise ApplicationError(
-                error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
-                message=f"{self._collection_id} entity with ID {document_id} not found",
-                public_message="The requested resource was not found",
-            )
+            if stored is None:
+                raise self.__not_found(document_id)
 
-        return self._model.model_validate(self.__hydrate(document_id=document_id, root=stored.data, deep=True))
+            hydrated = self.__hydrate(document_id=document_id, root=stored.data, deep=True)
+
+        return self._model.model_validate(hydrated)
 
     async def get_many(
         self, *, document_ids: list[DocumentID], uow: LocalTransaction | None = None, ignore_missing: bool = False
     ) -> list[EntityT]:
         entities: list[EntityT] = []
         for document_id in document_ids:
-            if (
-                ignore_missing
-                and LocalDatabase.read(collection_id=self._collection_id, document_id=document_id) is None
-            ):
-                continue
-            entities.append(await self.get(document_id=document_id, uow=uow))
+            try:
+                entities.append(await self.get(document_id=document_id, uow=uow))
+            except ApplicationError as error:
+                if not ignore_missing or error.error_type != ApplicationErrorType.RESOURCE_NOT_FOUND:
+                    raise
         return entities
 
     async def set(
         self, *, document_id: DocumentID, document_data: EntityT, uow: LocalTransaction | None = None
     ) -> None:
-        subentity_names = self._model.get_subentity_names()
-        record = document_data.model_dump(exclude=set(subentity_names))
-
-        previous = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
-        previous_metadata: dict[str, list[str]] = (
-            {} if previous is None else previous.data.get(SUBCOLLECTION_METADATA_FIELD, {})
-        )
-
-        metadata: dict[str, list[str]] = {}
-        for subentity_name in subentity_names:
-            metadata[subentity_name] = []
-            subcollection_id = self.__subcollection_id(document_id=document_id, subentity_name=subentity_name)
-            subentities = cast(list[IEntity[Any]], getattr(document_data, subentity_name))
-            for subentity in subentities:
-                subdocument_id = self.to_document_id(subentity.id)
-                self.__write(uow, subcollection_id, subdocument_id, subentity.model_dump())
-                metadata[subentity_name].append(subdocument_id)
-
-            orphaned = set(previous_metadata.get(subentity_name, [])) - set(metadata[subentity_name])
-            for orphaned_subdocument_id in sorted(orphaned):
-                self.__delete(uow, subcollection_id, orphaned_subdocument_id)
-
-        self.__write(uow, self._collection_id, document_id, {**record, SUBCOLLECTION_METADATA_FIELD: metadata})
+        with self.__atomic_unless(uow):
+            self.__write_entity(uow, document_id=document_id, document_data=document_data)
 
     async def create(self, *, document_id: DocumentID, document_data: EntityT) -> bool:
         if self._model.get_subentity_names():
@@ -127,9 +111,10 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
                 error_type=InfrastructureErrorType.ENVIRONMENT_ERROR,
                 message=f"{self._model.__name__} has subentities, so it is never created in one write.",
             )
-        if await self.exists(document_id=document_id):
-            return False
-        await self.set(document_id=document_id, document_data=document_data)
+        with LocalDatabase.atomic():
+            if LocalDatabase.read(collection_id=self._collection_id, document_id=document_id) is not None:
+                return False
+            self.__write_entity(None, document_id=document_id, document_data=document_data)
         return True
 
     async def update_fields(
@@ -149,34 +134,33 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
         await self.mutate_fields(document_id=document_id, field_updates={field: value})
 
     async def mutate_fields(self, *, document_id: DocumentID, field_updates: dict[str, FieldUpdate]) -> None:
-        stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
-        if stored is None:
-            raise ApplicationError(
-                error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
-                message=f"{self._collection_id} entity with ID {document_id} not found",
-                public_message="The requested resource was not found",
+        with LocalDatabase.atomic():
+            stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
+            if stored is None:
+                raise self.__not_found(document_id)
+            LocalDatabase.write(
+                collection_id=self._collection_id,
+                document_id=document_id,
+                data=apply_field_updates(stored.data, field_updates),
             )
-        LocalDatabase.write(
-            collection_id=self._collection_id,
-            document_id=document_id,
-            data=apply_field_updates(stored.data, field_updates),
-        )
 
     async def set_merge(self, *, document_id: DocumentID, document_data: dict[str, Any]) -> None:
-        stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
-        merged = {**({} if stored is None else stored.data), **document_data}
-        LocalDatabase.write(collection_id=self._collection_id, document_id=document_id, data=merged)
+        with LocalDatabase.atomic():
+            stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
+            merged = {**({} if stored is None else stored.data), **document_data}
+            LocalDatabase.write(collection_id=self._collection_id, document_id=document_id, data=merged)
 
     async def delete(self, *, document_id: DocumentID, uow: LocalTransaction | None = None) -> None:
-        stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
-        if stored is not None:
-            metadata: dict[str, list[str]] = stored.data.get(SUBCOLLECTION_METADATA_FIELD, {})
-            for subentity_name, subdocument_ids in metadata.items():
-                subcollection_id = self.__subcollection_id(document_id=document_id, subentity_name=subentity_name)
-                for subdocument_id in subdocument_ids:
-                    self.__delete(uow, subcollection_id, subdocument_id)
+        with self.__atomic_unless(uow):
+            stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
+            if stored is not None:
+                metadata: dict[str, list[str]] = stored.data.get(SUBCOLLECTION_METADATA_FIELD, {})
+                for subentity_name, subdocument_ids in metadata.items():
+                    subcollection_id = self.__subcollection_id(document_id=document_id, subentity_name=subentity_name)
+                    for subdocument_id in subdocument_ids:
+                        self.__delete(uow, subcollection_id, subdocument_id)
 
-        self.__delete(uow, self._collection_id, document_id)
+            self.__delete(uow, self._collection_id, document_id)
 
     async def query(
         self,
@@ -189,20 +173,17 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
         uow: LocalTransaction | None = None,
     ) -> QueryResult[EntityT]:
         self.__guard_read(uow)
-        matches = self.__matching_documents(filters=filters, cursor=cursor, sort_by=sort_by)
         subentity_names = self._model.get_subentity_names()
 
-        entities: list[EntityT] = []
+        hydrated: list[dict[str, Any]] = []
         subcollection_counts: list[dict[str, int]] = []
-        for document_id, stored in matches:
-            self.__record_read(uow, document_id=document_id)
-            metadata: dict[str, list[str]] = stored.data.get(SUBCOLLECTION_METADATA_FIELD, {})
-            subcollection_counts.append({name: len(metadata.get(name, [])) for name in subentity_names})
-            entities.append(
-                self._model.model_validate(
-                    self.__hydrate(document_id=document_id, root=stored.data, deep=mode == "deep")
-                )
-            )
+        with LocalDatabase.atomic():
+            for document_id, stored in self.__matching_documents(filters=filters, cursor=cursor, sort_by=sort_by):
+                self.__record_read(uow, document_id=document_id, stored=stored)
+                metadata: dict[str, list[str]] = stored.data.get(SUBCOLLECTION_METADATA_FIELD, {})
+                subcollection_counts.append({name: len(metadata.get(name, [])) for name in subentity_names})
+                hydrated.append(self.__hydrate(document_id=document_id, root=stored.data, deep=mode == "deep"))
+        entities = [self._model.model_validate(document) for document in hydrated]
 
         if limit is not None and len(entities) > limit:
             return QueryResult(
@@ -225,11 +206,10 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
     ) -> list[DocumentID]:
         self.__guard_read(uow)
         matches = self.__matching_documents(filters=filters, cursor=cursor, sort_by=sort_by)
-        document_ids = [document_id for document_id, _ in matches]
-        selected = document_ids if limit is None else document_ids[:limit]
-        for document_id in selected:
-            self.__record_read(uow, document_id=document_id)
-        return selected
+        selected = matches if limit is None else matches[:limit]
+        for document_id, stored in selected:
+            self.__record_read(uow, document_id=document_id, stored=stored)
+        return [document_id for document_id, _ in selected]
 
     async def query_fields(
         self, *, fields: list[str], filters: list[QueryFilter] | None = None
@@ -256,8 +236,9 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
     async def exists(self, *, document_id: DocumentID, uow: LocalTransaction | None = None) -> bool:
         self.__guard_read(uow)
-        self.__record_read(uow, document_id=document_id)
-        return LocalDatabase.read(collection_id=self._collection_id, document_id=document_id) is not None
+        stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
+        self.__record_read(uow, document_id=document_id, stored=stored)
+        return stored is not None
 
     def __subcollection_id(self, *, document_id: DocumentID, subentity_name: str) -> str:
         return f"{self._collection_id}/{document_id}/{subentity_name}"
@@ -282,7 +263,7 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
     def __matching_documents(
         self, *, filters: list[QueryFilter] | None, cursor: dict[str, Primitive] | None, sort_by: SortBy | None
-    ) -> list[tuple[DocumentID, Any]]:
+    ) -> list[tuple[DocumentID, StoredDocument]]:
         selected = [
             (DocumentID(document_id), stored)
             for document_id, stored in LocalDatabase.read_all(collection_id=self._collection_id).items()
@@ -306,6 +287,31 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
 
         return selected
 
+    def __write_entity(self, uow: LocalTransaction | None, *, document_id: DocumentID, document_data: EntityT) -> None:
+        subentity_names = self._model.get_subentity_names()
+        record = document_data.model_dump(exclude=set(subentity_names))
+
+        previous = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
+        previous_metadata: dict[str, list[str]] = (
+            {} if previous is None else previous.data.get(SUBCOLLECTION_METADATA_FIELD, {})
+        )
+
+        metadata: dict[str, list[str]] = {}
+        for subentity_name in subentity_names:
+            metadata[subentity_name] = []
+            subcollection_id = self.__subcollection_id(document_id=document_id, subentity_name=subentity_name)
+            subentities = cast(list[IEntity[Any]], getattr(document_data, subentity_name))
+            for subentity in subentities:
+                subdocument_id = self.to_document_id(subentity.id)
+                self.__write(uow, subcollection_id, subdocument_id, subentity.model_dump())
+                metadata[subentity_name].append(subdocument_id)
+
+            orphaned = set(previous_metadata.get(subentity_name, [])) - set(metadata[subentity_name])
+            for orphaned_subdocument_id in sorted(orphaned):
+                self.__delete(uow, subcollection_id, orphaned_subdocument_id)
+
+        self.__write(uow, self._collection_id, document_id, {**record, SUBCOLLECTION_METADATA_FIELD: metadata})
+
     def __write(self, uow: LocalTransaction | None, collection_id: str, document_id: str, data: dict[str, Any]) -> None:
         if uow is None:
             LocalDatabase.write(collection_id=collection_id, document_id=document_id, data=data)
@@ -324,10 +330,21 @@ class LocalDocumentStore[EntityT: IEntity[Any], PartitionKeyT: IDValueObject | S
             BufferedWrite(collection_id=collection_id, document_id=document_id, operation="delete", payload=None)
         )
 
-    def __record_read(self, uow: LocalTransaction | None, *, document_id: DocumentID) -> None:
+    def __atomic_unless(self, uow: LocalTransaction | None, /) -> AbstractContextManager[None]:
+        return LocalDatabase.atomic() if uow is None else nullcontext()
+
+    def __not_found(self, document_id: DocumentID, /) -> ApplicationError:
+        return ApplicationError(
+            error_type=ApplicationErrorType.RESOURCE_NOT_FOUND,
+            message=f"{self._collection_id} entity with ID {document_id} not found",
+            public_message="The requested resource was not found",
+        )
+
+    def __record_read(
+        self, uow: LocalTransaction | None, *, document_id: DocumentID, stored: StoredDocument | None
+    ) -> None:
         if uow is None:
             return
-        stored = LocalDatabase.read(collection_id=self._collection_id, document_id=document_id)
         uow.read_versions[(self._collection_id, document_id)] = 0 if stored is None else stored.version
 
     def __guard_read(self, uow: LocalTransaction | None) -> None:

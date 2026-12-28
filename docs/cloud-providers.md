@@ -255,14 +255,14 @@ to the same contract and is the definition of done for a new cloud.
 
 | Port | local | GCP | AWS | Azure |
 | --- | --- | --- | --- | --- |
-| `IDocumentStore` | in-memory dict | Firestore | DynamoDB | Cosmos DB NoSQL |
+| `IDocumentStore` | SQLite table | Firestore | DynamoDB | Cosmos DB NoSQL |
 | `ITransaction` | `LocalTransaction` | Firestore transaction | `TransactWriteItems` | transactional batch |
 | `IDocumentChangeFeed` | request body | Eventarc trigger | Streams via EventBridge Pipes | change feed with leases |
-| `IEventBus` | in-process list | Pub/Sub topic | SNS topic to SQS | Service Bus topic |
-| `ITaskQueue` | in-process list | Cloud Tasks | SQS queue | Service Bus queue |
-| `IBlobStore` | in-memory dict | Cloud Storage | S3 | Blob Storage |
+| `IEventBus` | SQLite table | Pub/Sub topic | SNS topic to SQS | Service Bus topic |
+| `ITaskQueue` | SQLite table | Cloud Tasks | SQS queue | Service Bus queue |
+| `IBlobStore` | SQLite table | Cloud Storage | S3 | Blob Storage |
 | `ISecretStore` | environment | Secret Manager | Secrets Manager | Key Vault secrets |
-| `IIdentity` | unsigned token | IAM `signJwt` | KMS asymmetric sign | Key Vault keys |
+| `IIdentity` | RSA key per identity in SQLite | IAM `signJwt` | KMS asymmetric sign | Key Vault keys |
 | `IRuntimeContext` | environment | project metadata | STS caller identity | subscription settings |
 | `IPoolDriver` | none | none | `SqsPoolDriver` | `AzurePoolDriver` |
 | `IJobRunner` | in-process task | Cloud Run job | ECS `RunTask` | Container Apps job |
@@ -302,12 +302,14 @@ The web app deploys to Vercel from every branch.
 that one, with no configuration. More than one is an error rather than a guess, and `CLOUD_PROVIDER`
 says which to use — set it in CI, where a branch may install a second provider to test against.
 
-`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in the process, over
-an installed one. It is how to run without a cloud: `m validate-data`, a backend app's image, or a
+`CLOUD_PROVIDER=local` selects the built-in `local` provider, whose stores live in one SQLite
+database, over an installed one. `LOCAL_STATE_PATH` names that database's file, which every process
+given the same path shares and which survives a restart; without it each process keeps its own in
+memory. It is how to run without a cloud: `m validate-data`, a backend app's image, or a
 server on your machine. Name a feature environment at the same time, because an `m` target that is
 not given one takes it from the branch, and on `main` that is production:
 `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Against the local provider
-`m validate-data` reads an empty store, so it proves the hook and the schemas load, not that stored
+without `LOCAL_STATE_PATH`, `m validate-data` reads an empty store, so it proves the hook and the schemas load, not that stored
 data parses.
 
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
