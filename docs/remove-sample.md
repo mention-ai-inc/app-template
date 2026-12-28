@@ -40,8 +40,8 @@ sections 1 and 8 say which stay.
 | --- | --- |
 | `apps/web/src/routes/notes.tsx`, `apps/web/src/pages/notes/` | Delete. In `routes/index.tsx`, redirect `/` to the new service's first page; when it has no page yet, add a home page showing the signed-in organization and redirect there. Not `/switcher`: it sends the member back to `/` once an organization is chosen. Regenerate `routeTree.gen.ts` with `pnpm exec vite build` in `apps/web`; `pnpm build` type-checks first and fails on the stale tree. |
 | `apps/mobile/app/(member)/notes.tsx` | Replace it with the new service's first screen or, when the service has no screen yet, a home screen showing the signed-in organization: `(member)/_layout.tsx` needs at least one tab. Point the tab there and the redirect in `app/index.tsx` at it. |
-| `apps/web/e2e/notes.spec.ts` | Delete: it holds walk path `W-001`, the notes path, and the id is never reused. The first real path takes the next free id. |
-| `apps/web/e2e/support/walk.ts`, `apps/web/e2e/auth.setup.ts` | Remove `NOTES_ROUTE`, the `notes` page helper and `removeNotes` from `walk.ts`, and the `notes(page)` call from `auth.setup.ts`, which then waits for the page the `/` redirect opens. Remove the notes examples from `apps/web/README.md` and the `walk-paths` skill. |
+| `apps/web/e2e/notes.spec.ts` | Delete: it holds walk paths `W-001` and `W-002`, the notes paths, and their ids are never reused. The first real path takes the next free id. |
+| `apps/web/e2e/support/walk.ts`, `apps/web/e2e/auth.setup.ts` | Remove `NOTES_ROUTE`, the `notes` page helper and `removeNotes` from `walk.ts`, and the `notes(page)` call from `auth.setup.ts`, which then waits for the page the `/` redirect opens. Remove the notes examples from `apps/web/README.md` and the `walk-paths` and `verify` skills (the screenshot spec in `verify` calls `notes(page)`). |
 | `apps/mcp/src/notes.test.ts` | Delete: it drives the notes tools of the committed manifest, which loses them in section 5. The rest of `apps/mcp/` stays: it offers whatever `packages/acme-tools/manifest.json` lists, and `manifest.test.ts` checks any manifest, empty included. |
 | `packages/acme-api-client/src/queries/notes.ts`, `hooks/use-notes.ts` | Delete. Remove the exports from `index.ts` and the `notes` entry from `queries/keys.ts`. |
 | `apps/mcp/src/manifest.fixture.ts`, `packages/acme-api-client/src/tool-caller.test.ts`, `packages/acme-tools/src/index.test.ts` | Nothing: their notes tools are written in the test and read no route. |
@@ -119,7 +119,7 @@ Production is the same, through the deployment workflow, on the merge that remov
 ## 8. Guidance that names notes
 
 The rules under `.agents/rules/` and the review skill's standards use `Note` in their examples.
-They are illustrative and stay valid. The `build-feature`, `web-frontend`, `mobile-frontend` and
-`walk-paths` skills (and their `LANGUAGE.md`), and the cloud's
+They are illustrative and stay valid. The `build-feature`, `web-frontend`, `mobile-frontend`,
+`walk-paths` and `verify` skills (and their `LANGUAGE.md`), and the cloud's
 `deploy-branch` skill, name `notes` as the scaffold's reference service; update them to name the
 service that replaced it, then run `m sync-agent-parity` and `m check-agent-parity`.
