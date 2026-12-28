@@ -78,6 +78,16 @@ When backend API contracts change, run `m compile-api` on a branch that has the 
 
 Deployment changes shared infrastructure. Run deployment targets only when the user explicitly asks.
 
+## Cloud sessions
+
+A Claude Code cloud session (`CLAUDE_CODE_REMOTE` is `true`) starts with `m` on the PATH and every dependency installed, by the `SessionStart` hook in `.claude/settings.json`. `docs/cloud-sessions.md` covers setting one up and what works in it.
+
+- If `m` is missing or the hook reported a failure, run `./infrastructure/cli/_bin/m init` and call `m` by that path.
+- Use the built-in GitHub tools or `gh api` for issues and pull requests: `gh pr` and `gh issue` fail there, because GitHub's GraphQL API is blocked.
+- There is no signed-in browser, iOS Simulator or cloud credential. Do not try to deploy or run Terraform; name the GitHub Actions workflow the user should run.
+- In this template, start backend work from a leaf such as `python/gcp`; `main` has no backend. The change still lands on the branch that owns the file.
+- A change that has to be tried against its own backend uses the `needs-feature-environment` label on the issue, as it does anywhere else.
+
 ## Commits
 
 Commit and push each finished chunk of work as you go, on whatever non-`main` branch is checked out. Never commit or push to `main` directly. In a generated product a merge to `main` deploys the demo environment (unless `deployment.auto_demo` is `false` in `project.json`) and production is an explicit dispatch of the Deployment workflow; in this template `main` is the base every branch merges from (`docs/cloud-providers.md`).
