@@ -51,6 +51,8 @@ WITHHELD_VARIABLES = (
     "COMPONENT_NAME",
     "PORT",
 )
+MACOS_ALLOW_NETWORK_CALLS_AFTER_FORK = {"OBJC_DISABLE_INITIALIZE_FORK_SAFETY": "YES"}
+PNPM_STOP_SIGNAL = signal.SIGKILL
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 READY_SECONDS = 60
@@ -76,6 +78,7 @@ class Program:
     environment: dict[str, str]
     directory: Path = ROOT
     standard_input: str = ""
+    stop_signal: signal.Signals = signal.SIGTERM
     probe: Probe | None = None
 
 
@@ -200,9 +203,10 @@ class Supervisor:
         return False
 
     def __stop(self) -> None:
-        for stop_signal, seconds in ((signal.SIGTERM, STOP_SECONDS), (signal.SIGKILL, KILL_SECONDS)):
+        for is_forced, seconds in ((False, STOP_SECONDS), (True, KILL_SECONDS)):
             remaining = [running for running in self._running if is_group_alive(running.process)]
             for running in remaining:
+                stop_signal = signal.SIGKILL if is_forced else running.program.stop_signal
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(running.process.pid, stop_signal)
             deadline = time.monotonic() + seconds
@@ -368,7 +372,7 @@ def service_programs(
 def web_program(environment: dict[str, str], /, *, service_ports: dict[str, int]) -> Program:
     return Program(
         name="web",
-        command=["pnpm", "dev", "--port", str(WEB_PORT), "--strictPort"],
+        command=["pnpm", "dev", "--host", LOOPBACK, "--port", str(WEB_PORT), "--strictPort"],
         environment={
             **environment,
             "FEATURE_ENVIRONMENT": ENVIRONMENT_NAME,
@@ -377,6 +381,7 @@ def web_program(environment: dict[str, str], /, *, service_ports: dict[str, int]
             "LOCAL_SERVICE_PORTS": json.dumps(service_ports),
         },
         directory=WEB_APP,
+        stop_signal=PNPM_STOP_SIGNAL,
         probe=Probe(port=WEB_PORT, path="/"),
     )
 
@@ -394,6 +399,7 @@ def plan_programs(environment: dict[str, str], services: dict[str, dict[str, lis
         "REDIS_PASSWORD": redis_password,
         "CONFIRMATION_TOKEN_SECRET": secrets.token_hex(32),
         "GUNICORN_ERROR_LOG": "-",
+        **MACOS_ALLOW_NETWORK_CALLS_AFTER_FORK,
     }
     service_ports = dict(zip(services, ports))
     programs = [redis_program(environment, port=redis_port, password=redis_password)]

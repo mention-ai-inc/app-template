@@ -61,6 +61,8 @@ else:
 records = pathlib.Path({records!r})
 if (records / (name + ".stubborn")).exists():
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+elif name == "web":
+    signal.signal(signal.SIGTERM, lambda *arguments: (records / "web.reinstalls").touch())
 child = subprocess.Popen(["sleep", "600"])
 record = {{
     "pids": [os.getpid(), child.pid],
@@ -84,7 +86,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *arguments):
         pass
 
-port = sys.argv[3] if name == "web" else os.environ.get("PORT")
+port = sys.argv[sys.argv.index("--port") + 1] if name == "web" else os.environ.get("PORT")
 if port:
     http.server.HTTPServer(("127.0.0.1", int(port)), Handler).serve_forever()
 time.sleep(600)
@@ -281,6 +283,7 @@ def test_each_program_gets_its_own_environment(local: Local) -> None:
         assert environment["CLOUD_PROVIDER"] == environment["FEATURE_ENVIRONMENT"] == "local"
         assert environment["LOCAL_STATE_PATH"] == str((local.repository / ".local/state.sqlite3").resolve())
         assert environment["GUNICORN_ERROR_LOG"] == "-"
+        assert environment["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] == "YES"
         assert environment["REDIS_HOST"] == "127.0.0.1"
         assert f"port {environment['REDIS_PORT']}" in redis_settings
         assert f"requirepass {environment['REDIS_PASSWORD']}" in redis_settings
@@ -298,7 +301,14 @@ def test_each_program_gets_its_own_environment(local: Local) -> None:
     assert environments["redis"].get("REDIS_PASSWORD") is None
     assert recorded["redis"]["arguments"] == ["-"]
 
-    assert recorded["web"]["arguments"] == ["dev", "--port", str(local.port), "--strictPort"]
+    assert recorded["web"]["arguments"] == [
+        "dev",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(local.port),
+        "--strictPort",
+    ]
     assert Path(recorded["web"]["directory"]).name == "web"
     assert environments["web"]["VITE_FEATURE_ENVIRONMENT"] == "local"
     assert environments["web"]["VITE_API_URL"] == f"http://localhost:{local.port}"
@@ -372,6 +382,7 @@ def test_stopping_m_leaves_no_process_behind(local: Local, stop: str) -> None:
 
     process.wait(timeout=STOP_SECONDS)
     wait_for(lambda: local.running() == [], local.output)
+    assert not (local.records / "web.reinstalls").exists()
     assert other.poll() is None
     other.kill()
     other.wait()
