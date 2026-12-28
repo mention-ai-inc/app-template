@@ -9,9 +9,6 @@ else
     RUNNER=gmake
 fi
 
-# Save the current directory
-ORIGINAL_DIR=$(pwd)
-
 # Find the repository root using git
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
 
@@ -51,14 +48,7 @@ for arg in "$@"; do
 done
 
 if [ -n "$ARGS" ]; then
-    $RUNNER -f infrastructure/cli/Makefile "${MAKE_ARGS[@]}" ARGS="$ARGS"
-    STATUS=$?
+    exec $RUNNER -f infrastructure/cli/Makefile "${MAKE_ARGS[@]}" ARGS="$ARGS"
 else
-    $RUNNER -f infrastructure/cli/Makefile "${MAKE_ARGS[@]}"
-    STATUS=$?
+    exec $RUNNER -f infrastructure/cli/Makefile "${MAKE_ARGS[@]}"
 fi
-
-# Change back to the original directory
-cd "$ORIGINAL_DIR" || exit 1
-
-exit "$STATUS"
