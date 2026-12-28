@@ -26,8 +26,9 @@ Cosmos DB data access is **not** an Azure RBAC role. It is granted separately as
 role assignment (`azurerm_cosmosdb_sql_role_assignment`), which is why Contributor on the resource
 group still cannot read a document.
 
-CI signs in as one of two federated identities. `Acme GitHub Actions CI` (`AZURE_CLIENT_ID`, subjects
-`main` and `pull_request`) applies services, admin, MCP and web Terraform and builds and deploys,
+CI signs in as one of three federated identities. `Acme Pull Request Checks` (`PULL_REQUEST_CLIENT_ID`,
+subject `pull_request`) reads the feature environments for `validate-schemas` and changes nothing.
+`Acme GitHub Actions CI` (`AZURE_CLIENT_ID`, subject `main`) applies services, admin, MCP and web Terraform and builds and deploys,
 with roles on the production and feature resource groups and nothing on the subscription.
 `Acme Terraform` (`AZURE_OPERATIONS_CLIENT_ID`) holds Owner on the subscription and is reachable only from
 the reviewed `operations` GitHub environment; it applies operations Terraform alone.

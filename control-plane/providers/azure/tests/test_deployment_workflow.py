@@ -108,6 +108,13 @@ def test_operations_terraform_runs_only_in_the_protected_operations_job() -> Non
     )
 
 
+def test_a_merge_deploys_from_a_push_because_a_pull_request_run_has_no_main_subject() -> None:
+    workflow: Any = yaml.safe_load(WORKFLOW.read_text())
+
+    assert workflow[True]["push"] == {"branches": ["main"]}
+    assert "pull_request" not in workflow[True]
+
+
 def test_the_deploy_waits_for_operations_and_runs_when_it_was_skipped() -> None:
     deploy = _jobs("deployment.yaml")["deploy"]
 
@@ -117,9 +124,10 @@ def test_the_deploy_waits_for_operations_and_runs_when_it_was_skipped() -> None:
 
 
 @pytest.mark.parametrize("name", AZURE_WORKFLOWS)
-def test_every_other_job_deploys_as_the_ci_identity_outside_any_environment(name: str) -> None:
+def test_every_other_job_signs_in_as_the_ci_or_the_checks_identity_outside_any_environment(name: str) -> None:
     for job_name, job in _jobs(name).items():
         if name == "deployment.yaml" and job_name == "operations":
             continue
         assert "environment" not in job, f"{name}:{job_name}"
-        assert set(_client_ids(job)) <= {"${{ vars.AZURE_CLIENT_ID }}"}, f"{name}:{job_name}"
+        identity = "PULL_REQUEST_CLIENT_ID" if name == "pull-request-cloud-checks.yaml" else "AZURE_CLIENT_ID"
+        assert set(_client_ids(job)) <= {f"${{{{ vars.{identity} }}}}"}, f"{name}:{job_name}"

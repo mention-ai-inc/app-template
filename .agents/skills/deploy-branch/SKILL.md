@@ -125,26 +125,27 @@ forgotten.
 `gh pr checks <number> --watch --fail-fast`.
 
 The checks that report are `run-checks`, `vulnerability-scan`, one `launcher` per operating system
-and Python version in its matrix, `run-backend-tests`, `validate-schemas`, `update-feature-environment`
-and `Mobile Version`; read the list from `gh pr checks` rather than counting. `update-feature-environment`
-reports as `skipping` unless the PR carries the `needs-feature-environment` label, and `Mobile Version`
-unless it carries `mobile`; a skip is a pass. The org-level workflows (Dependency Graph,
+and Python version in its matrix, `run-backend-tests`, `validate-schemas`
+and `Mobile Version`; read the list from `gh pr checks` rather than counting. `Mobile Version`
+reports as `skipping` unless the PR carries `mobile`; a skip is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
-**`validate-schemas` validates *production* data against this branch's schemas** with `m validate-data`,
-reading Cosmos DB through the GitHub Actions identity's Data Reader role; it passes without doing
-anything when no language slot installs a validator, and warns and passes when production is not
-created yet. It runs only for branches of this repository, since it runs the branch's code with read
-access to production data. A branch that adds
-a required field will fail it until the production backfill has run — that is the check working, not
+**`validate-schemas` validates *demo's* data against this branch's schemas** with `m validate-data`,
+as the read-only pull request identity; it passes without doing
+anything when no language slot installs a validator, and warns and passes while `PULL_REQUEST_CLIENT_ID`
+is unset or demo is not created yet. It runs only for branches of this repository. A branch that adds
+a required field will fail it until demo's backfill has run — that is the check working, not
 a flake. Read the PR comment it posts: it counts the errors per service and lists the offending
 document ids, which is how you tell this from an ordinary failure; each field error is in the job
-log. A failure with no comment means production exists but could not be read: credentials or
+log. A failure with no comment means demo exists but could not be read: credentials or
 settings, not data.
 
+**Nothing in a pull request reads production.** For a branch that changes a stored document, run
+`m validate-data` against production by hand before its production deploy (`docs/bootstrap.md`, section 8).
+
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
-migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
+migration in the `backfills` image, which builds from `main` only, so it cannot run before the
 merge. `main` carries no branch protection, so `gh pr merge --squash` goes through with that single
 check red. Invoking this skill is the go-ahead for that too: say so explicitly to the user and
 record the reasoning in the PR body, then merge. Every other check must be green first.
@@ -179,12 +180,12 @@ do not wait for a deployment or proceed as though demo validation succeeded. A m
 requires an explicit request that overrides the pause, with `environment=demo` and the intended
 surface selections. Observe its actual result before proceeding to production.
 
-Merging fires `deployment.yaml` on `pull_request: closed`. That run's `displayTitle` is the PR
-title and its event is `pull_request`, which distinguishes it from the production dispatches in the
+Merging fires `deployment.yaml` on the `push` to `main`. That run's `displayTitle` is the squash commit's
+title and its event is `push`, which distinguishes it from the production dispatches in the
 same list:
 
 ```bash
-gh run list --workflow=deployment.yaml --event=pull_request --limit 3 \
+gh run list --workflow=deployment.yaml --event=push --limit 3 \
   --json databaseId,displayTitle,status,createdAt
 gh run watch <id>
 ```

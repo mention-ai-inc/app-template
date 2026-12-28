@@ -104,3 +104,12 @@ resource "azurerm_role_assignment" "signing-key-verifier" {
   principal_id         = module.service-identity[each.value.verifier].principal_id
   principal_type       = "ServicePrincipal"
 }
+
+resource "azurerm_role_assignment" "pull-request-checks-clerk-secret" {
+  count = local.feature_environment == "demo" ? 1 : 0
+
+  scope                = "${local.key_vault_id}/secrets/CLERK-SECRET-KEY"
+  role_definition_name = module.permissions.pull_request_checks_roles.clerk_secret
+  principal_id         = local.operations.pull_request_service_principal_object_id
+  principal_type       = "ServicePrincipal"
+}
