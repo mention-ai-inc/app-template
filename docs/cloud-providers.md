@@ -320,7 +320,8 @@ the hook and the schemas load, not that stored data parses.
 A server and its pools run together that way as one process each, the entry points they have when
 deployed, with the same `LOCAL_STATE_PATH` and `FEATURE_ENVIRONMENT`, and `SERVICE` and
 `COMPONENT_TYPE` set for each as a deployment sets them. `PORT` is the port a server binds, 8080
-without it, and `GUNICORN_ERROR_LOG` is where gunicorn writes its errors (`-` for stderr), which are
+without it, `GUNICORN_HOST` the address it binds, every interface (`0.0.0.0`) when it is unset or
+empty, and `GUNICORN_ERROR_LOG` is where gunicorn writes its errors (`-` for stderr), which are
 discarded without it. The cache is still a real Redis.
 
 Finished deliveries, messages and tasks are kept, so the state file only grows. To reset it, stop

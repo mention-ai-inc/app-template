@@ -6,6 +6,7 @@ source infrastructure/cli/_helpers/set-feature-environment
 # .env via direnv; VITE_FEATURE_ENVIRONMENT is set by set-feature-environment.
 export EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY="${VITE_CLERK_PUBLISHABLE_KEY:-${CLERK_PUBLISHABLE_KEY:-}}"
 export EXPO_PUBLIC_FEATURE_ENVIRONMENT="$VITE_FEATURE_ENVIRONMENT"
+export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-}"
 
 cd apps/mobile
 exec pnpm start "$@"
