@@ -11,12 +11,17 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
-INHERITED = {
-    name: value
-    for name, value in os.environ.items()
-    if name
-    not in {"CI", "FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT", "SETTINGS_ENVIRONMENT", "VITE_FEATURE_ENVIRONMENT"}
+CHOSEN_BY_THE_TEST = {
+    "CI",
+    "FEATURE_ENVIRONMENT",
+    "RESOLVED_ENVIRONMENT",
+    "SETTINGS_ENVIRONMENT",
+    "VITE_FEATURE_ENVIRONMENT",
+    "MAKEFLAGS",
+    "MAKELEVEL",
+    "MFLAGS",
 }
+INHERITED = {name: value for name, value in os.environ.items() if name not in CHOSEN_BY_THE_TEST}
 ENVIRONMENT_TARGETS = (
     "terraform-services",
     "terraform-mcp",
@@ -25,6 +30,11 @@ ENVIRONMENT_TARGETS = (
     "terraform-plan-web",
 )
 UNNAMED_BRANCHES = ("main", "claude/fix-notes-x7k2p")
+
+
+def _configured(name: str, /) -> str:
+    targets = (ROOT / "infrastructure/cli/provider/targets.mk").read_text()
+    return re.findall(rf"^export {name} := (\S+)$", targets, flags=re.MULTILINE)[0]
 
 
 class Repository:
@@ -257,14 +267,14 @@ def test_listing_feature_environments_needs_none(repository: Repository) -> None
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.split() == ["demo"]
-    assert all("--resource-group feature-0000" in call for call in repository.recorded())
+    assert all(f"--resource-group {_configured('FEATURE_RESOURCE_GROUP')}" in call for call in repository.recorded())
 
 
 def test_destroying_operations_needs_no_environment(repository: Repository) -> None:
     result = repository.on("main").shell(
         'CONFIRM_DESTROY_OPERATIONS="$SUBSCRIPTION" m destroy-operations',
-        SUBSCRIPTION="00000000-0000-0000-0000-000000000000",
-        AZURE_SUBSCRIPTION_ID="00000000-0000-0000-0000-000000000000",
+        SUBSCRIPTION="11111111-1111-1111-1111-111111111111",
+        AZURE_SUBSCRIPTION_ID="11111111-1111-1111-1111-111111111111",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
