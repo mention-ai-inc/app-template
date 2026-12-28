@@ -1,0 +1,2 @@
+#!/bin/bash
+exec python3 infrastructure/cli/_helpers/run_local.py "$@"

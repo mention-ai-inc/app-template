@@ -28,4 +28,27 @@ test.describe("notes, as a member", () => {
     ).toBeVisible();
     await expect(page.getByLabel("Title")).toHaveValue("");
   });
+
+  test("W-002 A member creates a note and its summary appears", async ({
+    page,
+  }) => {
+    const title = unique("summary");
+    const note = page.getByRole("listitem").filter({
+      has: page.getByRole("heading", { name: title, exact: true }),
+    });
+    await notes(page);
+    await page.getByLabel("Title").fill(title);
+    await page
+      .getByLabel("Body")
+      .fill("The walk writes this note so that a summary of it is made.");
+    made = title;
+    await page.getByRole("button", { name: "Save note" }).click();
+    await expect(note).toBeVisible();
+    await expect(async () => {
+      await page.reload();
+      await expect(note.getByRole("paragraph")).toHaveText(/\S/, {
+        timeout: 5_000,
+      });
+    }).toPass({ timeout: 60_000 });
+  });
 });
