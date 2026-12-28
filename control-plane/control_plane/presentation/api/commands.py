@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from fastapi import Depends, Header, Request
 
 from control_plane.application.ports.eventbus import OutboundMessage
+from control_plane.conventions import COMMAND_RESULT_EVENT
 from control_plane.domain.value_objects.common import Service
 from control_plane.logs import SIMPLE_LOGGER_NAME, add_log_context
 from control_plane.providers.registry import get_cloud_provider
@@ -37,7 +38,7 @@ async def publish_command_result(
 
     message: OutboundMessage = {
         "data": json.dumps({"command_id": command_id, "success": thrown is None, "attempt": attempt}),
-        "attributes": {"service": invoker, "event": "AcknowledgeCommandResult"},
+        "attributes": {"service": invoker, "event": COMMAND_RESULT_EVENT},
     }
     await (
         get_cloud_provider()

@@ -1,3 +1,4 @@
+import os
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -17,6 +18,8 @@ from control_plane.providers.local.events import LocalMessageParser
 from control_plane.providers.local.jobs import LocalJobRunner, LocalLogReader
 from control_plane.providers.local.messaging import LocalEventBus, LocalTaskQueue
 from control_plane.providers.local.operators import LocalOperatorAuth
+from control_plane.providers.local.pools import LocalPoolDriver
+from control_plane.providers.local.state import STATE_PATH_VARIABLE, shared_state
 from control_plane.providers.local.storage import LocalBlobStore, LocalIdentity, LocalRuntimeContext, LocalSecretStore
 from control_plane.providers.local.unit_of_work import get_current_local_transaction, local_unit_of_work
 
@@ -35,14 +38,13 @@ class LocalDocumentChangeFeed[DataT: BaseModel]:
 class LocalProvider:
     def __init__(self) -> None:
         self._event_bus = LocalEventBus()
-        self._task_queue = LocalTaskQueue()
+        self._task_queue = LocalTaskQueue(shared_state)
         self._secret_store = LocalSecretStore()
-        self._identity = LocalIdentity()
+        self._identity = LocalIdentity(shared_state)
         self._runtime_context = LocalRuntimeContext()
         self._job_runner = LocalJobRunner()
         self._log_reader = LocalLogReader(runner=self._job_runner)
         self._operator_auth = LocalOperatorAuth()
-        self._blob_stores: dict[str, LocalBlobStore] = {}
 
     @property
     def name(self) -> str:
@@ -88,7 +90,7 @@ class LocalProvider:
 
     def blob_store(self, *, service: Service, bucket: str, feature_environment: str | None = None) -> LocalBlobStore:
         name = f"{feature_environment or ''}{service.value}-{bucket}"
-        return self._blob_stores.setdefault(name, LocalBlobStore(bucket=name))
+        return LocalBlobStore(bucket=name, open_state=shared_state)
 
     def secret_store(self) -> LocalSecretStore:
         return self._secret_store
@@ -109,7 +111,7 @@ class LocalProvider:
         return self._operator_auth
 
     def pool_driver(self) -> IPoolDriver | None:
-        return None
+        return LocalPoolDriver() if os.getenv(STATE_PATH_VARIABLE) else None
 
 
 PROVIDER = LocalProvider()

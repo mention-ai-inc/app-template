@@ -9,23 +9,25 @@ from gunicorn.app.base import BaseApplication
 from control_plane.providers.registry import get_cloud_provider
 
 DEFAULT_WORKERS = 1
+DEFAULT_PORT = 8080
+DEFAULT_ERROR_LOG = "/dev/null"
 
 
 def run(
     *,
     app: FastAPI,
     host: str = "0.0.0.0",
-    port: int = 8080,
+    port: int | None = None,
     worker_class: str = "uvicorn_worker.UvicornWorker",
     timeout: int | None = None,
 ) -> None:
     options = {
-        "bind": f"{host}:{port}",
+        "bind": f"{host}:{port or os.getenv('PORT') or DEFAULT_PORT}",
         "workers": os.getenv("GUNICORN_WORKERS", str(DEFAULT_WORKERS)),
         "worker_class": worker_class,
         "loglevel": "warning",
         "accesslog": None,
-        "errorlog": "/dev/null",
+        "errorlog": os.getenv("GUNICORN_ERROR_LOG") or DEFAULT_ERROR_LOG,
         "timeout": timeout or int(os.getenv("GUNICORN_TIMEOUT", "0")),
     }
     __FastAPIGunicornApplication(app, options).run()
