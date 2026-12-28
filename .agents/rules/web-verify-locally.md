@@ -19,3 +19,4 @@ A change confined to `apps/web/**` is checked on a local dev server pointed at a
 
 - The change also touches a service, the kernel, or Terraform. The local server still runs against the deployed API, so the backend half must deploy first.
 - Mobile: use `m run-mobile-device-<platform>` on a device or simulator instead. The principle is the same: never deploy just to look at a UI change.
+- A cloud session (`CLAUDE_CODE_REMOTE` is `true`). Nobody is signed in to its browser, so the signed-in screens cannot be checked there. Run `m run-checks-frontend`, and say in the pull request which screens still need a look on a developer's computer.

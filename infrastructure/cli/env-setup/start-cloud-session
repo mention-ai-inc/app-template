@@ -1,0 +1,41 @@
+#!/bin/bash
+
+if [ "$CLAUDE_CODE_REMOTE" != true ]; then
+    exit 0
+fi
+
+LOG_FILE="${TMPDIR:-/tmp}/start-cloud-session.log"
+BIN_DIR="$CLAUDE_PROJECT_DIR/infrastructure/cli/_bin"
+
+persist() {
+    [ -n "$CLAUDE_ENV_FILE" ] || return 1
+    if grep -qxF -- "$1" "$CLAUDE_ENV_FILE"; then
+        return 0
+    fi
+    if [ -s "$CLAUDE_ENV_FILE" ] && [ -n "$(tail -c 1 "$CLAUDE_ENV_FILE")" ]; then
+        echo >> "$CLAUDE_ENV_FILE" || return 1
+    fi
+    echo "$1" >> "$CLAUDE_ENV_FILE"
+}
+
+initialize() {
+    cd "$CLAUDE_PROJECT_DIR" && "$BIN_DIR/m" init
+}
+
+{
+    if persist "export PATH=\"$BIN_DIR:\$PATH\""; then
+        HOW_TO_CALL_M="m is on the PATH."
+    else
+        HOW_TO_CALL_M="m is not on the PATH; call it as $BIN_DIR/m."
+    fi
+    persist 'export PYRIGHT_PYTHON_FORCE_VERSION=latest'
+} 2>/dev/null
+
+if initialize > "$LOG_FILE" 2>&1 < /dev/null; then
+    echo "Cloud session ready: every dependency is installed. $HOW_TO_CALL_M"
+else
+    echo "Cloud session setup failed: m init did not finish. $HOW_TO_CALL_M Log: $LOG_FILE. Its last 20 lines:"
+    tail -n 20 "$LOG_FILE"
+fi
+
+exit 0
