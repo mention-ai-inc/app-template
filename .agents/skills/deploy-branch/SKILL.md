@@ -236,25 +236,27 @@ nightly `purge_notes` job) and wait out the window rather than asking about it.
 Read the plan back from the PR body (`gh pr view <number> --json body`) rather than from memory —
 this step frequently runs in a fresh session.
 
-**Always dispatch from `main`.** `.envrc` derives `FEATURE_ENVIRONMENT` from the current branch and
-blanks it only on `main`, so a `workflow_dispatch` on any other ref silently becomes a *feature*
-deploy: images build into `<branch>services` and `<branch>admin` ECR repositories that do not exist,
-while the terraform steps still apply against production. Pass `--ref main` explicitly.
+**Always dispatch from `main`.** The workflow names the environment itself, `demo` or `production`, and
+deploys the code of the ref it runs on. The identity that deploys accepts runs from `main` only, so a
+dispatch on any other ref fails when it signs in. Pass `--ref main` explicitly.
 
 **Run the backfill with `m admin`, after exporting the environment's settings.** On AWS the CLI
 resolves the provider's `EcsJobRunner`, which needs `ECS_CLUSTER_ARN`, `ECS_SUBNET_IDS` and
 `ECS_SECURITY_GROUP_IDS`, and the document table and topic names the deployed admin carries. They
 are ids AWS assigned when Terraform created them, so `m environment-settings` reads them from the
 services and admin configurations' `local_environment` outputs and prints them as `export` lines.
-It reads Terraform state, so it needs credentials that can assume the `terraform` role. From a
-`main` checkout (production):
+It reads Terraform state, so it needs credentials that can assume the `terraform` role. For production,
+from a `main` checkout:
 
 ```bash
-eval "$(m environment-settings)"
-m admin -- backfill list
-m admin -- backfill run <backfill-name>
-m admin -- backfill run <backfill-name> --apply
+eval "$(FEATURE_ENVIRONMENT=production m environment-settings)"
+FEATURE_ENVIRONMENT=production m admin -- backfill list
+FEATURE_ENVIRONMENT=production m admin -- backfill run <backfill-name>
+FEATURE_ENVIRONMENT=production m admin -- backfill run <backfill-name> --apply
 ```
+
+The settings stay in that shell without choosing its environment, so name it on every `m` command; one
+that names another environment, or none, is refused there. Close the shell when the backfill is done.
 
 The CLI launches `admin-j-backfill` (`<env>admin-j-backfill` elsewhere) as your own AWS identity,
 with the network configuration Terraform gave the job, polls it and prints its CloudWatch log. There

@@ -137,7 +137,9 @@ never edit the shared file here.
   environment, so a process selects it by default and needs an environment's settings to start:
   `DYNAMODB_TABLE_NAME` for every store, and `SQS_EXECUTOR_QUEUES_JSON`, `SQS_LISTENER_QUEUES_JSON`
   and `SQS_TRIGGER_QUEUES_JSON` for a pool. Without them `m validate-data` exits 2 and a pool
-  refuses to start. To run against an environment, `eval "$(m environment-settings)"` first. To
+  refuses to start. To run against an environment, `eval "$(FEATURE_ENVIRONMENT=<env> m environment-settings)"` first,
+  then name the same `<env>` (`production` for production) on each command: that shell refuses any
+  other, and never runs an unnamed command on production. To
   run with no AWS at all, set `CLOUD_PROVIDER=local` and name a feature environment, for a server,
   a pool, an app image or `m validate-data`:
   `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data -- --organization-id org_x`, and

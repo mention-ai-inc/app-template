@@ -237,8 +237,9 @@ class TestClearingClerk:
         assert result.returncode != 0
         assert _python_calls(clerk) == []
 
-    def test_production_s_clerk_is_never_cleared(self, clerk: Repository) -> None:
-        result = _clear_clerk(clerk, FEATURE_ENVIRONMENT="main")
+    @pytest.mark.parametrize("environment", ["production", "main"])
+    def test_production_s_clerk_is_never_cleared(self, clerk: Repository, environment: str) -> None:
+        result = _clear_clerk(clerk, FEATURE_ENVIRONMENT=environment)
 
         assert result.returncode == 1
         assert clerk.recorded() == []

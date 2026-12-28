@@ -149,8 +149,9 @@ red. Never give a pull request job the Terraform role.
 
 `validate-schemas` runs `m validate-data` against demo on every pull request, and fails when documents do not
 parse and when demo's data could not be read. Nothing in a pull request reads production: before a production
-deploy that changes a stored document, validate production yourself with its settings (`m environment-settings`)
-and its Clerk key.
+deploy that changes a stored document, validate production yourself with its Clerk key:
+`eval "$(FEATURE_ENVIRONMENT=production m environment-settings)"`, then
+`FEATURE_ENVIRONMENT=production m validate-data`.
 
 Actions are pinned to a commit, with the version after it; raise both together.
 
@@ -194,9 +195,13 @@ subnets, security group, table and topics, which only Terraform knows. A backfil
 run, so `backfill run` needs no Clerk secret and no data access from you:
 
 ```sh
-eval "$(m environment-settings)"
-m admin -- backfill list
+eval "$(FEATURE_ENVIRONMENT=demo m environment-settings)"
+FEATURE_ENVIRONMENT=demo m admin -- backfill list
 ```
+
+Name the same environment on every command. The settings stay in that shell, which refuses an `m` command
+that names another environment. After `demo`'s settings a command that names none runs on `demo`; after
+`production`'s it never runs on production.
 
 ## 11. Optional surfaces and cleanup
 
