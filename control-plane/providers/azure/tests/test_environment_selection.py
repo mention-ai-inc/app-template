@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[4]
 INHERITED = {
     name: value
     for name, value in os.environ.items()
-    if name not in {"CI", "FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT", "SETTINGS_ENVIRONMENT", "VITE_FEATURE_ENVIRONMENT"}
+    if name
+    not in {"CI", "FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT", "SETTINGS_ENVIRONMENT", "VITE_FEATURE_ENVIRONMENT"}
 }
 ENVIRONMENT_TARGETS = (
     "terraform-services",
@@ -50,7 +51,18 @@ class Repository:
 
     def on(self, branch: str, /) -> Repository:
         subprocess.run(
-            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "x"],
+            [
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
             cwd=self.root,
             check=True,
         )
@@ -102,9 +114,7 @@ def test_no_other_value_means_production(repository: Repository, value: str) -> 
 
 
 @pytest.mark.parametrize("branch", UNNAMED_BRANCHES)
-def test_a_resolved_environment_left_in_a_shell_does_not_choose_production(
-    repository: Repository, branch: str
-) -> None:
+def test_a_resolved_environment_left_in_a_shell_does_not_choose_production(repository: Repository, branch: str) -> None:
     for target in ENVIRONMENT_TARGETS:
         result = repository.on(branch).shell(f"m {target}", RESOLVED_ENVIRONMENT="production")
         assert result.returncode != 0, target
@@ -174,15 +184,19 @@ def test_production_is_never_deployed_outside_ci(repository: Repository, target:
     assert not [call for call in repository.recorded() if " update" in call or call.startswith("docker ")]
 
 
+PRODUCTION_OUTPUT = '{"FEATURE_ENVIRONMENT": "", "STORE": "production-store"}'
+DEMO_OUTPUT = '{"FEATURE_ENVIRONMENT": "demo", "STORE": "demo-store"}'
+PUBLISHED = f"""case "$1 $2:$TF_WORKSPACE" in
+    "workspace list:"*) echo "  demo" ;;
+    "output -json:default") echo '{PRODUCTION_OUTPUT}' ;;
+    "output -json:demo") echo '{DEMO_OUTPUT}' ;;
+esac
+"""
+
+
 @pytest.fixture
 def settings(repository: Repository) -> Repository:
-    published = '{"FEATURE_ENVIRONMENT": "", "STORE": "production-store"}'
-    repository.fake(
-        "terraform",
-        f"""[ "$1" = output ] || exit 0
-if [ "$TF_WORKSPACE" = default ]; then value='{published}'; else value='{{"FEATURE_ENVIRONMENT": "demo", "STORE": "demo-store"}}'; fi
-echo "$value"""",
-    )
+    repository.fake("terraform", PUBLISHED)
     return repository
 
 
