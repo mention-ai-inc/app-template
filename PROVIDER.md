@@ -161,14 +161,11 @@ registry.
 an in-process fake of the Cloud Tasks API (`tests/test_conformance_cloud_tasks.py`), and, when
 `FIRESTORE_EMULATOR_HOST` is set, the shared document store and transaction conformance classes
 against the Firestore emulator (`tests/test_conformance_firestore_emulator.py`; skipped otherwise).
-The emulator needs no Java on the host:
 
-```bash
-docker run -d --name firestore-emulator -p 127.0.0.1:8681:8681 \
-  gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
-  gcloud emulators firestore start --host-port=0.0.0.0:8681
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8681 m test-provider-gcp
-```
+`m test-firestore-emulator` runs all of them. It starts the emulator from
+`gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators` in a container of its own on a free local
+port, sets `FIRESTORE_EMULATOR_HOST`, runs `m test-provider-gcp`, and removes the container however the
+run ends. It needs Docker running, and no Java on the host. Arguments after `--` go to pytest.
 
 The emulator settles lock contention by timing out after two seconds, which can abort an outside
 writer instead of the transaction, or every contending transaction; `TestAbsentReads` allows both, so
