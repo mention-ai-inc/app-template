@@ -9,6 +9,12 @@ Drives a branch from working tree to demo, then straight on to production. The P
 is the durable record of the production plan, so a later session can resume at "Production" with
 nothing but the PR number.
 
+**This skill needs a session on the user's computer.** A cloud session (`CLAUDE_CODE_REMOTE` is
+`true`) has no cloud provider credentials, and `gh pr` fails there, so it can neither run the
+backfills nor merge as described below. There, commit, push and open the pull request with the
+built-in GitHub tools or `gh api`, with the production plan in its body (section 2), and stop. Tell
+the user to run this skill from their computer to finish.
+
 Deploys run through GitHub Actions; **backfills do not** — there is no Backfill workflow, and on Azure
 `m admin` starts them as Container Apps job executions against the deployed `backfills` image
 (section 7). `gh` is required — no MCP tool can dispatch a workflow. Preflight `gh auth status`; the
