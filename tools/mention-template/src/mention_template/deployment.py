@@ -9,8 +9,14 @@ from typing import Any
 from mention_template.setup import configuration, deployables
 
 
+def _merged_into_main(event_name: str, event: dict[str, Any]) -> bool:
+    if event_name == "push":
+        return event.get("ref") == "refs/heads/main" and not event.get("created", False)
+    return event_name == "pull_request" and event.get("pull_request", {}).get("merged") is True
+
+
 def plan(config: dict[str, Any], event_name: str, event: dict[str, Any], available: list[str]) -> dict[str, str]:
-    merged = event_name == "pull_request" and event.get("pull_request", {}).get("merged") is True
+    merged = _merged_into_main(event_name, event)
     manual = event_name == "workflow_dispatch"
     inputs: dict[str, Any] = event.get("inputs") or {}
     target = "demo" if merged else inputs.get("environment", "production")
