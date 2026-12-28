@@ -127,7 +127,7 @@ class Supervisor:
                 continue
             signal.signal(stop_signal, self.__receive)
 
-    def __receive(self, received: int, frame: FrameType | None, /) -> None:
+    def __receive(self, received: int, frame: FrameType | None, /) -> None:  # noqa: ARG002
         self._received = received
 
     def __is_stopping(self) -> bool:
