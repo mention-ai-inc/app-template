@@ -1,9 +1,42 @@
-FEATURE_ENVIRONMENT="${FEATURE_ENVIRONMENT-$(git rev-parse --abbrev-ref HEAD)}"
-export FEATURE_ENVIRONMENT=$(echo $FEATURE_ENVIRONMENT | sed 's/-//g')
+_resolve_feature_environment() {
+    local requested="${FEATURE_ENVIRONMENT:-${RESOLVED_ENVIRONMENT:-}}"
+    local problem="FEATURE_ENVIRONMENT is '$requested', which is not an environment name."
 
-if [ "$FEATURE_ENVIRONMENT" = "main" ]
-then
-    export FEATURE_ENVIRONMENT=
+    if [ "$requested" = production ]; then
+        export FEATURE_ENVIRONMENT=
+        export RESOLVED_ENVIRONMENT=production
+        return 0
+    fi
+
+    if [ -z "$requested" ]; then
+        requested=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || true
+        problem="FEATURE_ENVIRONMENT is not set, and the branch '$requested' does not name an environment."
+    fi
+
+    local name="${requested//-/}"
+    case "$name" in
+        main | production | default) name= ;;
+    esac
+    if ! (LC_ALL=C; [[ "$name" =~ ^[a-z][a-z0-9]*$ ]]); then
+        cat >&2 <<MESSAGE
+$problem
+Name the environment: lowercase letters and digits, starting with a letter; dashes are dropped.
+  FEATURE_ENVIRONMENT=demo m ...
+  FEATURE_ENVIRONMENT=production m ...
+Only 'production' means production; 'main' and 'default' are refused.
+MESSAGE
+        return 1
+    fi
+
+    export FEATURE_ENVIRONMENT="$name"
+    export RESOLVED_ENVIRONMENT="$name"
+}
+
+if ! _resolve_feature_environment; then
+    case "$-" in
+        *i*) return 1 ;;
+        *) exit 1 ;;
+    esac
 fi
 export VITE_FEATURE_ENVIRONMENT=$FEATURE_ENVIRONMENT
 

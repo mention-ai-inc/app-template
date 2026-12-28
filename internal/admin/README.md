@@ -106,9 +106,9 @@ run and does the work, as the job's identity. So an operator needs:
 
 No Clerk secret and no data role.
 
-The same commands work against production (`git checkout main`, or `FEATURE_ENVIRONMENT=`): the API
-at `admin.acme.example.com` serves only `backfill`, `/organizations`, `/runs`, and `/operations`;
-the seed route does not exist there. `GET /organizations` lists every Clerk organization in the
+The same commands work against production with `FEATURE_ENVIRONMENT=production`: the API at
+`admin.acme.example.com` serves only `backfill`, `/organizations`, `/runs`, and `/operations`; the
+seed route does not exist there. `GET /organizations` lists every Clerk organization in the
 environment (id, name, slug).
 
 Inside the seed job container (`COMPONENT_TYPE=job`, which every cloud's job module sets) the same

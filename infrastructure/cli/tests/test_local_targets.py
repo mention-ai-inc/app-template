@@ -12,11 +12,18 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = (
     "infrastructure/cli/local/run-walk",
+    "infrastructure/cli/local/run-web",
     "infrastructure/cli/local/validate-data",
     "infrastructure/cli/_helpers/set-feature-environment",
     "infrastructure/cli/_helpers/validation_outcome.py",
 )
 VALIDATE_HOOK = "infrastructure/cli/language/validate-data"
+HELPER = "infrastructure/cli/_helpers/set-feature-environment"
+PROVIDER_HOOK = "infrastructure/cli/provider/feature-environment"
+REPORT_ENVIRONMENT = (
+    f'source {HELPER}\necho "[$FEATURE_ENVIRONMENT][$RESOLVED_ENVIRONMENT][$VITE_FEATURE_ENVIRONMENT]"\n'
+)
+REFUSAL = ("FEATURE_ENVIRONMENT=demo m ...", "FEATURE_ENVIRONMENT=production m ...")
 FAKE_PNPM = '#!/bin/bash\necho "pnpm $* in $(basename "$PWD") with $CLERK_PUBLISHABLE_KEY"\n'
 
 
@@ -54,26 +61,153 @@ def install_walk(repository: Path) -> None:
     executable(repository / "apps/web/node_modules/.bin/playwright", "#!/bin/bash\n")
 
 
+def check_out(repository: Path, branch: str) -> None:
+    identity = ["-c", "user.name=Walker", "-c", "user.email=walker@example.com"]
+    named = "issue-1" if branch == "HEAD" else branch
+    subprocess.run(["git", "init", "-q", "-b", named], cwd=repository, check=True)
+    subprocess.run(["git", *identity, "commit", "-q", "--allow-empty", "-m", "x"], cwd=repository, check=True)
+    if branch == "HEAD":
+        subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repository, check=True)
+
+
+def resolve(repository: Path, *, interactive: bool = False, **environment: str) -> subprocess.CompletedProcess[str]:
+    executable(repository / "report", f"#!/bin/bash\n{REPORT_ENVIRONMENT}")
+    if interactive:
+        command = ["bash", "--norc", "--noprofile", "-ic", f"{REPORT_ENVIRONMENT}echo survived"]
+    else:
+        command = ["./report"]
+    inherited = {
+        key: value for key, value in os.environ.items() if key not in ("FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT")
+    }
+    return subprocess.run(
+        command, cwd=repository, text=True, capture_output=True, stdin=subprocess.DEVNULL, env=inherited | environment
+    )
+
+
+def assert_refused(result: subprocess.CompletedProcess[str]) -> None:
+    assert result.returncode != 0
+    assert all(line in result.stderr for line in REFUSAL), result.stderr
+
+
+@pytest.mark.parametrize("environment", [{}, {"FEATURE_ENVIRONMENT": ""}])
+def test_without_a_name_the_branch_names_the_environment(repository: Path, environment: dict[str, str]) -> None:
+    check_out(repository, "issue-12")
+
+    result = resolve(repository, **environment)
+
+    assert result.stdout == "[issue12][issue12][issue12]\n", result.stderr
+
+
+@pytest.mark.parametrize("branch", ["main", "production", "default", "claude/x-1", "issue_12", "HEAD"])
+@pytest.mark.parametrize("environment", [{}, {"FEATURE_ENVIRONMENT": ""}])
+def test_a_branch_that_names_no_environment_is_refused(
+    repository: Path, branch: str, environment: dict[str, str]
+) -> None:
+    check_out(repository, branch)
+
+    result = resolve(repository, **environment)
+
+    assert_refused(result)
+    assert f"the branch '{branch}' does not name an environment" in result.stderr
+    assert result.stdout == ""
+
+
+def test_outside_a_repository_nothing_names_an_environment(repository: Path) -> None:
+    assert_refused(resolve(repository, GIT_CEILING_DIRECTORIES=str(repository.parent)))
+
+
+@pytest.mark.parametrize("branch", ["main", "issue-12"])
+def test_production_is_named_explicitly_and_empty_inside_scripts(repository: Path, branch: str) -> None:
+    check_out(repository, branch)
+
+    result = resolve(repository, FEATURE_ENVIRONMENT="production")
+
+    assert result.stdout == "[][production][]\n", result.stderr
+
+
+@pytest.mark.parametrize(
+    "environment", ["main", "default", "pro-duction", "wip/x", "Issue12", "12issue", "issue_12", "-", "a b", "a\nb"]
+)
+def test_an_invalid_name_is_refused_even_where_the_branch_is_valid(repository: Path, environment: str) -> None:
+    check_out(repository, "issue-12")
+
+    result = resolve(repository, FEATURE_ENVIRONMENT=environment)
+
+    assert_refused(result)
+    assert f"FEATURE_ENVIRONMENT is '{environment}', which is not an environment name" in result.stderr
+
+
+@pytest.mark.parametrize("options", ["", "set -euo pipefail"])
+@pytest.mark.parametrize(
+    ("environment", "expected"), [("production", "[][production][]"), ("demo", "[demo][demo][demo]")]
+)
+def test_a_nested_script_receives_the_environment(
+    repository: Path, options: str, environment: str, expected: str
+) -> None:
+    check_out(repository, "issue-12")
+    executable(repository / "outer", f"#!/bin/bash\n{options}\n{REPORT_ENVIRONMENT}./report\n")
+    executable(repository / "report", f"#!/bin/bash\n{options}\n{REPORT_ENVIRONMENT}")
+
+    result = run(repository, "./outer", FEATURE_ENVIRONMENT=environment)
+
+    assert result.stdout.splitlines() == [expected, expected], result.stderr
+
+
+def test_a_name_given_to_a_nested_script_wins(repository: Path) -> None:
+    result = resolve(repository, FEATURE_ENVIRONMENT="demo", RESOLVED_ENVIRONMENT="production")
+
+    assert result.stdout == "[demo][demo][demo]\n", result.stderr
+
+
+def test_the_provider_sees_production_as_empty_and_nothing_after_a_refusal(repository: Path) -> None:
+    executable(repository / PROVIDER_HOOK, 'echo "provider [$FEATURE_ENVIRONMENT]"\n')
+
+    production = resolve(repository, FEATURE_ENVIRONMENT="production")
+    refused = resolve(repository, FEATURE_ENVIRONMENT="main")
+
+    assert production.stdout.splitlines()[0] == "provider []"
+    assert refused.stdout == ""
+
+
+def test_a_refusal_does_not_end_an_interactive_shell(repository: Path) -> None:
+    result = resolve(repository, interactive=True, FEATURE_ENVIRONMENT="main")
+
+    assert "survived" in result.stdout
+    assert all(line in result.stderr for line in REFUSAL)
+
+
+@pytest.mark.parametrize("target", ["run-web", "validate-data", "run-walk"])
+def test_a_target_without_an_environment_stops_before_doing_anything(repository: Path, target: str) -> None:
+    install_walk(repository)
+    install_hook(repository, [service("notes", 0)], 0)
+    check_out(repository, "main")
+
+    result = run(repository, f"infrastructure/cli/local/{target}", FEATURE_ENVIRONMENT="", RESOLVED_ENVIRONMENT="")
+
+    assert_refused(result)
+    assert "pnpm" not in result.stdout
+
+
+def test_validation_without_an_environment_could_not_run(repository: Path) -> None:
+    install_hook(repository, [service("notes", 0)], 0)
+
+    result = run(repository, "infrastructure/cli/local/validate-data", FEATURE_ENVIRONMENT="main")
+
+    assert result.returncode == 1
+    assert len(result.stdout.splitlines()) == 1
+    assert summary(result)["outcome"] == "could_not_run"
+
+
 def test_the_walk_never_targets_production(repository: Path) -> None:
     install_walk(repository)
 
-    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT="")
+    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT="production")
 
     assert result.returncode == 1
     assert "never targets production" in result.stderr
 
 
-@pytest.mark.parametrize("environment", ["production", "main"])
-def test_the_walk_refuses_every_name_for_production(repository: Path, environment: str) -> None:
-    install_walk(repository)
-
-    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT=environment)
-
-    assert result.returncode == 1
-    assert "never targets production" in result.stderr
-
-
-@pytest.mark.parametrize("environment", ["wip/x", "Issue12", "12issue", "issue_12"])
+@pytest.mark.parametrize("environment", ["main", "wip/x", "Issue12"])
 def test_the_walk_refuses_a_name_that_is_not_an_environment(repository: Path, environment: str) -> None:
     install_walk(repository)
 
@@ -83,34 +217,13 @@ def test_the_walk_refuses_a_name_that_is_not_an_environment(repository: Path, en
     assert "is not an environment name" in result.stderr
 
 
-@pytest.mark.parametrize(("branch", "accepted"), [("issue-12", True), ("wip/x", False), ("main", False)])
-def test_the_walk_defaults_to_the_branchs_environment(repository: Path, branch: str, accepted: bool) -> None:
+def test_the_walk_defaults_to_the_branchs_environment(repository: Path) -> None:
     install_walk(repository)
-    subprocess.run(["git", "init", "-q", "-b", branch], cwd=repository, check=True)
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Walker",
-            "-c",
-            "user.email=walker@example.com",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "x",
-        ],
-        cwd=repository,
-        check=True,
-    )
-    environment = {key: value for key, value in os.environ.items() if key != "FEATURE_ENVIRONMENT"}
-    environment["PATH"] = f"{repository.parent / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    check_out(repository, "issue-12")
 
-    result = subprocess.run(
-        ["infrastructure/cli/local/run-walk"], cwd=repository, text=True, capture_output=True, env=environment
-    )
+    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT="", RESOLVED_ENVIRONMENT="")
 
-    assert (result.returncode == 0) is accepted, result.stderr
+    assert result.returncode == 0, result.stderr
 
 
 def test_without_a_walk_script_the_walk_says_so(repository: Path) -> None:
