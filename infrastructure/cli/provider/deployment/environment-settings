@@ -1,4 +1,5 @@
 #!/bin/bash
+unset SETTINGS_ENVIRONMENT
 source infrastructure/cli/_helpers/set-feature-environment
 source infrastructure/cli/provider/helpers/terraform-output
 
@@ -15,4 +16,5 @@ if [ -z "$ADMIN_ENVIRONMENT" ]; then
 fi
 
 printf '%s\n%s\n' "$SERVICES_ENVIRONMENT" "$ADMIN_ENVIRONMENT" \
-    | jq -r -s 'add | to_entries[] | "export \(.key)=\(.value | @sh)"'
+    | jq -r -s 'add | to_entries[] | "export \(.key)=\(.value | @sh)"' || exit 1
+echo "export SETTINGS_ENVIRONMENT=${FEATURE_ENVIRONMENT:-production}"

@@ -1,3 +1,12 @@
+if [ -n "$SETTINGS_ENVIRONMENT" ] && [ -n "$RESOLVED_ENVIRONMENT" ] && [ "$SETTINGS_ENVIRONMENT" != "$RESOLVED_ENVIRONMENT" ]; then
+    echo "This shell holds the settings of '$SETTINGS_ENVIRONMENT' from m environment-settings, but this command is for '$RESOLVED_ENVIRONMENT'." >&2
+    echo "Name that environment (FEATURE_ENVIRONMENT=$SETTINGS_ENVIRONMENT m ...), or run the command in a new shell." >&2
+    case "$-" in
+        *i*) return 1 ;;
+        *) exit 1 ;;
+    esac
+fi
+
 export AZURE_REGION="${AZURE_REGION:-eastus}"
 export AZURE_SUBSCRIPTION_ID="${AZURE_SUBSCRIPTION_ID:-${SUBSCRIPTION_ID:-00000000-0000-0000-0000-000000000000}}"
 export AZURE_TENANT_ID="${AZURE_TENANT_ID:-${TENANT_ID:-00000000-0000-0000-0000-000000000000}}"
