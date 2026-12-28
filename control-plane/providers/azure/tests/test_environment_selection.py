@@ -160,8 +160,7 @@ def test_operations_is_shared_and_needs_no_environment(
 
 def _workflow_environment(target: str, /) -> dict[str, str]:
     workflow: Any = yaml.safe_load((ROOT / ".github/workflows/deployment.yaml").read_text())
-    expression: str = workflow["jobs"]["deploy"]["env"]["FEATURE_ENVIRONMENT"]
-    assert re.fullmatch(r"\$\{\{ needs\.plan\.outputs\.target \}\}", expression)
+    assert workflow["jobs"]["deploy"]["env"]["FEATURE_ENVIRONMENT"] == "${{ needs.plan.outputs.target }}"
     return {"FEATURE_ENVIRONMENT": target, "CI": "true"}
 
 

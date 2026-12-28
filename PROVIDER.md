@@ -178,7 +178,8 @@ never edit the shared file here.
   `CONFIRMATION-TOKEN-SECRET` (prefixed per feature environment) into the environment's vault, and every
   service, app and admin references it.
 - **Azure is the default, not a requirement.** `infrastructure/cli/provider/feature-environment`, which
-  every `m` target that needs an environment sources, sets `CLOUD_PROVIDER=azure` only when nothing chose a provider. To run
+  every `m` target that needs an environment sources, sets `CLOUD_PROVIDER=azure` only when nothing
+  chose a provider. To run
   without Azure, choose the built-in `local` provider and name a feature environment, because a target
   given none takes it from the branch, and `main` names none:
   `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. A server or pool started on your
