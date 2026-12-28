@@ -221,7 +221,7 @@ seam a service test stubs, which is a layer above the provider seam and could ne
 `IDocumentStore`. The fakes stay where they are (the repository and unit-of-work fakes with the
 Python kernel on `lang/python`, the cache and users-client fakes in
 `control-plane/control_plane/_testutils/`) and keep doing their job. The `local` provider is a
-separate in-memory implementation one level down, and both are wanted.
+separate implementation one level down, on the standard library's SQLite, and both are wanted.
 
 It lives at `control-plane/control_plane/providers/local/`, inside the control plane rather than as
 a distribution of its own, because `main` must resolve it with nothing installed.
@@ -231,11 +231,38 @@ to tell whether they are implementable; with it, `main` is runnable rather than 
 conformance suite in section 6 has a reference implementation, and every future port change is
 proved against two adapters before it is merged.
 
-Its state lives in the process. `LocalIdentity` generates an RSA key per identity the first time it
-signs for or is asked about that identity and signs `RS256` with it, so impersonation and calls
-between deployables authenticate locally as they do in the cloud; but a token it signs is verifiable
-only in the process that signed it, and none survives a restart. The same holds for its documents,
-messages and blobs.
+Its state lives in one SQLite database (`state.py`). `LOCAL_STATE_PATH` names the file. Every process
+given the same path shares its documents, messages, tasks, blobs and signing keys, and they survive a
+restart. Without it the database is private memory: each process has its own and it ends with the
+process, which is what keeps test suites apart. `LocalIdentity` generates an RSA key per identity the
+first time it signs for or is asked about that identity and signs `RS256` with it, so impersonation
+and calls between deployables authenticate locally as they do in the cloud, across every process that
+shares the file. The file holds those private keys unencrypted, so only its owner can read it. Secrets
+and job executions stay in the process.
+
+A commit checks the versions it read and writes in one SQLite transaction, so two processes contending
+for a document end with one winner and one `TRANSACTION_CONFLICT`. Documents are JSON with explicit tags
+for `datetime`, `date`, `bytes`, `Decimal` and `set`; any other type is refused by the name of its
+field, and so is a set holding a tuple or another container, which could not be read back. The file carries a schema number and there are no migrations: code that reads another schema
+refuses the file and says to delete it.
+
+Finished deliveries, messages and tasks are kept, so the file only grows. To reset it, stop every
+process that uses it and delete it together with its `-wal` and `-shm` files.
+
+A set or update of a document in a deployable's `events`, `commands` or `audit` collection also queues
+a delivery of `publish_event`, `submit_command` or `publish_audit_event` in the same transaction
+(`triggers.py`), carrying the document as it was written. The collection id must equal
+`{FEATURE_ENVIRONMENT}{deployable}_{collection}`, so an organization's own collection never matches.
+
+With `LOCAL_STATE_PATH` set, `run_pool()` gets a driver (`pools.py`) that reads the file ten times a
+second and posts what is due into the app's own routes, up to eight at once. A `/triggers/` route takes
+the deliveries queued for it; a `/commands/` route takes the tasks that name it and the deployable
+`SERVICE` names, once their scheduled time has passed; an `/events/` route takes the messages its
+`MessageParser` accepts, starting from the oldest one stored, and a command's result only when this
+deployable sent the command. A handler has 120 seconds. A delivery is leased to one process for 150, so
+one whose process died is delivered again after that. A failure is retried after 1, 2, 4 and 8 seconds,
+and after the fifth attempt the delivery stays in the file as `dead` and an error is logged. On SIGTERM
+or SIGINT a pool takes nothing new and finishes what it holds.
 
 `control-plane/tests/providers/local/` covers it directly, and
 `control-plane/tests/application/ports/test_conformance.py` holds both adapter sets to the same

@@ -1,9 +1,10 @@
 import hashlib
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from functools import lru_cache
+from typing import Any, Literal, cast
 
 import jwt
 from cryptography.hazmat.primitives import serialization
@@ -12,20 +13,16 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from control_plane.domain.value_objects.common import PresignedURL
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.infrastructure.persistence.storage import ObjectNotFoundError
+from control_plane.providers.local.state import LocalState, private_state
 
 SIGNING_ALGORITHM = "RS256"
-
-
-@dataclass
-class StoredBlob:
-    content: bytes
-    saved_at: datetime
+SELECT_SIGNING_KEY = "SELECT private_key_pem FROM signing_keys WHERE identity = ?"
 
 
 @dataclass
 class LocalBlobStore:
     bucket: str
-    blobs: dict[str, StoredBlob] = field(default_factory=dict[str, StoredBlob])
+    open_state: Callable[[], LocalState] = field(default_factory=private_state)
 
     @staticmethod
     def org_prefix(organization_id: OrganizationID) -> str:
@@ -38,44 +35,73 @@ class LocalBlobStore:
         return f"blobs/{document_id}/{field_id}.blob"
 
     async def exists(self, *, filepath: str) -> bool:
-        return filepath in self.blobs
+        return self.__column("saved_at", filepath=filepath) is not None
 
     async def insert(self, *, filepath: str, content: bytes) -> None:
-        self.blobs[filepath] = StoredBlob(content=content, saved_at=datetime.now(UTC))
+        with self.open_state().transaction() as connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO blobs (bucket, path, content, saved_at) VALUES (?, ?, ?, ?)",
+                (self.bucket, filepath, content, datetime.now(UTC).timestamp()),
+            )
 
     async def get(self, *, filepath: str) -> bytes:
-        blob = self.blobs.get(filepath)
-        if blob is None:
+        content = self.__column("content", filepath=filepath)
+        if content is None:
             raise ObjectNotFoundError(filepath)
-        return blob.content
+        return content
 
     async def get_saved_at(self, *, filepath: str) -> datetime:
-        blob = self.blobs.get(filepath)
-        if blob is None:
+        saved_at = self.__column("saved_at", filepath=filepath)
+        if saved_at is None:
             raise ObjectNotFoundError(filepath)
-        return blob.saved_at
+        return datetime.fromtimestamp(saved_at, UTC)
 
     async def delete(self, *, filepath: str) -> None:
-        if self.blobs.pop(filepath, None) is None:
+        with self.open_state().transaction() as connection:
+            deleted = connection.execute(
+                "DELETE FROM blobs WHERE bucket = ? AND path = ?", (self.bucket, filepath)
+            ).rowcount
+        if deleted == 0:
             raise ObjectNotFoundError(filepath)
 
     async def delete_all_under(self, *, prefix: str) -> None:
-        for filepath in await self.list(prefix=prefix):
-            await self.delete(filepath=filepath)
+        with self.open_state().transaction() as connection:
+            connection.execute(
+                "DELETE FROM blobs WHERE bucket = ? AND substr(path, 1, ?) = ?", (self.bucket, len(prefix), prefix)
+            )
 
     async def list(self, *, prefix: str = "") -> list[str]:
-        return sorted(filepath for filepath in self.blobs if filepath.startswith(prefix))
+        with self.open_state().connect() as connection:
+            rows = connection.execute(
+                "SELECT path FROM blobs WHERE bucket = ? AND substr(path, 1, ?) = ? ORDER BY path",
+                (self.bucket, len(prefix), prefix),
+            ).fetchall()
+        return [path for (path,) in rows]
+
+    def clear(self) -> None:
+        with self.open_state().transaction() as connection:
+            connection.execute("DELETE FROM blobs WHERE bucket = ?", (self.bucket,))
 
     async def get_presigned_url(
         self, *, filepath: str, expiration: int, content_type: str, method: Literal["GET", "PUT"]
     ) -> PresignedURL:
-        if filepath not in self.blobs:
-            await self.insert(filepath=filepath, content=b"")
+        with self.open_state().transaction() as connection:
+            connection.execute(
+                "INSERT INTO blobs (bucket, path, content, saved_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                (self.bucket, filepath, b"", datetime.now(UTC).timestamp()),
+            )
         signature = hashlib.sha256(f"{self.bucket}/{filepath}/{method}/{expiration}".encode()).hexdigest()
         return PresignedURL(
             f"https://local.invalid/{self.bucket}/{filepath}"
             f"?method={method}&content_type={content_type}&expires_in={expiration}&signature={signature}"
         )
+
+    def __column(self, column: Literal["content", "saved_at"], /, *, filepath: str) -> Any:
+        with self.open_state().connect() as connection:
+            row = connection.execute(
+                f"SELECT {column} FROM blobs WHERE bucket = ? AND path = ?", (self.bucket, filepath)
+            ).fetchone()
+        return None if row is None else row[0]
 
 
 @dataclass
@@ -88,7 +114,7 @@ class LocalSecretStore:
 
 @dataclass
 class LocalIdentity:
-    signing_keys: dict[str, rsa.RSAPrivateKey] = field(default_factory=dict[str, rsa.RSAPrivateKey])
+    open_state: Callable[[], LocalState] = field(default_factory=private_state)
 
     def service_identity(self, *, service: str) -> str:
         return f"{service}@local.invalid"
@@ -110,9 +136,34 @@ class LocalIdentity:
         return {_key_id(public_key): _public_key_pem(public_key)}
 
     def __signing_key(self, identity: str, /) -> rsa.RSAPrivateKey:
-        if identity not in self.signing_keys:
-            self.signing_keys[identity] = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        return self.signing_keys[identity]
+        with self.open_state().connect() as connection:
+            row = connection.execute(SELECT_SIGNING_KEY, (identity,)).fetchone()
+        if row is None:
+            generated = _new_private_key_pem()
+            with self.open_state().transaction() as connection:
+                connection.execute(
+                    "INSERT INTO signing_keys (identity, private_key_pem) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    (identity, generated),
+                )
+                row = connection.execute(SELECT_SIGNING_KEY, (identity,)).fetchone()
+        return _signing_key(row[0])
+
+
+def _new_private_key_pem() -> str:
+    return (
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        .private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        .decode()
+    )
+
+
+@lru_cache
+def _signing_key(private_key_pem: str, /) -> rsa.RSAPrivateKey:
+    return cast(rsa.RSAPrivateKey, serialization.load_pem_private_key(private_key_pem.encode(), password=None))
 
 
 def _public_key_pem(public_key: rsa.RSAPublicKey, /) -> str:
