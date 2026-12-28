@@ -490,6 +490,25 @@ class TestFailedCreates:
         assert result.returncode == 0
         assert not any(call.startswith("az ") for call in terraform.recorded())
 
+    @pytest.mark.parametrize("environment", ["production", "demo"])
+    def test_a_shared_operations_apply_deletes_nothing(self, terraform: Repository, environment: str) -> None:
+        terraform.fake("az", provisioning("Failed"))
+        (terraform.root / "infrastructure/terraform/configurations/operations").mkdir()
+
+        result = terraform.run(
+            f"{DEPLOYMENT}/run-terraform",
+            "-f",
+            "operations",
+            "-o",
+            "apply",
+            "-a",
+            "2",
+            FEATURE_ENVIRONMENT=environment,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not any(call.startswith("az ") for call in terraform.recorded())
+
     def test_a_failed_apply_still_fails_after_its_attempts(self, terraform: Repository) -> None:
         terraform.fake("az", provisioning("Succeeded"))
 
