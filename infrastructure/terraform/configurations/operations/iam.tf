@@ -152,7 +152,7 @@ module "github-actions-workload-identity" {
     "attribute.actor"      = "assertion.actor"
     "attribute.repository" = "assertion.repository"
   }
-  attribute_condition = "assertion.repository == \"${var.github_repo}\""
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\""
 }
 
 module "terraform-workload-identity" {
@@ -174,7 +174,50 @@ module "terraform-workload-identity" {
     "attribute.actor"      = "assertion.actor"
     "attribute.repository" = "assertion.repository"
   }
-  attribute_condition = "assertion.repository == \"${var.github_repo}\""
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\""
+}
+
+module "pull-request-service-account" {
+  source = "../../modules/service-account"
+
+  project_id = var.operations_project_id
+  account_id = "pull-request-checks"
+  roles      = []
+}
+
+resource "google_project_iam_member" "pull-request-checks-read-feature-data" {
+  project = module.feature-project.project_id
+  member  = "serviceAccount:${module.pull-request-service-account.email}"
+  role    = "roles/datastore.viewer"
+}
+
+resource "google_secret_manager_secret_iam_member" "pull-request-checks-list-feature-organizations" {
+  project   = module.feature-project.project_id
+  secret_id = google_secret_manager_secret.provider-issued["feature/CLERK_SECRET_KEY"].secret_id
+  member    = "serviceAccount:${module.pull-request-service-account.email}"
+  role      = "roles/secretmanager.secretAccessor"
+}
+
+module "pull-request-workload-identity" {
+  source = "../../modules/workload-identity"
+
+  project_id             = var.operations_project_id
+  id                     = "pull-requests"
+  display_name           = "Pull requests"
+  pool_description       = "Workload Identity Federation pool for the pull request checks, which read the feature project's stored data and change nothing."
+  issuer_uri             = "https://token.actions.githubusercontent.com"
+  member_attribute_name  = "repository"
+  member_attribute_value = var.github_repo
+  service_account_uris = [
+    module.pull-request-service-account.account_uri
+  ]
+  attribute_mapping = {
+    "google.subject"       = "assertion.sub"
+    "attribute.aud"        = "assertion.aud"
+    "attribute.actor"      = "assertion.actor"
+    "attribute.repository" = "assertion.repository"
+  }
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.event_name == \"pull_request\""
 }
 
 # google-managed service accounts granted additional roles
@@ -207,4 +250,12 @@ output "terraform_service_account" {
 
 output "terraform_workload_identity_provider" {
   value = module.terraform-workload-identity.provider_name
+}
+
+output "pull_request_service_account" {
+  value = module.pull-request-service-account.email
+}
+
+output "pull_request_workload_identity_provider" {
+  value = module.pull-request-workload-identity.provider_name
 }
