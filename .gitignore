@@ -32,6 +32,7 @@ sketch
 /.env
 /.netrc
 /.adc.json
+/.local/
 /TODO
 **/.turbo
 /ISSUE.md
