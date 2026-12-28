@@ -156,6 +156,9 @@ class Repository:
     def merge_base(self, first: str, second: str) -> str:
         return self.git("merge-base", first, second)
 
+    def merge_bases(self, first: str, second: str) -> list[str]:
+        return self.git("merge-base", "--all", first, second).splitlines()
+
     def contains(self, revision: str, ancestor: str) -> bool:
         try:
             self.git("merge-base", "--is-ancestor", ancestor, revision)
@@ -183,9 +186,10 @@ class Repository:
 
 
 class Checker:
-    def __init__(self, repository: Repository, topology: Topology) -> None:
+    def __init__(self, repository: Repository, topology: Topology, *, allow_unsynced: bool = False) -> None:
         self.repository = repository
         self.topology = topology
+        self.allow_unsynced = allow_unsynced
         self.report = Report()
         self.main = repository.revision(MAIN)
         self.main_files = repository.files(self.main)
@@ -213,6 +217,8 @@ class Checker:
             self.__check_ownership(branch, CLOUD_OWNED, "a cloud branch")
         else:
             self.__check_leaf(branch)
+        if branch in self.repository.stand_ins:
+            self.__check_parent_manifests(branch)
         if strict:
             self.__check_strict(branch)
 
@@ -223,11 +229,16 @@ class Checker:
 
     def additions(self, branch: str) -> set[str]:
         if branch not in self.__additions:
-            revision = self.revision(branch)
-            base = self.repository.merge_base(self.main, revision)
-            self.__additions[branch] = self.repository.added(base, revision)
+            self.__additions[branch] = self.__added_to_main(self.revision(branch))
             self.report.additions[branch] = len(self.__additions[branch])
         return self.__additions[branch]
+
+    def __added_to_main(self, revision: str) -> set[str]:
+        return self.repository.added(self.repository.merge_base(self.main, revision), revision)
+
+    def __synced_additions(self, leaf: str, parent: str) -> set[str]:
+        synced = self.repository.merge_bases(self.revision(leaf), self.revision(parent))
+        return {path for revision in synced for path in self.__added_to_main(revision)}
 
     def __check_additive(self, branch: str) -> None:
         revision = self.revision(branch)
@@ -249,37 +260,49 @@ class Checker:
     def __check_leaf(self, leaf: str) -> None:
         language, cloud = leaf.split("/")
         language_branch, cloud_branch = f"lang/{language}", f"cloud/{cloud}"
-        expected = self.additions(language_branch) | self.additions(cloud_branch)
+        current = self.additions(language_branch) | self.additions(cloud_branch)
+        synced = current
+        if self.allow_unsynced:
+            synced = self.__synced_additions(leaf, language_branch) | self.__synced_additions(leaf, cloud_branch)
         actual = self.additions(leaf)
-        for path in sorted(expected - actual):
+        for path in sorted((current & synced) - actual):
             self.report.add(leaf, f"is missing {path}; run m sync-branches")
         leaf_only = tuple(f"{prefix}{cloud}/" for prefix in LEAF_ONLY.get(language, ()))
-        for path in sorted(actual - expected):
+        for path in sorted(actual - (current | synced)):
             if not leaf_only or not owned(path, leaf_only):
                 self.report.add(leaf, f"adds {path}, which neither {language_branch} nor {cloud_branch} adds")
-        self.__check_leaf_manifests(leaf, language, cloud)
+        self.__check_cloud_manifests(leaf, cloud)
+        self.__check_language_manifest(leaf, language)
 
-    def __check_leaf_manifests(self, leaf: str, language: str, cloud: str) -> None:
-        revision = self.revision(leaf)
-        files = self.repository.files(revision)
+    def __check_parent_manifests(self, branch: str) -> None:
+        if branch in self.topology.language_branches:
+            self.__check_language_manifest(branch, branch.removeprefix("lang/"))
+        elif branch in self.topology.cloud_branches:
+            self.__check_cloud_manifests(branch, branch.removeprefix("cloud/"))
+
+    def __check_cloud_manifests(self, branch: str, cloud: str) -> None:
+        files = self.repository.files(self.revision(branch))
         providers = sorted(
             path.split("/")[2] for path in files if matches(path, "control-plane/providers/*/pyproject.toml")
         )
         if providers != [cloud]:
-            self.report.add(leaf, f"must hold exactly one Python provider named {cloud}, found {providers or 'none'}")
-        self.__check_manifest(leaf, revision, files, PROVIDER_MANIFEST, "cloud", cloud)
-        self.__check_manifest(leaf, revision, files, LANGUAGE_MANIFEST, "language", language)
+            self.report.add(branch, f"must hold exactly one Python provider named {cloud}, found {providers or 'none'}")
+        self.__check_manifest(branch, files, PROVIDER_MANIFEST, "cloud", cloud)
 
-    def __check_manifest(self, leaf: str, revision: str, files: set[str], path: str, key: str, expected: str) -> None:
+    def __check_language_manifest(self, branch: str, language: str) -> None:
+        files = self.repository.files(self.revision(branch))
+        self.__check_manifest(branch, files, LANGUAGE_MANIFEST, "language", language)
+
+    def __check_manifest(self, branch: str, files: set[str], path: str, key: str, expected: str) -> None:
         if path not in files:
-            self.report.add(leaf, f"is missing {path}")
+            self.report.add(branch, f"is missing {path}")
             return
         try:
-            value = json.loads(self.repository.read(revision, path)).get(key)
+            value = json.loads(self.repository.read(self.revision(branch), path)).get(key)
         except (ValueError, AttributeError):
             value = None
         if value != expected:
-            self.report.add(leaf, f"{path} names {key} {value!r}, expected {expected!r}")
+            self.report.add(branch, f"{path} names {key} {value!r}, expected {expected!r}")
 
     def __check_strict(self, branch: str) -> None:
         revision = self.revision(branch)
@@ -317,7 +340,7 @@ def check(root: Path, *, strict: bool = False, stand_in: str | None = None, topo
         else:
             print(f"HEAD does not stand in for a topology branch ({stand_in}); checking branches as they are.")
     require_branches(repository, topology, local_only=False)
-    return Checker(repository, topology).check(strict=strict)
+    return Checker(repository, topology, allow_unsynced=stand_in is not None).check(strict=strict)
 
 
 def sync(root: Path, *, topology: Topology = Topology()) -> tuple[Report, dict[str, str]]:
@@ -384,7 +407,11 @@ def main() -> int:
         "--sync", action="store_true", help="merge main into every branch and the parents into every leaf"
     )
     parser.add_argument("--strict", action="store_true", help="also require every branch to contain main")
-    parser.add_argument("--as", dest="stand_in", help="treat HEAD as the tip of this branch (check only)")
+    parser.add_argument(
+        "--as",
+        dest="stand_in",
+        help="treat HEAD as the tip of this branch and allow for merges the leaves have not synced (check only)",
+    )
     args = parser.parse_args()
     root = args.root.resolve()
     topology = Topology()
