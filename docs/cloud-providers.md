@@ -327,6 +327,10 @@ discarded without it. The cache is still a real Redis.
 Finished deliveries, messages and tasks are kept, so the state file only grows. To reset it, stop
 every process that uses it and delete it together with its `-wal` and `-shm` files.
 
+`m run-local` sets all of this and starts everything (`docs/getting-started.md`, Run the whole app on
+one machine). A server started by hand on macOS also needs `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES`:
+without it a gunicorn worker aborts on its first network call.
+
 Every `m` target that touches an environment resolves it in
 `infrastructure/cli/_helpers/set-feature-environment`, and either gets a valid name or stops:
 

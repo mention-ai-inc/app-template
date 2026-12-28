@@ -102,6 +102,22 @@ Preserve standard token time claims and use the instance's normal signing keys. 
 
 Enable the sign-in/sign-up method you intend to use. Visit demo, sign in, and create or select an organization using the organization picker. Do not bypass authentication or use an unsigned local token to verify deployment. Configure production DNS and instance keys only when preparing production.
 
+### Run the whole app on one machine
+
+With the development instance set up, `m run-local` runs the web app and the whole backend with nothing deployed, at `http://localhost:3000`. It needs `m init` to have run, `redis-server` (`brew install redis` on macOS, `sudo apt-get install redis-server` on Ubuntu), port 3000 free, and these in `.env` or the shell:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | The development instance's `pk_test_` and `sk_test_` keys, from [API keys](https://dashboard.clerk.com/~/api-keys) in the Clerk Dashboard. Live keys are refused. |
+| `CLERK_JWKS_URL` | The instance's Frontend API URL, on the same page, followed by `/.well-known/jwks.json`. |
+| `GEMINI_API_KEY` | A real key; summaries come from Gemini. Use a separate Google project with a low monthly spend cap, set on AI Studio's [Spend page](https://aistudio.google.com/spend). |
+
+The port is fixed, so only one can run on a machine at a time. It lists everything that is missing before it starts anything, and prints `Ready` with the address when the app answers. Each process's output is also in `.local/logs/`. Ctrl-C stops everything, and so does any process that exits. The web app hot-reloads; restart after a backend edit. Everything listens on `127.0.0.1` only.
+
+Data is kept in `.local/state.sqlite3` between runs. The file only grows; `m run-local -- --reset` deletes it and starts empty.
+
+It runs each service's REST server and pools, not admin, MCP, mobile or scheduled jobs. In this template, run it on a leaf branch such as `python/gcp`, because `main` has no backend. `docs/setup-verification.md` records what has been tried.
+
 ## 5. Deploy and verify demo
 
 Complete the cloud-specific secret and DNS steps, then preview infrastructure with the provider's `terraform-plan-*` targets. After authorizing deployment:
@@ -113,7 +129,7 @@ m doctor -- --stage demo
 
 Creation deploys services and the configured surfaces. Health polling stops after ten minutes with an error; inspect the deployment logs and retry after fixing the cause. Terraform or build failures must stop the sequence.
 
-Open the web URL reported by deployment. Sign in, select an organization, create a note, and wait for a nonempty summary. Reload to verify persistence. Record the revision and actual results in `docs/setup-verification.md`; health checks alone are not a successful walkthrough. Once walk users exist in the development Clerk instance, `FEATURE_ENVIRONMENT=demo m run-walk` repeats the sign-in and note path (`W-001`) in a browser; `apps/web/README.md` lists the variables it needs. It does not wait for the summary.
+Open the web URL reported by deployment. Sign in, select an organization, create a note, and wait for a nonempty summary. Reload to verify persistence. Record the revision and actual results in `docs/setup-verification.md`; health checks alone are not a successful walkthrough. Once walk users exist in the development Clerk instance, `FEATURE_ENVIRONMENT=demo m run-walk` repeats the sign-in, note (`W-001`) and summary (`W-002`) paths in a browser; `apps/web/README.md` lists the variables it needs and how to create the users.
 
 For a failed deployment, retain the environment while diagnosing. To remove demo when you are ready:
 
