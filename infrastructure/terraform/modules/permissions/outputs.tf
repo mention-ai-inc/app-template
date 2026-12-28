@@ -17,6 +17,11 @@ output "service_actions" {
   }
 }
 
+output "pull_request_checks_actions" {
+  description = "What the checks of an open pull request may do, on demo's table and the feature Clerk key alone."
+  value       = local.pull_request_checks.actions
+}
+
 output "github_actions_actions" {
   value = {
     host         = local.github_actions.actions.host,

@@ -254,6 +254,7 @@ OPERATIONS_OUTPUTS = {
     "account_id": {"value": "123456789012"},
     "terraform_role_arn": {"value": "arn:aws:iam::123456789012:role/terraform"},
     "github_actions_role_arn": {"value": "arn:aws:iam::123456789012:role/github-actions"},
+    "pull_request_role_arn": {"value": "arn:aws:iam::123456789012:role/pull-request-checks"},
     "hosted_zone_name_servers": {"value": ["ns-1.awsdns-01.org"]},
     "vpc_id": {"value": "vpc-1"},
 }
@@ -271,6 +272,7 @@ def test_operations_outputs_print_what_bootstrap_copies_and_nothing_else(reposit
         "account_id": "123456789012",
         "terraform_role_arn": "arn:aws:iam::123456789012:role/terraform",
         "github_actions_role_arn": "arn:aws:iam::123456789012:role/github-actions",
+        "pull_request_role_arn": "arn:aws:iam::123456789012:role/pull-request-checks",
         "hosted_zone_name_servers": ["ns-1.awsdns-01.org"],
     }
 

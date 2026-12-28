@@ -138,7 +138,25 @@ Set repository variables `TERRAFORM_ROLE_ARN` to the `terraform_role_arn` that `
 prints after the operations apply, and `AWS_REGION` to the deployment region (for example
 `gh variable set TERRAFORM_ROLE_ARN --body <value>`). The role trusts the `github_subject_prefix` set
 in section 1, step 5. No AWS access keys are required, and no Clerk secret belongs in GitHub: the
-workflows read `feature/CLERK_SECRET_KEY` from Secrets Manager with the role, as a laptop does.
+workflows read `feature/CLERK_SECRET_KEY` from Secrets Manager with their role, as a laptop does. GitHub can
+assume the Terraform role only in a run for `main`: a workflow dispatched from another branch cannot sign in.
+
+Then, once demo exists (section 7), set `PULL_REQUEST_ROLE_ARN` to the `pull_request_role_arn` the same command
+prints. The checks of a pull request use this role: it reads demo's table and `feature/CLERK_SECRET_KEY`,
+changes nothing in AWS, and has no rights in production. Until the variable is set, or while demo does not exist,
+`validate-schemas` passes with a warning that it checked nothing, so a new product's pull requests are not
+red. Never give a pull request job the Terraform role.
+
+`validate-schemas` runs `m validate-data` against demo on every pull request, and fails when documents do not
+parse and when demo's data could not be read. Nothing in a pull request reads production: before a production
+deploy that changes a stored document, validate production yourself with its settings (`m environment-settings`)
+and its Clerk key.
+
+Actions are pinned to a commit, with the version after it; raise both together.
+
+To bring a deployed product to this setup: merge the change, run `m terraform-operations` from `main`, then set
+`PULL_REQUEST_ROLE_ARN`. From the apply on, a pull request whose branch still has the old workflow fails to
+sign in until it takes `main`.
 
 Production's first services apply subscribes `engineer_email` to its `engineering-alarms` topic, and
 AWS emails that address a link to confirm the subscription. Feature environments raise the same alarms

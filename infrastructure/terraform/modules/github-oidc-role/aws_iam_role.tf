@@ -19,6 +19,16 @@ data "aws_iam_policy_document" "assume-role" {
       variable = "${var.oidc_provider_host}:sub"
       values   = [for pattern in var.subject_patterns : "${var.subject_prefix}:${pattern}"]
     }
+
+    dynamic "condition" {
+      for_each = var.required_ref == null ? [] : [var.required_ref]
+
+      content {
+        test     = "StringEquals"
+        variable = "${var.oidc_provider_host}:ref"
+        values   = [condition.value]
+      }
+    }
   }
 
   dynamic "statement" {

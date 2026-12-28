@@ -27,7 +27,12 @@ variable "subject_prefix" {
 variable "subject_patterns" {
   type        = list(string)
   description = "Subject claims allowed to assume the role, after the subject prefix."
-  default     = ["*"]
+}
+
+variable "required_ref" {
+  type        = string
+  description = "The git ref a run must be for, such as refs/heads/main, or null for any. A merged pull request's run is for the branch it merged into although its subject claim still says pull_request, so a role that deploys on a merge is limited by ref and not by subject."
+  default     = null
 }
 
 variable "actions" {
