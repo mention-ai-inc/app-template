@@ -445,7 +445,11 @@ esac
 
 @pytest.fixture
 def terraform(repository: Repository) -> Repository:
-    repository.copy(f"{DEPLOYMENT}/run-terraform")
+    repository.copy(
+        f"{DEPLOYMENT}/run-terraform",
+        "infrastructure/cli/_helpers/set-feature-environment",
+        "infrastructure/cli/provider/feature-environment",
+    )
     (repository.root / "infrastructure/terraform/configurations/services").mkdir(parents=True)
     repository.fake("terraform", FAKE_TERRAFORM.format(marker=repository.root.parent / "applied-once"))
     return repository
@@ -480,10 +484,29 @@ class TestFailedCreates:
         terraform.fake("az", provisioning("Failed"))
 
         result = terraform.run(
-            f"{DEPLOYMENT}/run-terraform", "-f", "services", "-o", "apply", "-a", "2", FEATURE_ENVIRONMENT=""
+            f"{DEPLOYMENT}/run-terraform", "-f", "services", "-o", "apply", "-a", "2", FEATURE_ENVIRONMENT="production"
         )
 
         assert result.returncode == 0
+        assert not any(call.startswith("az ") for call in terraform.recorded())
+
+    @pytest.mark.parametrize("environment", ["production", "demo"])
+    def test_a_shared_operations_apply_deletes_nothing(self, terraform: Repository, environment: str) -> None:
+        terraform.fake("az", provisioning("Failed"))
+        (terraform.root / "infrastructure/terraform/configurations/operations").mkdir()
+
+        result = terraform.run(
+            f"{DEPLOYMENT}/run-terraform",
+            "-f",
+            "operations",
+            "-o",
+            "apply",
+            "-a",
+            "2",
+            FEATURE_ENVIRONMENT=environment,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
         assert not any(call.startswith("az ") for call in terraform.recorded())
 
     def test_a_failed_apply_still_fails_after_its_attempts(self, terraform: Repository) -> None:
@@ -557,7 +580,7 @@ azurerm_key_vault.vault["operations"]
 def operations(repository: Repository) -> Repository:
     repository.copy(f"{DEPLOYMENT}/destroy-operations", f"{DEPLOYMENT}/run-terraform")
     repository.write(
-        "infrastructure/cli/_helpers/set-feature-environment", f"export AZURE_SUBSCRIPTION_ID={SUBSCRIPTION}\n"
+        "infrastructure/cli/provider/feature-environment", f"export AZURE_SUBSCRIPTION_ID={SUBSCRIPTION}\n"
     )
     (repository.root / "infrastructure/terraform/configurations/operations").mkdir(parents=True)
     repository.fake("terraform", f'[ "$1 $2" = "state list" ] && printf %s "{OPERATIONS_STATE}"\nexit 0\n')
@@ -609,7 +632,12 @@ class TestCustomDomainBindingTools:
     def test_terraform_that_binds_a_custom_domain_has_the_containerapp_extension(
         self, repository: Repository, folder: str, installs: bool
     ) -> None:
-        repository.copy(f"{DEPLOYMENT}/run-terraform", f"{HELPERS}/az-extensions")
+        repository.copy(
+            f"{DEPLOYMENT}/run-terraform",
+            f"{HELPERS}/az-extensions",
+            "infrastructure/cli/_helpers/set-feature-environment",
+            "infrastructure/cli/provider/feature-environment",
+        )
         (repository.root / f"infrastructure/terraform/configurations/{folder}").mkdir(parents=True)
         repository.fake("terraform", "exit 0\n")
         repository.fake("az", '[ "$1 $2" = "extension show" ] && exit 1\nexit 0\n')

@@ -139,7 +139,10 @@ never edit the shared file here.
   ingestion lags, so an execution can finish before its logs arrive.
 - **`m admin` reads Terraform's settings.** The services and admin configurations publish
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
-  `m environment-settings` prints them as `export` lines for `eval "$(m environment-settings)"`.
+  `m environment-settings` prints them as `export` lines for
+  `eval "$(FEATURE_ENVIRONMENT=<env> m environment-settings)"`; name the same `<env>` (`production` for
+  production) on each command after it: that shell refuses any other, and never runs an unnamed command on
+  production.
   They are nonsecret by design, and neither `backfill run` nor `seed run` needs a secret or a data
   role on the laptop: each job audits its own run. The seed job runs as `{env}admin-s`, whose
   job-operator role already reads the execution it audits.
@@ -176,9 +179,10 @@ never edit the shared file here.
   `CONFIRMATION-TOKEN-SECRET` (prefixed per feature environment) into the environment's vault, and every
   service, app and admin references it.
 - **Azure is the default, not a requirement.** `infrastructure/cli/provider/feature-environment`, which
-  every `m` target sources, sets `CLOUD_PROVIDER=azure` only when nothing chose a provider. To run
+  every `m` target that needs an environment sources, sets `CLOUD_PROVIDER=azure` only when nothing
+  chose a provider. To run
   without Azure, choose the built-in `local` provider and name a feature environment, because a target
-  given none takes it from the branch and on `main` that is production:
+  given none takes it from the branch, and `main` names none:
   `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. A server or pool started on your
   machine, or a backend app's image run with `docker run`, takes the same two variables in its
   environment; its stores then live in the process, so it needs no Cosmos DB, Service Bus or Key Vault.

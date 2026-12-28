@@ -136,7 +136,7 @@ class TestTaskPurge:
 
         result = bash(
             str(CLEAR / "tasks"),
-            environment={"FEATURE_ENVIRONMENT": "", "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            environment={"FEATURE_ENVIRONMENT": "production", "PATH": f"{tmp_path}:{os.environ['PATH']}"},
         )
 
         assert result.returncode == 1
