@@ -298,6 +298,124 @@ def test_head_can_stand_in_for_a_branch(repository: Path) -> None:
     assert findings(repository, stand_in="feature/unrelated") == {}
 
 
+def propose(root: Path, branch: str, files: dict[str, str], deleted: tuple[str, ...] = ()) -> None:
+    git(root, "switch", "--quiet", "--detach", branch)
+    for path in deleted:
+        git(root, "rm", "--quiet", path)
+    commit(root, "Proposed change", files)
+
+
+@pytest.mark.parametrize(
+    ("branch", "files", "deleted"),
+    [
+        ("cloud/gcp", {"docs/bootstrap.md": "steps\n"}, ()),
+        ("cloud/gcp", {}, ("infrastructure/terraform/main.tf",)),
+        (
+            "cloud/gcp",
+            {"infrastructure/terraform/providers.tf": 'provider "google" {}\n'},
+            ("infrastructure/terraform/main.tf",),
+        ),
+        ("lang/python", {"services/billing/pyproject.toml": "[project]\n"}, ()),
+        ("lang/python", {}, ("services/notes/pyproject.toml",)),
+    ],
+)
+def test_a_proposal_may_change_files_the_leaves_have_not_synced(
+    repository: Path, branch: str, files: dict[str, str], deleted: tuple[str, ...]
+) -> None:
+    propose(repository, branch, files, deleted)
+    assert findings(repository, stand_in=branch) == {}
+    git(repository, "branch", "--force", branch, "HEAD")
+    assert list(findings(repository)) == ["python/gcp"]
+
+
+@pytest.mark.parametrize(
+    ("start", "stand_in", "files"),
+    [
+        ("main", "main", {"README.md": "Acme, revised\n"}),
+        ("main", "feature/stacked", {"README.md": "Acme, revised\n"}),
+        ("lang/python", "lang/python", {"services/billing/pyproject.toml": "[project]\n"}),
+        ("cloud/gcp", "cloud/gcp", {"infrastructure/terraform/main.tf": "changed\n"}),
+        ("python/gcp", "python/gcp", {"infrastructure/terraform/main.tf": "changed\n"}),
+    ],
+)
+def test_an_earlier_unsynced_merge_does_not_fail_a_proposal(
+    repository: Path, start: str, stand_in: str, files: dict[str, str]
+) -> None:
+    git(repository, "switch", "--quiet", "cloud/gcp")
+    git(repository, "rm", "--quiet", "PROVIDER.md")
+    commit(repository, "Unsynced merge", {"docs/bootstrap.md": "steps\n"})
+    git(repository, "switch", "--quiet", "main")
+    commit(repository, "Unsynced base change", {"docs/new.md": "shared\n"})
+    propose(repository, start, files)
+    assert findings(repository, stand_in=stand_in) == {}
+    assert list(findings(repository)) == ["python/gcp"]
+
+
+def test_a_proposal_that_merged_main_ahead_of_its_branch_passes(repository: Path) -> None:
+    git(repository, "branch", "proposal", "cloud/gcp")
+    commit(repository, "Base change", {"docs/new.md": "shared\n"})
+    branches.sync(repository, topology=TOPOLOGY)
+    git(repository, "switch", "--quiet", "proposal")
+    git(repository, "merge", "--quiet", "--no-edit", "main")
+    assert findings(repository, stand_in="cloud/gcp") == {}
+
+
+def test_a_stray_leaf_file_fails_a_proposal_until_a_parent_claims_it(repository: Path) -> None:
+    on_branch(repository, "python/gcp", "Stray file", {"docs/stray.md": "stray\n"})
+    stray = {"python/gcp": ["adds docs/stray.md, which neither lang/python nor cloud/gcp adds"]}
+    for branch in ("main", "python/gcp", "cloud/gcp"):
+        git(repository, "switch", "--quiet", "--detach", branch)
+        assert findings(repository, stand_in=branch) == stray
+    commit(repository, "Claim the file", {"docs/stray.md": "stray\n"})
+    assert findings(repository, stand_in="cloud/gcp") == {}
+
+
+def test_a_leaf_proposal_may_not_drop_a_synced_parent_file(repository: Path) -> None:
+    propose(repository, "python/gcp", {}, ("PROVIDER.md",))
+    assert findings(repository, stand_in="python/gcp") == {
+        "python/gcp": ["is missing PROVIDER.md; run m sync-branches"]
+    }
+
+
+def test_a_proposal_still_fails_for_its_own_structural_violations(repository: Path) -> None:
+    on_branch(repository, "lang/python", "Unsynced rule", {".agents/rules/shared.md": "python\n"})
+    propose(
+        repository,
+        "cloud/gcp",
+        {"README.md": "GCP flavoured\n", "library/library/gcp.py": "", ".agents/rules/shared.md": "gcp\n"},
+    )
+    assert findings(repository, stand_in="cloud/gcp") == {
+        "cloud/gcp": [
+            "changes README.md, a file main also has",
+            "adds library/library/gcp.py, which a cloud branch does not own",
+        ],
+        "lang/python": ["adds .agents/rules/shared.md, which cloud/gcp also adds"],
+    }
+
+
+def test_a_proposal_that_would_break_the_leaf_manifests_after_the_sync_fails(repository: Path) -> None:
+    provider_manifest = "infrastructure/cli/provider/project.json"
+    language_manifest = "infrastructure/cli/language/project.json"
+    propose(
+        repository,
+        "cloud/gcp",
+        {
+            "control-plane/providers/aws/pyproject.toml": "[project]\n",
+            provider_manifest: json.dumps({"cloud": "aws", "fields": []}),
+        },
+    )
+    assert findings(repository, stand_in="cloud/gcp") == {
+        "cloud/gcp": [
+            "must hold exactly one Python provider named gcp, found ['aws', 'gcp']",
+            f"{provider_manifest} names cloud 'aws', expected 'gcp'",
+        ]
+    }
+    propose(repository, "cloud/gcp", {}, (provider_manifest,))
+    assert findings(repository, stand_in="cloud/gcp") == {"cloud/gcp": [f"is missing {provider_manifest}"]}
+    propose(repository, "lang/python", {}, (language_manifest,))
+    assert findings(repository, stand_in="lang/python") == {"lang/python": [f"is missing {language_manifest}"]}
+
+
 @pytest.mark.parametrize(
     ("path", "pattern", "expected"),
     [
