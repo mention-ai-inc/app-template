@@ -1,4 +1,6 @@
 from collections.abc import Generator
+from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -24,6 +26,37 @@ def pool() -> FastAPI:
     async def summarize_note() -> None: ...
 
     return app
+
+
+def _options(gunicorn: MagicMock, /) -> dict[str, Any]:
+    _, options = gunicorn.call_args.args
+    return options
+
+
+def test_a_server_binds_8080_and_discards_gunicorn_errors_by_default(
+    pool: FastAPI, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.delenv("GUNICORN_ERROR_LOG", raising=False)
+    gunicorn = mocker.patch("control_plane.presentation.api.runner.__FastAPIGunicornApplication")
+
+    run(app=pool)
+
+    assert _options(gunicorn)["bind"] == "0.0.0.0:8080"
+    assert _options(gunicorn)["errorlog"] == "/dev/null"
+
+
+def test_the_environment_names_the_port_and_the_error_log(
+    pool: FastAPI, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PORT", "8123")
+    monkeypatch.setenv("GUNICORN_ERROR_LOG", "-")
+    gunicorn = mocker.patch("control_plane.presentation.api.runner.__FastAPIGunicornApplication")
+
+    run(app=pool)
+
+    assert _options(gunicorn)["bind"] == "0.0.0.0:8123"
+    assert _options(gunicorn)["errorlog"] == "-"
 
 
 def test_a_push_provider_serves_the_pool_over_http(pool: FastAPI, mocker: MockerFixture) -> None:

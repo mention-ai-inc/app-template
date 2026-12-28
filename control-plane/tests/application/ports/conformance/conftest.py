@@ -27,11 +27,17 @@ from tests.infrastructure.persistence.mocks import ExpiringEntity, MainEntity, M
 
 
 @pytest.fixture(params=PROVIDERS_UNDER_TEST, ids=[entry.name for entry in PROVIDERS_UNDER_TEST])
-def provider_under_test(request: pytest.FixtureRequest) -> Generator[ProviderUnderTest]:
+def provider_under_test(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Generator[ProviderUnderTest]:
     entry: ProviderUnderTest = request.param
 
     if entry.skip_reason is not None:
         pytest.skip(f"{entry.name}: {entry.skip_reason}")
+
+    if entry.environment is not None:
+        for name, value in entry.environment(tmp_path_factory.getbasetemp() / entry.name).items():
+            monkeypatch.setenv(name, value)
 
     set_cloud_provider(entry.factory())
     if entry.reset is not None:
