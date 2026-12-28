@@ -9,8 +9,12 @@ _resolve_feature_environment() {
     fi
 
     if [ -z "$requested" ]; then
-        requested=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || true
-        problem="FEATURE_ENVIRONMENT is not set, and the branch '$requested' does not name an environment."
+        requested=$(git rev-parse --abbrev-ref HEAD 2>/dev/null) || requested=
+        if [ -n "$requested" ]; then
+            problem="FEATURE_ENVIRONMENT is not set, and the branch '$requested' does not name an environment."
+        else
+            problem="FEATURE_ENVIRONMENT is not set, and there is no branch to take an environment from."
+        fi
     fi
 
     local name="${requested//-/}"
@@ -32,12 +36,18 @@ MESSAGE
     export RESOLVED_ENVIRONMENT="$name"
 }
 
+case "$-" in
+    *i*) unset RESOLVED_ENVIRONMENT ;;
+esac
 if ! _resolve_feature_environment; then
     case "$-" in
         *i*) return 1 ;;
         *) exit 1 ;;
     esac
 fi
+case "$-" in
+    *i*) unset RESOLVED_ENVIRONMENT ;;
+esac
 export VITE_FEATURE_ENVIRONMENT=$FEATURE_ENVIRONMENT
 
 if [ -f infrastructure/cli/provider/feature-environment ]; then

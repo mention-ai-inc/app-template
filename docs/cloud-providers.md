@@ -320,7 +320,8 @@ Every `m` target that touches an environment resolves it in
 - `FEATURE_ENVIRONMENT=production` is the only way to name production. Scripts then see
   `FEATURE_ENVIRONMENT` empty, which is what production is inside scripts, containers and Terraform.
 - `RESOLVED_ENVIRONMENT` carries the result to a script that sources the helper again, which could
-  not otherwise tell production from a missing name. Set `FEATURE_ENVIRONMENT`, never this.
+  not otherwise tell production from a missing name. Set `FEATURE_ENVIRONMENT`, never this: `m` drops
+  an inherited value, so a script that calls `m` names the environment again.
 
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops

@@ -14,6 +14,8 @@ SCRIPTS = (
     "infrastructure/cli/local/run-walk",
     "infrastructure/cli/local/run-web",
     "infrastructure/cli/local/validate-data",
+    "infrastructure/cli/_bin/m",
+    "infrastructure/cli/_helpers/link-main-env",
     "infrastructure/cli/_helpers/set-feature-environment",
     "infrastructure/cli/_helpers/validation_outcome.py",
 )
@@ -23,6 +25,7 @@ PROVIDER_HOOK = "infrastructure/cli/provider/feature-environment"
 REPORT_ENVIRONMENT = (
     f'source {HELPER}\necho "[$FEATURE_ENVIRONMENT][$RESOLVED_ENVIRONMENT][$VITE_FEATURE_ENVIRONMENT]"\n'
 )
+INHERITED = ("FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT", "MAKEFLAGS", "MAKELEVEL", "MFLAGS")
 REFUSAL = ("FEATURE_ENVIRONMENT=demo m ...", "FEATURE_ENVIRONMENT=production m ...")
 FAKE_PNPM = '#!/bin/bash\necho "pnpm $* in $(basename "$PWD") with $CLERK_PUBLISHABLE_KEY"\n'
 
@@ -71,16 +74,14 @@ def check_out(repository: Path, branch: str) -> None:
 
 
 def resolve(
-    repository: Path, environment: dict[str, str], *, interactive: bool = False
+    repository: Path, environment: dict[str, str], *, interactive: bool = False, command: list[str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     executable(repository / "report", f"#!/bin/bash\n{REPORT_ENVIRONMENT}")
     if interactive:
         command = ["bash", "--norc", "--noprofile", "-ic", f"{REPORT_ENVIRONMENT}echo survived"]
     else:
-        command = ["./report"]
-    inherited = {
-        key: value for key, value in os.environ.items() if key not in ("FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT")
-    }
+        command = command or ["./report"]
+    inherited = {key: value for key, value in os.environ.items() if key not in INHERITED}
     return subprocess.run(
         command, cwd=repository, text=True, capture_output=True, stdin=subprocess.DEVNULL, env=inherited | environment
     )
@@ -115,7 +116,10 @@ def test_a_branch_that_names_no_environment_is_refused(
 
 
 def test_outside_a_repository_nothing_names_an_environment(repository: Path) -> None:
-    assert_refused(resolve(repository, {"GIT_CEILING_DIRECTORIES": str(repository.parent)}))
+    result = resolve(repository, {"GIT_CEILING_DIRECTORIES": str(repository.parent)})
+
+    assert_refused(result)
+    assert "there is no branch to take an environment from" in result.stderr
 
 
 @pytest.mark.parametrize("branch", ["main", "issue-12"])
@@ -176,6 +180,58 @@ def test_a_refusal_does_not_end_an_interactive_shell(repository: Path) -> None:
 
     assert "survived" in result.stdout
     assert all(line in result.stderr for line in REFUSAL)
+
+
+@pytest.mark.parametrize("environment", ["production", "demo"])
+@pytest.mark.parametrize("resolved", [None, "production", "demo"])
+def test_an_interactive_shell_never_keeps_or_uses_the_resolved_environment(
+    repository: Path, environment: str, resolved: str | None
+) -> None:
+    check_out(repository, "issue-12")
+    stale = {"RESOLVED_ENVIRONMENT": resolved} if resolved else {}
+
+    named = resolve(repository, {"FEATURE_ENVIRONMENT": environment} | stale, interactive=True)
+    unnamed = resolve(repository, stale, interactive=True)
+
+    value = "" if environment == "production" else environment
+    assert f"[{value}][][{value}]" in named.stdout
+    assert "[issue12][][issue12]" in unnamed.stdout
+
+
+def install_m(repository: Path) -> None:
+    (repository / ".agents").mkdir()
+    (repository / "infrastructure/cli/Makefile").write_text(".PHONY: report\nreport:\n\t@./report\n")
+
+
+@pytest.mark.parametrize("stale", ["production", "demo"])
+def test_m_ignores_a_stale_resolved_environment(repository: Path, stale: str) -> None:
+    install_m(repository)
+    check_out(repository, "issue-12")
+
+    result = resolve(repository, {"RESOLVED_ENVIRONMENT": stale}, command=["infrastructure/cli/_bin/m", "report"])
+
+    assert result.stdout == "[issue12][issue12][issue12]\n", result.stderr
+
+
+@pytest.mark.parametrize("stale", ["production", "demo"])
+def test_m_refuses_when_only_a_stale_resolved_environment_is_left(repository: Path, stale: str) -> None:
+    install_m(repository)
+    check_out(repository, "main")
+
+    assert_refused(
+        resolve(repository, {"RESOLVED_ENVIRONMENT": stale}, command=["infrastructure/cli/_bin/m", "report"])
+    )
+
+
+def test_m_reaches_production_and_its_nested_scripts_when_named(repository: Path) -> None:
+    install_m(repository)
+    check_out(repository, "main")
+    executable(repository / "outer", f"#!/bin/bash\n{REPORT_ENVIRONMENT}./report\n")
+    (repository / "infrastructure/cli/Makefile").write_text("nested:\n\t@./outer\n")
+
+    result = resolve(repository, {"FEATURE_ENVIRONMENT": "production"}, command=["infrastructure/cli/_bin/m", "nested"])
+
+    assert result.stdout.splitlines() == ["[][production][]"] * 2, result.stderr
 
 
 @pytest.mark.parametrize("target", ["run-web", "validate-data", "run-walk"])
