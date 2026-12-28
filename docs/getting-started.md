@@ -73,6 +73,8 @@ Without direnv, keep using the checked-in executable or add `infrastructure/cli/
 
 Create an empty GitHub repository, review and commit the generated project, add its remote, and push `main`. GitHub publication is a separate user action. The configured repository name must match the repository that will run CI.
 
+To work on the repository from Claude Code in the browser or on a phone, connect it as `docs/cloud-sessions.md` describes. The sessions need no cloud account.
+
 ## 3. Cloud foundation
 
 Follow `docs/bootstrap.md` on your selected cloud. It identifies the manual account, billing, initial identity, Terraform state, and DNS steps. Keep external account creation and secret entry in the respective consoles. Credentials are never supplied in a chat transcript.
