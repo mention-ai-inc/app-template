@@ -3,10 +3,7 @@ import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
 import fs from "fs";
 import path from "path";
-
-const ENVIRONMENT = process.env.VITE_FEATURE_ENVIRONMENT ?? "";
-
-const API_BASE = `https://${ENVIRONMENT}api.acme.example.com`;
+import { API_BASE } from "./environment";
 
 const NOTES_ROUTE = "/rest/notes/notes";
 
