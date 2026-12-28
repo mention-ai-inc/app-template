@@ -11,12 +11,17 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
-INHERITED = {
-    name: value
-    for name, value in os.environ.items()
-    if name
-    not in {"CI", "FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT", "SETTINGS_ENVIRONMENT", "VITE_FEATURE_ENVIRONMENT"}
+CHOSEN_BY_THE_TEST = {
+    "CI",
+    "FEATURE_ENVIRONMENT",
+    "RESOLVED_ENVIRONMENT",
+    "SETTINGS_ENVIRONMENT",
+    "VITE_FEATURE_ENVIRONMENT",
+    "MAKEFLAGS",
+    "MAKELEVEL",
+    "MFLAGS",
 }
+INHERITED = {name: value for name, value in os.environ.items() if name not in CHOSEN_BY_THE_TEST}
 ENVIRONMENT_TARGETS = (
     "terraform-services",
     "terraform-mcp",
@@ -25,6 +30,11 @@ ENVIRONMENT_TARGETS = (
     "terraform-plan-web",
 )
 UNNAMED_BRANCHES = ("main", "claude/fix-notes-x7k2p")
+
+
+def _configured(name: str, /) -> str:
+    targets = (ROOT / "infrastructure/cli/provider/targets.mk").read_text()
+    return re.findall(rf"^export {name} := (\S+)$", targets, flags=re.MULTILINE)[0]
 
 
 class Repository:
@@ -203,7 +213,7 @@ def test_a_service_builds_into_the_named_environment(
     result = repository.on("main").shell("m build-service-notes", FEATURE_ENVIRONMENT=environment)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    project = "acme-production-0000" if environment == "production" else "acme-feature-0000"
+    project = _configured("PRODUCTION_PROJECT_ID" if environment == "production" else "FEATURE_PROJECT_ID")
     [build] = repository.recorded()
     assert f"_TAG=us-central1-docker.pkg.dev/{project}/{repository_name}:main," in build
     assert f"--project {project} " in build
@@ -216,4 +226,4 @@ def test_listing_feature_environments_needs_none(repository: Repository) -> None
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.split() == ["demo", "issue12"]
-    assert all("--project=acme-feature-0000" in call for call in repository.recorded())
+    assert all(f"--project={_configured('FEATURE_PROJECT_ID')}" in call for call in repository.recorded())
