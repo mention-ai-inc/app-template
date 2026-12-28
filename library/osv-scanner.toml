@@ -1,0 +1,7 @@
+# Suppressions for vulnerabilities in uv.lock without a safe upgrade path.
+# Each entry expires so it is re-evaluated; when the package ships a fix, delete the entry.
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-02-26T00:00:00Z
+reason = "pillow ImageMath division crash; no fixed release after 13.0.0; pillow is transitive and nothing here imports it"
