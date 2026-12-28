@@ -1,0 +1,58 @@
+#!/bin/bash
+
+IMAGE=gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+CONTAINER="firestore-emulator-$$-$RANDOM"
+EMULATOR_PORT=8681
+STARTUP_SECONDS=60
+
+unset DOCKER_DEFAULT_PLATFORM
+
+remove_container() {
+    docker rm --force "$CONTAINER" > /dev/null 2>&1
+}
+
+start_emulator() {
+    docker image inspect "$IMAGE" > /dev/null 2>&1 || docker pull "$IMAGE" || return 1
+    docker run --detach --name "$CONTAINER" --publish "127.0.0.1::$EMULATOR_PORT" "$IMAGE" \
+        gcloud emulators firestore start --host-port="0.0.0.0:$EMULATOR_PORT" > /dev/null
+}
+
+wait_for_emulator() {
+    local deadline=$((SECONDS + STARTUP_SECONDS))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if curl --silent --fail --noproxy '*' --max-time 2 --output /dev/null "http://$1"; then
+            return 0
+        fi
+        if [ "$(docker inspect --format '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" != true ]; then
+            echo "The Firestore emulator stopped before it answered:" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    echo "The Firestore emulator did not answer within $STARTUP_SECONDS seconds:" >&2
+    return 1
+}
+
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+if ! docker info > /dev/null 2>&1; then
+    echo "Docker is not running. Start it, then run m test-firestore-emulator again." >&2
+    exit 1
+fi
+
+trap remove_container EXIT
+
+if ! start_emulator; then
+    echo "The Firestore emulator could not be started." >&2
+    exit 1
+fi
+
+HOST=$(docker port "$CONTAINER" "$EMULATOR_PORT/tcp" | head -n 1)
+if ! wait_for_emulator "$HOST"; then
+    docker logs --tail 20 "$CONTAINER" >&2
+    exit 1
+fi
+
+FIRESTORE_EMULATOR_HOST="$HOST" infrastructure/cli/_bin/m test-provider-gcp

@@ -1,1 +1,1 @@
-pytest_plugins = ["tests.application.ports.conformance.conftest"]
+pytest_plugins = ["tests.conftest", "tests.application.ports.conformance.conftest"]
