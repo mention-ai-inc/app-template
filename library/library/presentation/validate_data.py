@@ -17,7 +17,7 @@ from control_plane.application.ports.provider import ICloudProvider
 from control_plane.application.ports.users import IUsersClient
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.presentation.dependencies import get_users_client
-from control_plane.providers.registry import get_cloud_provider
+from control_plane.providers.registry import DEFAULT_PROVIDER_NAME, get_cloud_provider
 from library.domain.aggregates import Aggregate
 
 REGISTRY_MODULES = ("presentation.registry.aggregates", "domain.aggregates")
@@ -77,14 +77,16 @@ async def validate_service(
     *,
     service: str,
     aggregates: list[AggregateType],
-    organization_ids: list[OrganizationID],
+    organization_ids: list[OrganizationID] | None,
     provider: ICloudProvider,
     users_client: IUsersClient,
     feature_environment: str,
 ) -> ServiceReport:
     report = ServiceReport(service=service)
-    organizations = organization_ids or sorted(
-        organization.id for organization in await users_client.list_organizations()
+    organizations = (
+        sorted(organization.id for organization in await users_client.list_organizations())
+        if organization_ids is None
+        else organization_ids
     )
 
     for aggregate in aggregates:
@@ -112,12 +114,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         aggregates = stored_aggregates(package=f"{service}_service")
+        provider = get_cloud_provider()
         report = asyncio.run(
             validate_service(
                 service=service,
                 aggregates=aggregates,
-                organization_ids=[OrganizationID(value) for value in arguments.organization_ids],
-                provider=get_cloud_provider(),
+                organization_ids=__organizations_to_validate(
+                    named=[OrganizationID(value) for value in arguments.organization_ids], provider=provider
+                ),
+                provider=provider,
                 users_client=get_users_client(),
                 feature_environment=os.getenv("FEATURE_ENVIRONMENT", ""),
             )
@@ -128,6 +133,21 @@ def main(argv: list[str] | None = None) -> int:
 
     print(report.to_json())
     return EXIT_INVALID if report.errors else EXIT_VALID
+
+
+def __organizations_to_validate(
+    *, named: list[OrganizationID], provider: ICloudProvider
+) -> list[OrganizationID] | None:
+    if named:
+        return named
+    if provider.name == DEFAULT_PROVIDER_NAME and not os.getenv("CLERK_SECRET_KEY"):
+        print(
+            "No organizations validated: CLERK_SECRET_KEY is not set, so there is no list of them. "
+            "Name one with --organization-id to validate what the local provider stores for it.",
+            file=sys.stderr,
+        )
+        return []
+    return None
 
 
 async def __validate_collection(
