@@ -104,7 +104,7 @@ Enable the sign-in/sign-up method you intend to use. Visit demo, sign in, and cr
 
 ### Run the whole app on one machine
 
-With the development instance set up, `m run-local` runs the web app and the whole backend with nothing deployed, at `http://localhost:3000`. It needs `m init` to have run, `redis-server` (`brew install redis` on macOS, `sudo apt-get install redis-server` on Ubuntu), port 3000 free, and these in `.env` or the shell:
+With the development instance set up, `m run-local` runs the web app and the whole backend with nothing deployed, at `http://localhost:3000`. It needs `m init` to have run, `redis-server` and `jq` (`brew install redis jq` on macOS, `sudo apt-get install redis-server jq` on Ubuntu), port 3000 free, and these in `.env` or the shell:
 
 | Variable | Value |
 | --- | --- |
@@ -112,7 +112,7 @@ With the development instance set up, `m run-local` runs the web app and the who
 | `CLERK_JWKS_URL` | The instance's Frontend API URL, on the same page, followed by `/.well-known/jwks.json`. |
 | `GEMINI_API_KEY` | A real key; summaries come from Gemini. Use a separate Google project with a low monthly spend cap, set on AI Studio's [Spend page](https://aistudio.google.com/spend). |
 
-One runs per checkout. It lists everything that is missing before it starts anything, and prints `Ready` with the address when the app answers. Each process's output is also in `.local/logs/`. Ctrl-C stops everything, and so does any process that exits. The web app hot-reloads; restart after a backend edit. Everything listens on `127.0.0.1` only.
+The port is fixed, so only one can run on a machine at a time. It lists everything that is missing before it starts anything, and prints `Ready` with the address when the app answers. Each process's output is also in `.local/logs/`. Ctrl-C stops everything, and so does any process that exits. The web app hot-reloads; restart after a backend edit. Everything listens on `127.0.0.1` only.
 
 Data is kept in `.local/state.sqlite3` between runs. The file only grows; `m run-local -- --reset` deletes it and starts empty.
 

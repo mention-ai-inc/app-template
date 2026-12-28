@@ -54,7 +54,7 @@ Create them once in the [Clerk Dashboard](https://dashboard.clerk.com), in the d
 1. The `main` JWT template must exist (`docs/getting-started.md`, section 4).
 2. In [Organization settings](https://dashboard.clerk.com/~/organizations-settings), select **Membership optional**. With **Membership required**, the default, signing in leaves a session task, which [Clerk's sign-in helper](https://clerk.com/docs/guides/development/testing/playwright/test-helpers) does not support.
 3. In [Users](https://dashboard.clerk.com/~/users), select **Create user** for an admin and a member. Use [test addresses](https://clerk.com/docs/guides/development/testing/test-emails-and-phones) such as `walk-admin+clerk_test@example.com`, which Clerk never sends mail to. Leave multi-factor authentication off.
-4. In [Organizations](https://dashboard.clerk.com/~/organizations), select **Create Organization**, then add both users as its members, with the roles Admin (`org:admin`) and Member (`org:member`).
+4. In [Organizations](https://dashboard.clerk.com/~/organizations), select **Create Organization**. Both users must be [members](https://clerk.com/docs/guides/organizations/add-members/invitations) of it, one with the role Admin (`org:admin`) and one with Member (`org:member`).
 5. Set `WALK_ADMIN_EMAIL`, `WALK_MEMBER_EMAIL` and `WALK_ORGANIZATION` (the organization's name) in `.env`.
 
 ### What a run leaves

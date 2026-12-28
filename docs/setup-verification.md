@@ -37,10 +37,13 @@ previously recorded.
 
 ## The whole app on one machine — December 27, 2026
 
-`m run-local`, tried on macOS on `python/gcp` with placeholder Clerk and Gemini keys: every process
+Tried on macOS with placeholder Clerk and Gemini keys, on a scratch merge of `python/gcp` `6e92131`,
+`claude/issue-15-local` `f7c644b` and `claude/issue-15-python` `f671846`. With `m run-local`, every process
 started; the notes health route answered directly and through port 3000; a request without a token got
 401; a stored note went through the trigger, listener and executor pools as far as the call to Gemini,
 which failed because outbound network was denied; Ctrl-C, SIGTERM and a failed process each left nothing running.
+
+With placeholder keys the page is served but stays blank, because the app waits for Clerk.
 
 **Unverified**, for want of development Clerk and Gemini keys and walk users: signing in, a real
 summary, `W-001` and `W-002` against it, and any run in a cloud session.
