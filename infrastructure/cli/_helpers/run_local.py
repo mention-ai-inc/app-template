@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import http.client
 import json
 import os
@@ -17,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import IO, Any
 
 ROOT = Path(__file__).resolve().parents[3]
 LANGUAGE_SLOT = ROOT / "infrastructure/cli/language"
@@ -26,6 +27,7 @@ RUN_COMPONENT = LANGUAGE_SLOT / "run-component"
 WEB_APP = ROOT / "apps/web"
 LOCAL_DIRECTORY = ROOT / ".local"
 LOG_DIRECTORY = LOCAL_DIRECTORY / "logs"
+LOCK_FILE = LOCAL_DIRECTORY / "run.lock"
 STATE_FILE = LOCAL_DIRECTORY / "state.sqlite3"
 STATE_FILE_SUFFIXES = ("", "-wal", "-shm")
 
@@ -223,8 +225,17 @@ def is_group_alive(process: subprocess.Popen[str], /) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
+        pass
+    return has_living_member(process.pid)
+
+
+def has_living_member(group: int, /) -> bool:
+    try:
+        listed = subprocess.run(["ps", "-A", "-o", "pgid=,stat="], text=True, capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
         return True
-    return True
+    members = [line.split() for line in listed.stdout.splitlines()]
+    return any(member[0] == str(group) and not member[1].startswith("Z") for member in members)
 
 
 def answers(probe: Probe, /) -> bool:
@@ -276,6 +287,17 @@ def is_port_taken(port: int, /) -> bool:
     return False
 
 
+def take_lock() -> IO[str] | None:
+    LOCAL_DIRECTORY.mkdir(exist_ok=True)
+    lock = LOCK_FILE.open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        return None
+    return lock
+
+
 def free_ports(count: int, /) -> list[int]:
     with contextlib.ExitStack() as listeners:
         sockets = [listeners.enter_context(socket.socket()) for _ in range(count)]
@@ -304,6 +326,8 @@ def find_configuration_problems(environment: dict[str, str], /) -> list[str]:
         problems.append(
             "redis-server is not installed. macOS: brew install redis. Ubuntu: sudo apt-get install redis-server."
         )
+    if shutil.which("pnpm", path=environment.get("PATH")) is None:
+        problems.append("pnpm is not installed: https://pnpm.io/installation.")
     unset = [name for name in REQUIRED_VARIABLES if not environment.get(name)]
     if len(unset) > 0:
         problems.append(f"Not set in the environment or .env: {', '.join(unset)}.")
@@ -311,9 +335,19 @@ def find_configuration_problems(environment: dict[str, str], /) -> list[str]:
         value = environment.get(name)
         if value and not value.startswith(prefix):
             problems.append(f"{name} does not start with {prefix}: only a Clerk development instance is allowed here.")
-    if is_port_taken(WEB_PORT):
-        problems.append(f"Port {WEB_PORT} is already in use.")
     return problems
+
+
+def find_running_problems(*, is_locked: bool) -> list[str]:
+    if not is_locked:
+        return ["Another m run-local is running in this checkout. Stop it first."]
+    if is_port_taken(WEB_PORT):
+        return [
+            f"Port {WEB_PORT} is already in use. An earlier m run-local that was killed outright may have left its "
+            f"processes running. What holds the port: lsof -nP -iTCP:{WEB_PORT} -sTCP:LISTEN. The rest: "
+            f"ps -A -o pid,args | grep -E '{ROOT}/(services|apps/web)/|redis-server'."
+        ]
+    return []
 
 
 def delete_state() -> None:
@@ -398,6 +432,7 @@ def plan_programs(environment: dict[str, str], services: dict[str, dict[str, lis
         "REDIS_PORT": str(redis_port),
         "REDIS_PASSWORD": redis_password,
         "CONFIRMATION_TOKEN_SECRET": secrets.token_hex(32),
+        "GUNICORN_HOST": LOOPBACK,
         "GUNICORN_ERROR_LOG": "-",
         **MACOS_ALLOW_NETWORK_CALLS_AFTER_FORK,
     }
@@ -423,7 +458,8 @@ def main() -> int:
     for name in WITHHELD_VARIABLES:
         environment.pop(name, None)
 
-    problems = find_configuration_problems(environment)
+    lock = take_lock()
+    problems = [*find_configuration_problems(environment), *find_running_problems(is_locked=lock is not None)]
     services = read_service_components(environment, problems=problems)
     if len(problems) > 0:
         print("m run-local cannot start:", *(f"- {problem}" for problem in problems), sep="\n", file=sys.stderr)

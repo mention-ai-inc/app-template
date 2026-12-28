@@ -20,12 +20,33 @@ if [ ! -x "$WEB_APP/node_modules/.bin/playwright" ]; then
     exit 1
 fi
 
-if [ "$FEATURE_ENVIRONMENT" = local ]; then
-    export VITE_API_URL=http://localhost:3000
-    if ! curl --silent --output /dev/null --noproxy '*' --max-time 10 "$VITE_API_URL"; then
-        echo "Nothing answers at $VITE_API_URL: start \`m run-local\` first." >&2
+LOCAL_ADDRESS=http://localhost:3000
+CURL_COULD_NOT_RESOLVE=6
+CURL_COULD_NOT_CONNECT=7
+
+require_run_local() {
+    local family=$1 answer status=0
+    answer=$(curl "$family" --silent --noproxy '*' --max-time 10 "$LOCAL_ADDRESS/__run-local") || status=$?
+    case "$status" in
+        "$CURL_COULD_NOT_RESOLVE" | "$CURL_COULD_NOT_CONNECT")
+            if [ "$family" = --ipv6 ]; then
+                return
+            fi
+            echo "Nothing answers at $LOCAL_ADDRESS: start \`m run-local\` first." >&2
+            exit 1
+            ;;
+    esac
+    if [ "$status" -ne 0 ] || [ "$answer" != "m run-local" ]; then
+        echo "What answers at $LOCAL_ADDRESS is not \`m run-local\`, so it may use a deployed environment: stop it and start \`m run-local\`." >&2
         exit 1
     fi
+}
+
+if [ "$FEATURE_ENVIRONMENT" = local ]; then
+    require_run_local --ipv4
+    require_run_local --ipv6
+    unset WALK_BASE_URL
+    export VITE_API_URL="$LOCAL_ADDRESS"
 fi
 
 export CLERK_PUBLISHABLE_KEY="${CLERK_PUBLISHABLE_KEY:-${VITE_CLERK_PUBLISHABLE_KEY:-}}"

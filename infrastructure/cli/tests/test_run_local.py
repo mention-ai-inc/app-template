@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import os
 import shutil
@@ -200,10 +201,12 @@ def test_every_problem_is_reported_together(local: Local) -> None:
 
     assert "No backend language is installed" in output
     assert "brew install redis" in output
+    assert "pnpm is not installed" in output
     assert "apt-get install redis-server" in output
     assert "CLERK_JWKS_URL, VITE_CLERK_PUBLISHABLE_KEY, GEMINI_API_KEY" in output
     assert "CLERK_SECRET_KEY does not start with sk_test_" in output
     assert f"Port {local.port} is already in use" in output
+    assert f"lsof -nP -iTCP:{local.port} -sTCP:LISTEN" in output
     assert "sk_live_secret" not in output
 
 
@@ -283,6 +286,7 @@ def test_each_program_gets_its_own_environment(local: Local) -> None:
         assert environment["CLOUD_PROVIDER"] == environment["FEATURE_ENVIRONMENT"] == "local"
         assert environment["LOCAL_STATE_PATH"] == str((local.repository / ".local/state.sqlite3").resolve())
         assert environment["GUNICORN_ERROR_LOG"] == "-"
+        assert environment["GUNICORN_HOST"] == "127.0.0.1"
         assert environment["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] == "YES"
         assert environment["REDIS_HOST"] == "127.0.0.1"
         assert f"port {environment['REDIS_PORT']}" in redis_settings
@@ -416,7 +420,7 @@ def test_reset_deletes_only_the_state_files(local: Local, arguments: tuple[str, 
     process.wait(timeout=STOP_SECONDS)
 
     left = {path.name for path in directory.iterdir()}
-    assert left == others | {"logs"} | (set() if arguments else state)
+    assert left == others | {"logs", "run.lock"} | (set() if arguments else state)
 
 
 def test_reset_keeps_the_state_when_it_cannot_start(local: Local) -> None:
@@ -428,3 +432,58 @@ def test_reset_keeps_the_state_when_it_cannot_start(local: Local) -> None:
     local.refuse("--reset")
 
     assert state.read_text() == "kept"
+
+
+def test_a_second_copy_neither_starts_nor_resets(local: Local) -> None:
+    supervisor = local.repository / SUPERVISOR
+    first = local.start()
+    recorded = local.wait_until_ready()
+    state = local.repository / ".local/state.sqlite3"
+    state.write_text("kept")
+    first_output, local.output = local.output, local.output.with_name("second")
+    supervisor.write_text(supervisor.read_text().replace(f"WEB_PORT = {local.port}\n", f"WEB_PORT = {free_port()}\n"))
+
+    second = local.start(RUN_LOCAL, "--reset")
+
+    assert second.wait(timeout=STOP_SECONDS) == 1
+    assert "Another m run-local is running in this checkout" in local.output.read_text()
+    assert state.read_text() == "kept"
+    assert local.recorded() == recorded
+    assert first.poll() is None, first_output.read_text()
+    first.terminate()
+    first.wait(timeout=STOP_SECONDS)
+
+
+def test_a_killed_supervisor_releases_the_lock(local: Local) -> None:
+    first = local.start()
+    local.wait_until_ready()
+    first.kill()
+    first.wait()
+    for pid in local.running():
+        os.kill(pid, signal.SIGKILL)
+    wait_for(lambda: local.running() == [], local.output)
+
+    second = local.start()
+    local.wait_until_ready()
+    second.terminate()
+
+    assert second.wait(timeout=STOP_SECONDS) == 128 + signal.SIGTERM
+
+
+@pytest.mark.parametrize(("member", "is_alive"), [("true", False), ("sleep 600", True)])
+def test_a_group_of_zombies_is_not_alive(member: str, is_alive: bool) -> None:
+    specification = importlib.util.spec_from_file_location("run_local", ROOT / SUPERVISOR)
+    assert specification is not None and specification.loader is not None
+    module = importlib.util.module_from_spec(specification)
+    sys.modules[specification.name] = module
+    specification.loader.exec_module(module)
+    leader = subprocess.Popen(["sleep", "600"], process_group=0)
+    other = subprocess.Popen(member.split(), process_group=leader.pid)
+    leader.kill()
+    time.sleep(0.5)
+
+    alive = module.is_group_alive(leader)
+
+    other.kill()
+    other.wait()
+    assert alive is is_alive

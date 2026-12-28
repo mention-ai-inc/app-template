@@ -1,8 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
+import { BASE_URL, IS_LOCAL } from "./e2e/support/environment";
 
 const executablePath = process.env.CHROME_PATH || undefined;
-
-const baseURL = process.env.WALK_BASE_URL ?? "http://localhost:3000";
 
 export default defineConfig({
   testDir: "e2e",
@@ -19,7 +18,7 @@ export default defineConfig({
     ["html", { outputFolder: "e2e/.report", open: "never" }],
   ],
   use: {
-    baseURL,
+    baseURL: BASE_URL,
     actionTimeout: 20_000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -34,12 +33,13 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: process.env.WALK_BASE_URL
-    ? undefined
-    : {
-        command: "pnpm dev --port 3000",
-        url: baseURL,
-        reuseExistingServer: true,
-        timeout: 60_000,
-      },
+  webServer:
+    IS_LOCAL || process.env.WALK_BASE_URL
+      ? undefined
+      : {
+          command: "pnpm dev --port 3000",
+          url: BASE_URL,
+          reuseExistingServer: true,
+          timeout: 60_000,
+        },
 });

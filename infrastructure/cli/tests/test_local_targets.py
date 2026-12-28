@@ -315,29 +315,98 @@ def test_the_walk_runs_the_web_apps_script_with_the_arguments(repository: Path) 
 REPORT_API_URLS = '#!/bin/bash\necho "[$VITE_API_URL][$EXPO_PUBLIC_API_URL]"\n'
 
 
-@pytest.mark.parametrize("environment", ["local", "walk"])
-def test_only_the_local_walk_uses_the_local_api(repository: Path, environment: str) -> None:
-    install_walk(repository)
-    executable(repository.parent / "bin/pnpm", REPORT_API_URLS)
-    executable(repository.parent / "bin/curl", '#!/bin/bash\necho "curl ${@: -1}"\n')
+REPORT_WALK_ADDRESSES = '#!/bin/bash\necho "[$VITE_API_URL][$WALK_BASE_URL]"\n'
+RUN_LOCAL_ANSWERS = "printf 'm run-local'"
+NOTHING_ANSWERS = "exit 7"
+WEB_APP_ANSWERS = "echo '<!doctype html>'"
 
-    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT=environment, VITE_API_URL="")
 
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == (
-        ["curl http://localhost:3000", "[http://localhost:3000][]"] if environment == "local" else ["[][]"]
+def install_curl(repository: Path, *, ipv4: str, ipv6: str) -> None:
+    executable(
+        repository.parent / "bin/curl",
+        f'#!/bin/bash\n[ "${{@: -1}}" = http://localhost:3000/__run-local ] || exit 3\n'
+        f'if [ "$1" = --ipv4 ]; then {ipv4}; else {ipv6}; fi\n',
     )
 
 
-def test_the_local_walk_stops_when_nothing_answers(repository: Path) -> None:
+@pytest.mark.parametrize("ipv6", [NOTHING_ANSWERS, RUN_LOCAL_ANSWERS])
+def test_the_local_walk_uses_only_the_local_address(repository: Path, ipv6: str) -> None:
     install_walk(repository)
-    executable(repository.parent / "bin/curl", "#!/bin/bash\nexit 7\n")
+    executable(repository.parent / "bin/pnpm", REPORT_WALK_ADDRESSES)
+    install_curl(repository, ipv4=RUN_LOCAL_ANSWERS, ipv6=ipv6)
+
+    result = run(
+        repository,
+        "infrastructure/cli/local/run-walk",
+        FEATURE_ENVIRONMENT="local",
+        VITE_API_URL="https://demoapi.acme.example.com",
+        WALK_BASE_URL="https://demo.acme.example.com",
+    )
+
+    assert result.stdout == "[http://localhost:3000][]\n", result.stderr
+
+
+def test_the_walk_of_a_feature_environment_needs_no_local_server(repository: Path) -> None:
+    install_walk(repository)
+    executable(repository.parent / "bin/pnpm", REPORT_WALK_ADDRESSES)
+    install_curl(repository, ipv4=NOTHING_ANSWERS, ipv6=NOTHING_ANSWERS)
+
+    result = run(repository, "infrastructure/cli/local/run-walk", VITE_API_URL="", WALK_BASE_URL="https://x")
+
+    assert result.stdout == "[][https://x]\n", result.stderr
+
+
+@pytest.mark.parametrize(
+    ("ipv4", "ipv6", "complaint"),
+    [
+        (NOTHING_ANSWERS, NOTHING_ANSWERS, "start `m run-local` first"),
+        (WEB_APP_ANSWERS, NOTHING_ANSWERS, "is not `m run-local`"),
+        (RUN_LOCAL_ANSWERS, WEB_APP_ANSWERS, "is not `m run-local`"),
+        ("exit 28", NOTHING_ANSWERS, "is not `m run-local`"),
+    ],
+)
+def test_the_local_walk_refuses_any_other_server(repository: Path, ipv4: str, ipv6: str, complaint: str) -> None:
+    install_walk(repository)
+    install_curl(repository, ipv4=ipv4, ipv6=ipv6)
 
     result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT="local")
 
     assert result.returncode == 1
-    assert "start `m run-local` first" in result.stderr
+    assert complaint in result.stderr
     assert "pnpm" not in result.stdout
+
+
+READ_WALK_ENVIRONMENT = """
+const typescript = require("./apps/web/node_modules/typescript");
+const source = require("fs").readFileSync("apps/web/e2e/support/environment.ts", "utf8");
+const { outputText } = typescript.transpileModule(source, { compilerOptions: { module: "ESNext", target: "ES2022" } });
+import("data:text/javascript," + encodeURIComponent(outputText)).then((module) => console.log(JSON.stringify(module)));
+"""
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"),
+    [
+        ("local", {"IS_LOCAL": True, "BASE_URL": "http://localhost:3000", "API_BASE": "http://localhost:3000"}),
+        ("demo", {"IS_LOCAL": False, "BASE_URL": "https://demo.example.com", "API_BASE": "https://prod.example.com"}),
+    ],
+)
+def test_the_local_walks_own_calls_cannot_leave_the_machine(environment: str, expected: dict[str, object]) -> None:
+    result = subprocess.run(
+        ["node", "-e", READ_WALK_ENVIRONMENT],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "VITE_FEATURE_ENVIRONMENT": environment,
+            "VITE_API_URL": "https://prod.example.com",
+            "WALK_BASE_URL": "https://demo.example.com",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == expected
 
 
 @pytest.mark.parametrize("address", ["", "http://192.0.2.1:3000"])

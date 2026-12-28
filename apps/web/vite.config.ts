@@ -53,6 +53,16 @@ const localServicePorts: Record<string, number> = JSON.parse(
   process.env.LOCAL_SERVICE_PORTS || "{}",
 );
 
+const identifyRunLocal = (): Plugin => ({
+  name: "identify-run-local",
+  apply: () => process.env.LOCAL_SERVICE_PORTS !== undefined,
+  configureServer(server) {
+    server.middlewares.use("/__run-local", (_request, response) => {
+      response.end("m run-local");
+    });
+  },
+});
+
 const localServiceProxy = Object.fromEntries(
   Object.entries(localServicePorts).map(([service, port]) => [
     `^/rest/${service}(/|\\?|$)`,
@@ -94,6 +104,7 @@ export default defineConfig({
       sourcemaps: { filesToDeleteAfterUpload: ["dist/**/*.map"] },
     }),
     noModuleFromAWorkspacePackageInstall(),
+    identifyRunLocal(),
   ],
   resolve: {
     dedupe: [...new Set(workspacePackagePeers(__dirname))],
