@@ -23,6 +23,7 @@ MAINTAINER_TARGETS = (
     "sync-branches",
     "check-branches",
 )
+SESSION_START_SCRIPT = "infrastructure/cli/env-setup/start-cloud-session"
 TERRAFORM_OUTPUTS = {
     "deployable_components": {"value": {"notes-server-rest": {"path_prefix": "/rest/notes/"}}},
     "api_fqdn": {"value": "demoapi.example.org"},
@@ -98,6 +99,13 @@ def __export_cloud(cloud: str, tmp_path: Path) -> Path:
     for path in (destination / ".github/workflows").iterdir():
         text = path.read_text()
         assert not [target for target in MAINTAINER_TARGETS if f"m {target}" in text], path.name
+    hooks = json.loads((destination / ".claude/settings.json").read_text())["hooks"]["SessionStart"]
+    assert [hook["command"] for group in hooks for hook in group["hooks"]] == [
+        f'"$CLAUDE_PROJECT_DIR"/{SESSION_START_SCRIPT}'
+    ]
+    assert os.access(destination / SESSION_START_SCRIPT, os.X_OK)
+    session_page = (destination / "docs/cloud-sessions.md").read_text()
+    assert "*.example.org" in session_page and "acme.example.com" not in session_page
     workflow = (destination / ".github/workflows/deployment.yaml").read_text()
     assert "if: needs.plan.outputs.enabled == 'true'" in workflow
     assert "environment:" in workflow and "default: production" in workflow
