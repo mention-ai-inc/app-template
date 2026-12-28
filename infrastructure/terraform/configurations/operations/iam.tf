@@ -16,6 +16,8 @@ module "github-actions-role" {
   role_name         = "github-actions"
   oidc_provider_arn = aws_iam_openid_connect_provider.github.arn
   subject_prefix    = var.github_subject_prefix
+  subject_patterns  = ["*"]
+  required_ref      = "refs/heads/main"
   actions = concat(
     module.permissions.github_actions_actions.host,
     module.permissions.github_actions_actions.feature_only,
@@ -29,6 +31,8 @@ module "terraform-role" {
   role_name         = "terraform"
   oidc_provider_arn = aws_iam_openid_connect_provider.github.arn
   subject_prefix    = var.github_subject_prefix
+  subject_patterns  = ["*"]
+  required_ref      = "refs/heads/main"
   policy_arns       = ["arn:aws:iam::aws:policy/AdministratorAccess"]
 
   additionally_assumable_by = ["arn:aws:iam::${var.account_id}:root"]
@@ -37,6 +41,26 @@ module "terraform-role" {
 import {
   to = module.terraform-role.aws_iam_role.role
   id = "terraform"
+}
+
+locals {
+  checked_feature_environment = "demo"
+  checked_table_arn           = "arn:aws:dynamodb:${var.preferred_region}:${var.account_id}:table/${local.checked_feature_environment}acme"
+}
+
+module "pull-request-checks-role" {
+  source = "../../modules/github-oidc-role"
+
+  role_name         = "pull-request-checks"
+  oidc_provider_arn = aws_iam_openid_connect_provider.github.arn
+  subject_prefix    = var.github_subject_prefix
+  subject_patterns  = ["pull_request"]
+  actions           = module.permissions.pull_request_checks_actions
+  resources = [
+    local.checked_table_arn,
+    "${local.checked_table_arn}/index/*",
+    "arn:aws:secretsmanager:${var.preferred_region}:${var.account_id}:secret:feature/CLERK_SECRET_KEY-??????",
+  ]
 }
 
 resource "aws_iam_group" "engineers" {
@@ -102,6 +126,10 @@ output "github_actions_role_arn" {
 
 output "terraform_role_arn" {
   value = module.terraform-role.arn
+}
+
+output "pull_request_role_arn" {
+  value = module.pull-request-checks-role.arn
 }
 
 output "engineers_group_name" {
