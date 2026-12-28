@@ -1,7 +1,8 @@
 """Feature-environment resolution shared by every admin command.
 
-`FEATURE_ENVIRONMENT` is set by the `m` wrapper (from the flag or the current branch). An empty value
-means the production slot. Commands that must never touch production call `require_feature_environment`;
+`m admin` sets `FEATURE_ENVIRONMENT` from the caller's value, or from the current branch when that is a
+valid name, and refuses otherwise. Production must be named: `FEATURE_ENVIRONMENT=production` reaches
+this process as an empty value, which means the production slot. Commands that must never touch production call `require_feature_environment`;
 backfills that legitimately target production read `feature_environment` directly.
 
 The default seed organization comes from the `FEATURE_ENVIRONMENT_SEED_ORGANIZATION_ID` environment
