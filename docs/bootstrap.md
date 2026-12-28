@@ -249,8 +249,9 @@ FEATURE_ENVIRONMENT=demo m admin -- backfill list
 FEATURE_ENVIRONMENT=demo m admin -- backfill run <backfill-name>
 ```
 
-Name the same environment on both, `production` included. The settings stay in that shell, where an `m`
-command for another environment, or for none, is refused.
+Name the same environment on every command. The settings stay in that shell, which refuses an `m` command
+that names another environment. After `demo`'s settings a command that names none runs on `demo`; after
+`production`'s it never runs on production.
 
 Without the settings `m admin` stops with `AZURE_LOG_ANALYTICS_WORKSPACE_ID is not set`. `PROVIDER.md`
 lists the roles an operator holds.

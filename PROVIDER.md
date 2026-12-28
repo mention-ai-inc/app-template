@@ -141,7 +141,8 @@ never edit the shared file here.
   `local_environment`, the nonsecret settings those adapters and the audit record read, and
   `m environment-settings` prints them as `export` lines for
   `eval "$(FEATURE_ENVIRONMENT=<env> m environment-settings)"`; name the same `<env>` (`production` for
-  production) on each command after it, because that shell refuses any other.
+  production) on each command after it: that shell refuses any other, and never runs an unnamed command on
+  production.
   They are nonsecret by design, and neither `backfill run` nor `seed run` needs a secret or a data
   role on the laptop: each job audits its own run. The seed job runs as `{env}admin-s`, whose
   job-operator role already reads the execution it audits.
