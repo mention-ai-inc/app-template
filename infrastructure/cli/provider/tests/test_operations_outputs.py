@@ -4,7 +4,12 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-REPOSITORY_VARIABLES = ("terraform_service_account", "terraform_workload_identity_provider")
+REPOSITORY_VARIABLES = (
+    "terraform_service_account",
+    "terraform_workload_identity_provider",
+    "pull_request_service_account",
+    "pull_request_workload_identity_provider",
+)
 
 
 def test_operations_outputs_print_what_the_repository_variables_take() -> None:
