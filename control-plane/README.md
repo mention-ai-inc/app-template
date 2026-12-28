@@ -32,7 +32,8 @@ services are written in:
   `rerun_on_conflict`).
 - **Providers** — `providers/registry.py` resolves the installed cloud provider; `providers/local/`
   is the provider the test suites run against, whose state is private memory unless
-  `LOCAL_STATE_PATH` names an SQLite file for several processes to share. Cloud providers are distributions of
+  `LOCAL_STATE_PATH` names an SQLite file for several processes to share, and whose pool driver then delivers events,
+  commands and triggers between them. Cloud providers are distributions of
   their own under `control-plane/providers/<cloud>/`, added by the cloud branches.
 
 Product concerns — aggregates, repositories, the outbox, the LLM slice, service listeners — belong

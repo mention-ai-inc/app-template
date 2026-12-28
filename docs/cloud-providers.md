@@ -269,7 +269,7 @@ to the same contract and is the definition of done for a new cloud.
 | `ISecretStore` | environment | Secret Manager | Secrets Manager | Key Vault secrets |
 | `IIdentity` | RSA key per identity in SQLite | IAM `signJwt` | KMS asymmetric sign | Key Vault keys |
 | `IRuntimeContext` | environment | project metadata | STS caller identity | subscription settings |
-| `IPoolDriver` | none | none | `SqsPoolDriver` | `AzurePoolDriver` |
+| `IPoolDriver` | `LocalPoolDriver` when state is shared | none | `SqsPoolDriver` | `AzurePoolDriver` |
 | `IJobRunner` | in-process task | Cloud Run job | ECS `RunTask` | Container Apps job |
 | `ILogReader` | captured log records | Cloud Logging | CloudWatch Logs | Log Analytics |
 | `IOperatorAuth` | a header | IAP assertion | ALB OIDC data | built-in auth principal |
@@ -278,9 +278,10 @@ to the same contract and is the definition of done for a new cloud.
 implementation and a cloud branch supplies nothing but `REDIS_HOST`, `REDIS_PORT`, and `REDIS_TLS`.
 
 `IPoolDriver` is where the clouds differ most. GCP pushes work over HTTP — Pub/Sub and Cloud Tasks
-both deliver into Cloud Run — so a pool is an ordinary server and the port returns `None`, exactly as
-it does locally. AWS and Azure have no push delivery, so their drivers long-poll the queue and
-dispatch into the application's own routes. Everything above `run_pool()` is unaware of which it got.
+both deliver into Cloud Run — so a pool is an ordinary server and the port returns `None`. AWS and
+Azure have no push delivery, so their drivers long-poll the queue and dispatch into the application's
+own routes. The local provider does the same from its SQLite file when `LOCAL_STATE_PATH` names one,
+and returns `None` without it. Everything above `run_pool()` is unaware of which it got.
 
 The ports are the same for every backend language. A Python backend calls them through
 `control-plane` directly; a TypeScript backend reimplements the same protocols and holds its
@@ -316,6 +317,12 @@ not given one takes it from the branch, and on `main` that is production:
 `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Without
 `LOCAL_STATE_PATH`, `m validate-data` against the local provider reads an empty store, so it proves
 the hook and the schemas load, not that stored data parses.
+
+A server and its pools run together that way as one process each, the entry points they have when
+deployed, with the same `LOCAL_STATE_PATH` and `FEATURE_ENVIRONMENT`, and `SERVICE` and
+`COMPONENT_TYPE` set for each as a deployment sets them. `PORT` is the port a server binds, 8080
+without it, and `GUNICORN_ERROR_LOG` is where gunicorn writes its errors (`-` for stderr), which are
+discarded without it. The cache is still a real Redis.
 
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops

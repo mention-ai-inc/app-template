@@ -186,9 +186,7 @@ class LocalPool:
                 ((_, task),) = self._task_queue.stored(after=sequence - 1, through=sequence)
                 headers = httpx.Headers(task.headers)
                 headers[DELIVERY_ATTEMPT_HEADER] = str(delivery.attempts)
-                return self._dispatcher.build_request(
-                    "POST", path, params=task.params, json=task.body, headers=headers
-                )
+                return self._dispatcher.build_request("POST", path, params=task.params, json=task.body, headers=headers)
 
     def __bury(self, delivery: Delivery, /, *, last_status: str) -> None:
         self._deliveries.bury(delivery)

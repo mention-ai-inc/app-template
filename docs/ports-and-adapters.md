@@ -251,6 +251,16 @@ a delivery of `publish_event`, `submit_command` or `publish_audit_event` in the 
 (`triggers.py`), carrying the document as it was written. The collection id must equal
 `{FEATURE_ENVIRONMENT}{deployable}_{collection}`, so an organization's own collection never matches.
 
+With `LOCAL_STATE_PATH` set, `run_pool()` gets a driver (`pools.py`) that reads the file ten times a
+second and posts what is due into the app's own routes, up to eight at once. A `/triggers/` route takes
+the deliveries queued for it; a `/commands/` route takes the tasks that name it and the deployable
+`SERVICE` names, once their scheduled time has passed; an `/events/` route takes the messages its
+`MessageParser` accepts, starting from the oldest one stored, and a command's result only when this
+deployable sent the command. A handler has 120 seconds. A delivery is leased to one process for 150, so
+one whose process died is delivered again after that. A failure is retried after 1, 2, 4 and 8 seconds,
+and after the fifth attempt the delivery stays in the file as `dead` and an error is logged. On SIGTERM
+or SIGINT a pool takes nothing new and finishes what it holds.
+
 `control-plane/tests/providers/local/` covers it directly, and
 `control-plane/tests/application/ports/test_conformance.py` holds both adapter sets to the same
 protocols at type-check time; `control-plane/tests/application/ports/conformance/` is the

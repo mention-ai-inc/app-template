@@ -59,7 +59,13 @@ class LocalDeliveries:
             )
 
     def claim(
-        self, *, consumers: Collection[str], excluding: Collection[int], at: datetime, leased_until: datetime, limit: int
+        self,
+        *,
+        consumers: Collection[str],
+        excluding: Collection[int],
+        at: datetime,
+        leased_until: datetime,
+        limit: int,
     ) -> list[Delivery]:
         due = (
             f"SELECT sequence FROM deliveries WHERE consumer IN ({_placeholders(consumers)}) AND state = 'pending'"
