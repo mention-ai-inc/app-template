@@ -17,6 +17,7 @@ from control_plane.providers.local.state import SCHEMA_VERSION, STATE_PATH_VARIA
 from tests.providers.local.state_worker import COUNTER_ID, INCREMENTS, counter_store
 
 COLLECTION = "things"
+WRITES_EACH = 20
 CONTROL_PLANE = Path(__file__).parents[3]
 
 
@@ -30,6 +31,11 @@ def state_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _write(document_id: str, /, *, label: str = "a") -> None:
     LocalDatabase.write(collection_id=COLLECTION, document_id=document_id, data={"label": label})
+
+
+def _write_many(prefix: str, /) -> None:
+    for index in range(WRITES_EACH):
+        _write(f"{prefix}-{index}")
 
 
 def _labels() -> dict[str, str]:
@@ -114,16 +120,13 @@ class TestTransactions:
         self,
         state_path: Path,  # noqa: ARG002
     ) -> None:
-        threads = [
-            threading.Thread(target=lambda name=name: [_write(f"{name}-{index}") for index in range(20)])
-            for name in ("a", "b", "c", "d")
-        ]
+        threads = [threading.Thread(target=_write_many, args=(name,)) for name in ("a", "b", "c", "d")]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
 
-        assert len(_labels()) == 80
+        assert len(_labels()) == 4 * WRITES_EACH
 
 
 class TestForking:
@@ -131,11 +134,10 @@ class TestForking:
         _write("before")
 
         children = [self.__fork_writing(f"child-{number}") for number in range(3)]
-        for index in range(20):
-            _write(f"parent-{index}")
+        _write_many("parent")
 
         assert [os.waitpid(child, 0)[1] for child in children] == [0, 0, 0]
-        assert len(_labels()) == 1 + 20 + 3 * 20
+        assert len(_labels()) == 1 + 4 * WRITES_EACH
         shared_state().close()
         assert sqlite3.connect(state_path).execute("PRAGMA integrity_check").fetchone() == ("ok",)
 
@@ -158,8 +160,7 @@ class TestForking:
         if child != 0:
             return child
         try:
-            for index in range(20):
-                _write(f"{name}-{index}")
+            _write_many(name)
         except BaseException:
             os._exit(1)
         os._exit(0)

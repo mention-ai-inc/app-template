@@ -152,10 +152,15 @@ LOCAL = ProviderUnderTest(
     expiry_probe=ExpiryProbe(read_stored_expiry=local_stored_expiry, is_native_expiry=local_expiry_is_native),
 )
 
+
+def local_state_file_environment(directory: Path, /) -> dict[str, str]:
+    return {STATE_PATH_VARIABLE: f"{directory / 'state.sqlite3'}"}
+
+
 LOCAL_STATE_FILE = replace(
     LOCAL,
     name="local-state-file",
-    environment=lambda directory: {STATE_PATH_VARIABLE: f"{directory / 'state.sqlite3'}"},
+    environment=local_state_file_environment,
 )
 
 PROVIDERS_UNDER_TEST: list[ProviderUnderTest] = [LOCAL, LOCAL_STATE_FILE]
