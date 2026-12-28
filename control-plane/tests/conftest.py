@@ -13,6 +13,12 @@ from control_plane.infrastructure.sentry import init_sentry
 from control_plane.logs import configure_logfire, withhold_words_from_exception
 
 
+@pytest.fixture(autouse=True)
+def _no_deployment_named_by_the_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("FEATURE_ENVIRONMENT", "SERVICE", "LOCAL_STATE_PATH"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def capfire(capfire: CaptureLogfire) -> Iterator[CaptureLogfire]:
     logfire.configure(

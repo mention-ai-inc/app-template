@@ -101,7 +101,7 @@ run and does the work, as the job's identity. So an operator needs:
 
 - the cloud settings the provider's job runner and log reader read: each cloud's `PROVIDER.md` names
   them, and where only Terraform knows them its `m environment-settings` prints them as `export` lines
-  (`eval "$(m environment-settings)"`);
+  (`eval "$(FEATURE_ENVIRONMENT=<env> m environment-settings)"`);
 - the roles to start the job and read its execution and logs, which each cloud's `PROVIDER.md` lists.
 
 No Clerk secret and no data role.
