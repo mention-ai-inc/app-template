@@ -89,7 +89,12 @@ adds exactly the union of its parents plus its leaf-only package; and each leaf'
 `control-plane/providers/<c>/pyproject.toml` name the language and cloud its branch name says.
 `-- --strict` also requires every branch to contain the tip of `main` (and every leaf the tips of
 its parents), which is what a release build needs. `-- --as <branch>` checks `HEAD` as if it were
-that branch's tip, which is how `template-checks.yaml` checks a pull request before it merges.
+that branch's tip, which is how `template-checks.yaml` checks a pull request before it merges. A
+leaf receives its parents' changes only from the sync after a merge, so with `--as` a file that a
+parent has added or deleted since the leaf last merged it is not a finding, whether the change is the
+pull request's own or an earlier merge still waiting for `m sync-branches`. Because the leaves do not
+hold the pull request's manifests yet, `--as` also checks those manifests on the language or cloud
+branch `HEAD` stands in for. Without `--as`, every unsynced file is still reported.
 
 Work that belongs to every language and every cloud is committed on `main` and merged outward.
 Work that belongs to one language or one cloud is committed on that branch and stays there. If you
