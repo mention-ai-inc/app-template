@@ -13,4 +13,6 @@ Before telling the user a step is one "you can't do" or asking them to click thr
 - a secret value the user must not have you see
 - an irreversible or outward-facing action that needs their confirmation first (payments, deleting real data, sending messages to other people)
 
+A cloud session (`CLAUDE_CODE_REMOTE` is `true`) has no browser with the user's sign-ins. Do not try to sign in from it. Finish what needs no browser, then name the console page and the one action for the user to take there, or say that the step needs a session on their computer.
+
 When you do hand one back, do everything up to that point first, then name the one action the user must take, and continue once they have.
