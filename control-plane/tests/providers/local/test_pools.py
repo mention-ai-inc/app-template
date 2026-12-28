@@ -10,6 +10,7 @@ from typing import Annotated, Any
 
 import pytest
 from fastapi import Depends, FastAPI, Request, Response
+from fastapi.routing import APIRoute
 
 from control_plane._testutils.cache import FakeAsyncCache
 from control_plane._testutils.deployables import a_service
@@ -103,7 +104,7 @@ def clock() -> Clock:
 
 @asynccontextmanager
 async def _pool(app: FastAPI, clock: Clock, /) -> AsyncGenerator[LocalPool]:
-    routes = {route.name: route.path for route in app.routes if hasattr(route, "dependant")}  # type: ignore[attr-defined]
+    routes = {route.name: route.path for route in app.routes if isinstance(route, APIRoute)}
     async with LocalPoolDriver(now=clock).pool(app=app, routes=routes) as pool:
         yield pool
 

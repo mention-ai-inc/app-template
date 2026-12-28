@@ -3,7 +3,7 @@ import contextlib
 import logging
 import os
 import signal
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -226,7 +226,7 @@ class LocalPoolDriver:
                     await asyncio.wait_for(stopping.wait(), timeout=POLL_SECONDS)
 
     @contextlib.asynccontextmanager
-    async def pool(self, *, app: FastAPI, routes: dict[str, str]) -> AsyncIterator[LocalPool]:
+    async def pool(self, *, app: FastAPI, routes: dict[str, str]) -> AsyncGenerator[LocalPool]:
         deployable = os.getenv("SERVICE")
         if not deployable:
             raise _environment_error("SERVICE is not set, so this pool cannot tell which deliveries are its own")
