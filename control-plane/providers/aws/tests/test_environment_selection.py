@@ -11,12 +11,17 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
-INHERITED = {
-    name: value
-    for name, value in os.environ.items()
-    if name
-    not in {"CI", "FEATURE_ENVIRONMENT", "RESOLVED_ENVIRONMENT", "SETTINGS_ENVIRONMENT", "VITE_FEATURE_ENVIRONMENT"}
+CHOSEN_BY_THE_TEST = {
+    "CI",
+    "FEATURE_ENVIRONMENT",
+    "RESOLVED_ENVIRONMENT",
+    "SETTINGS_ENVIRONMENT",
+    "VITE_FEATURE_ENVIRONMENT",
+    "MAKEFLAGS",
+    "MAKELEVEL",
+    "MFLAGS",
 }
+INHERITED = {name: value for name, value in os.environ.items() if name not in CHOSEN_BY_THE_TEST}
 ENVIRONMENT_TARGETS = (
     "terraform-services",
     "terraform-mcp",
