@@ -7,6 +7,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 LANGUAGE_SLOT = "infrastructure/cli/language"
+REQUIRED_TOOLS = ("basename", "uv")
 MANIFEST = """
 [project.scripts]
 run-server-rest = "notes_service.app:main"
@@ -29,6 +30,10 @@ def repository(tmp_path: Path) -> Path:
     for name in ("run-server-rest", "run-job-unlisted"):
         (executables / name).write_text(REPORT)
         (executables / name).chmod(0o755)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in REQUIRED_TOOLS:
+        (tools / name).symlink_to(shutil.which(name) or name)
     return tmp_path
 
 
@@ -36,8 +41,7 @@ def run_component(repository: Path, *arguments: str) -> tuple[subprocess.Popen[s
     process = subprocess.Popen(
         [f"{LANGUAGE_SLOT}/run-component", *arguments],
         cwd=repository,
-        env={"PATH": f"{Path(shutil.which('uv') or '').parent}:{Path(shutil.which('jq') or '').parent}:/usr/bin:/bin"}
-        | {"HOME": str(Path.home()), "SERVICE": "notes"},
+        env={"PATH": str(repository / "tools"), "HOME": str(Path.home()), "SERVICE": "notes"},
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

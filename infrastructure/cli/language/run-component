@@ -10,19 +10,8 @@ fi
 
 SERVICE_NAME=$1
 COMPONENT=$2
-COMPONENTS=$(infrastructure/cli/language/service-components)
 
-if ! jq -e --arg service "$SERVICE_NAME" 'has($service)' <<<"$COMPONENTS" >/dev/null; then
-    echo "No service named $SERVICE_NAME under services/." >&2
-    exit 2
-fi
-
-if ! jq -e --arg service "$SERVICE_NAME" --arg component "$COMPONENT" \
-    '[.[$service] | to_entries[] | .key as $type | .value[] | "run-\($type)-\(.)"] | index($component) != null' \
-    <<<"$COMPONENTS" >/dev/null; then
-    echo "services/$SERVICE_NAME has no component named $COMPONENT." >&2
-    exit 2
-fi
+uv run python infrastructure/cli/language/helpers/require_component.py "$SERVICE_NAME" "$COMPONENT"
 
 cd "services/$SERVICE_NAME"
 
