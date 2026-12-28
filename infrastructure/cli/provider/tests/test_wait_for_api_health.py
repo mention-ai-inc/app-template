@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = "infrastructure/cli/provider/deployment/wait-for-api-health"
+HELPERS = ("infrastructure/cli/_helpers/set-feature-environment", "infrastructure/cli/provider/feature-environment")
 COMPONENTS = {
     "billing-server-rest": {
         "cloud_run_name": "demobilling-s-rest",
@@ -32,11 +33,12 @@ COMPONENTS = {
 
 
 def wait(
-    tmp_path: Path, *, components: Mapping[str, object], healthy: bool = True
+    tmp_path: Path, *, components: Mapping[str, object], healthy: bool = True, environment: str = "demo"
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    destination = tmp_path / SCRIPT
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / SCRIPT, destination)
+    for relative in (SCRIPT, *HELPERS):
+        destination = tmp_path / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / relative, destination)
     (tmp_path / "infrastructure/terraform/configurations/services").mkdir(parents=True)
     (tmp_path / "services/ledger").mkdir(parents=True)
     binary = tmp_path / "bin"
@@ -56,7 +58,7 @@ def wait(
         env={
             **os.environ,
             "PATH": f"{binary}:{os.environ['PATH']}",
-            "FEATURE_ENVIRONMENT": "demo",
+            "FEATURE_ENVIRONMENT": environment,
             "HEALTH_TIMEOUT_SECONDS": "0",
         },
         capture_output=True,
@@ -89,3 +91,17 @@ def test_a_server_that_never_answers_fails_the_wait(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "did not become healthy" in result.stdout
+
+
+def test_production_is_polled_only_when_it_is_named(tmp_path: Path) -> None:
+    (tmp_path / "named").mkdir()
+    (tmp_path / "unnamed").mkdir()
+
+    named, polled = wait(tmp_path / "named", components=COMPONENTS, environment="production")
+    unnamed, unpolled = wait(tmp_path / "unnamed", components=COMPONENTS, environment="")
+
+    assert named.returncode == 0, named.stdout + named.stderr
+    assert "https://api.acme.example.com/rest/billing/health" in polled
+    assert unnamed.returncode == 1
+    assert "FEATURE_ENVIRONMENT is not set" in unnamed.stderr
+    assert unpolled == []

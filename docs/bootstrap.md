@@ -224,7 +224,7 @@ what its account can read: the stored data of demo and every feature environment
 key, which can also change the development Clerk instance. Keep real customers out of both. A pull request from a fork skips
 the job. The report and the comment carry counts and document ids, never stored values. The backend tests
 have no cloud access. Nothing in a pull request reads production: before a production deploy that changes a
-stored document, run `FEATURE_ENVIRONMENT= m validate-data` yourself with production's Clerk key.
+stored document, run `FEATURE_ENVIRONMENT=production m validate-data` yourself with production's Clerk key.
 
 Actions are pinned to a commit, with the version after it; raise both together.
 
