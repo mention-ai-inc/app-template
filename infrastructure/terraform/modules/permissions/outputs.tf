@@ -55,6 +55,11 @@ output "default_identity_roles" {
   value       = local.default_identity.roles
 }
 
+output "pull_request_checks_roles" {
+  description = "Roles the identity of an open pull request's checks holds: `feature` on the feature resource group, and `clerk_secret` on the feature vault's Clerk key alone, which demo's services configuration assigns because the key is added by hand after operations is applied. Its Cosmos DB data role is granted separately."
+  value       = local.pull_request_checks.roles
+}
+
 output "github_actions_roles" {
   description = "Roles the GitHub Actions CI identity holds: `host` on the production and feature resource groups, `vault` on their key vaults, `operations` on the operations resource group, `operations_vault` on the operations key vault, `dns_zone` on the DNS zone, `registry` on the container registry and `terraform_state` on the Terraform state container. It also holds Role Based Access Control Administrator, conditioned to `deploy_assigned_roles`."
   value       = local.github_actions.roles

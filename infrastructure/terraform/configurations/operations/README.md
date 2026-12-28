@@ -21,12 +21,13 @@ account that Terraform itself reads from.
 
 ## Identities
 
-Operations Terraform creates two federated Entra ID applications. Neither has a client secret;
+Operations Terraform creates three federated Entra ID applications. None has a client secret;
 `azure/login@v2` exchanges a GitHub OIDC token for each.
 
 | Identity | Federated subjects | Repository variable | Applies |
 | --- | --- | --- | --- |
-| `Acme GitHub Actions CI` | `<prefix>:ref:refs/heads/main`, `<prefix>:pull_request` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments; tests; `validate-schemas` |
+| `Acme GitHub Actions CI` | `<prefix>:ref:refs/heads/main` | `AZURE_CLIENT_ID` (`github_actions_client_id`) | services, admin, MCP and web Terraform; images; feature environments |
+| `Acme Pull Request Checks` | `<prefix>:pull_request` | `PULL_REQUEST_CLIENT_ID` (`pull_request_client_id`) | nothing; `validate-schemas` reads demo with it |
 | `Acme Terraform` | `<prefix>:environment:operations` | `AZURE_OPERATIONS_CLIENT_ID` (`terraform_client_id`) | operations Terraform only |
 
 `<prefix>` is `github_subject_prefix` in `terraform.tfvars`, the `sub_claim_prefix` GitHub issues for
@@ -49,7 +50,10 @@ The CI identity holds nothing on the subscription. Its roles (`github_actions_ro
 | `static-assets` container | Role Based Access Control Administrator (conditioned) |
 | `terraform-state` container of the state account | Storage Blob Data Contributor |
 | feature Cosmos DB account | Cosmos DB Built-in Data Contributor |
-| production Cosmos DB account | Cosmos DB Built-in Data Reader, for `validate-schemas` |
+
+The pull request identity holds Reader on the feature resource group and Cosmos DB Built-in Data Reader
+on the feature account. Demo's services configuration adds Key Vault Secrets User on the feature
+vault's `CLERK-SECRET-KEY`, which does not exist yet when operations is first applied.
 
 Each Role Based Access Control Administrator assignment carries an ABAC condition that lets it
 create and delete role assignments only of the roles the deploy configurations assign at that scope:
@@ -78,10 +82,10 @@ first apply:
      --body "{\"principalId\": \"$TERRAFORM_SP\", \"resourceId\": \"$GRAPH_SP\", \"appRoleId\": \"18a4783c-866b-4cc7-a460-3d5e5662c884\"}"
    ```
 
-2. Make the Terraform service principal an owner of the four applications it updates, because
+2. Make the Terraform service principal an owner of the five applications it updates, because
    `Application.ReadWrite.OwnedBy` reaches only applications it owns:
    `az ad app owner add --id <application id> --owner-object-id "$TERRAFORM_SP"` for the
-   `Acme GitHub Actions CI`, `Acme Terraform`, `Acme Admin` and `Acme Admin (feature)`
+   `Acme GitHub Actions CI`, `Acme Pull Request Checks`, `Acme Terraform`, `Acme Admin` and `Acme Admin (feature)`
    applications (`az ad app list --display-name "<name>" --query "[].appId"`).
 
 Operations ignores changes to the applications' owners, so a later apply, by a person or by the
@@ -110,6 +114,7 @@ laptop, signed in as themselves.
 1. After the first apply, set the repository variable `AZURE_CLIENT_ID` to `github_actions_client_id`,
    create the `operations` environment as above with `AZURE_OPERATIONS_CLIENT_ID` set to
    `terraform_client_id`, and take the two Graph steps above.
+1. Once demo exists, set the repository variable `PULL_REQUEST_CLIENT_ID` to `pull_request_client_id`.
 
 ## Admin's Entra applications
 
@@ -175,6 +180,17 @@ secret and job-operator role. In this order:
      step 1, delete its old `container-app-built-in-auth` password instead
      (`az ad app credential delete --id <application id> --key-id <key id>`), keeping the one
      operations created.
+
+## Giving a deployed product's pull request checks their own identity
+
+Operations stops accepting `pull_request` for the CI identity, and demo's services configuration reads
+`pull_request_service_principal_object_id`, which only that apply creates. In this order:
+
+1. Apply operations from a checkout of the change, before it merges. From then on the checks of an open
+   pull request that has the old workflow fail to sign in until its branch takes `main`.
+2. If the `Acme Terraform` identity applies operations, make it an owner of `Acme Pull Request Checks`.
+3. Merge. The push deploys demo, whose services apply grants the identity the Clerk key.
+4. Set `PULL_REQUEST_CLIENT_ID`. Until then `validate-schemas` passes with a warning.
 
 ## Register resource providers
 

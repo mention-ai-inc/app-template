@@ -97,6 +97,14 @@ override_resource {
 }
 
 override_resource {
+  target          = azurerm_cosmosdb_account.feature
+  override_during = plan
+  values = {
+    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feature-0000/providers/Microsoft.DocumentDB/databaseAccounts/feature-0000"
+  }
+}
+
+override_resource {
   target          = azurerm_storage_container.static-assets
   override_during = plan
   values = {
@@ -135,8 +143,27 @@ run "the_ci_identity_holds_nothing_at_subscription_scope" {
     error_message = "the CI identity reaches the Terraform state container and nothing else in the state account"
   }
   assert {
-    condition     = toset(module.github-actions-federation.subjects) == toset(["repo:mention-ai-inc/app-template:ref:refs/heads/main", "repo:mention-ai-inc/app-template:pull_request"])
-    error_message = "the CI identity federates main and pull requests only"
+    condition     = toset(module.github-actions-federation.subjects) == toset(["repo:mention-ai-inc/app-template:ref:refs/heads/main"])
+    error_message = "the CI identity federates main only"
+  }
+}
+
+run "the_checks_of_a_pull_request_only_read_the_feature_group" {
+  command = plan
+
+  assert {
+    condition     = toset(module.pull-request-checks-federation.subjects) == toset(["repo:mention-ai-inc/app-template:pull_request"])
+    error_message = "the pull request identity federates pull requests only"
+  }
+
+  assert {
+    condition     = module.permissions.pull_request_checks_roles == { feature = ["Reader"], clerk_secret = "Key Vault Secrets User" }
+    error_message = "the pull request identity holds Reader on the feature group and nothing that changes it"
+  }
+
+  assert {
+    condition     = endswith(azurerm_cosmosdb_sql_role_assignment.pull-request-checks-feature-data-reader.role_definition_id, "/sqlRoleDefinitions/00000000-0000-0000-0000-000000000001") && azurerm_cosmosdb_sql_role_assignment.pull-request-checks-feature-data-reader.account_name == azurerm_cosmosdb_account.feature.name
+    error_message = "the pull request identity reads the feature Cosmos DB account's data and writes none"
   }
 }
 
@@ -164,8 +191,8 @@ run "an_immutable_subject_prefix_is_what_both_identities_federate" {
   }
 
   assert {
-    condition     = toset(module.github-actions-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:ref:refs/heads/main", "repo:example-owner@281985414/example-repo@1490814102:pull_request"])
-    error_message = "the CI identity federates the subjects GitHub issues for the repository"
+    condition     = toset(module.github-actions-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:ref:refs/heads/main"]) && toset(module.pull-request-checks-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:pull_request"])
+    error_message = "the CI and pull request identities federate the subjects GitHub issues for the repository"
   }
   assert {
     condition     = toset(module.terraform-federation.subjects) == toset(["repo:example-owner@281985414/example-repo@1490814102:environment:operations"])

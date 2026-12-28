@@ -41,6 +41,7 @@ override_data {
       feature_front_door_profile_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/feat/providers/Microsoft.Cdn/profiles/f"
       production_front_door_resource_guid      = "00000000-0000-0000-0000-000000000001"
       feature_front_door_resource_guid         = "00000000-0000-0000-0000-000000000002"
+      pull_request_service_principal_object_id = "00000000-0000-0000-0000-0000000000a4"
       static_assets_container_id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ops/providers/Microsoft.Storage/storageAccounts/o/blobServices/default/containers/static-assets"
     }
   }
@@ -144,6 +145,10 @@ run "zero_services_zero_apps" {
     condition     = length(module.service-identity) == 0 && local.queue_names_json == "{}"
     error_message = "zero services and zero apps plan nothing per deployable"
   }
+  assert {
+    condition     = length(azurerm_role_assignment.pull-request-checks-clerk-secret) == 0
+    error_message = "the pull request identity is granted nothing in production"
+  }
 }
 
 run "name_clash" {
@@ -177,6 +182,34 @@ run "feature_environment_keys" {
   assert {
     condition     = endswith(azurerm_role_assignment.signing-key-signer["ledger"].scope, "/keys/issue12ledger-s-signing") && endswith(azurerm_role_assignment.signing-key-verifier["channels|ledger"].scope, "/keys/issue12channels-s-signing")
     error_message = "in a vault feature environments share, a deployable's key roles name its own environment's keys and no other's"
+  }
+}
+
+run "demo_lets_the_checks_of_a_pull_request_read_its_clerk_key" {
+  command = plan
+
+  variables {
+    services = {}
+    apps     = {}
+  }
+
+  override_module {
+    target = module.environment
+    outputs = {
+      settings = {
+        resource_group_name = "feature-0000"
+        feature_environment = "demo"
+        tokens = {
+          clerk_jwks_url        = "https://feature.clerk.example.com/.well-known/jwks.json"
+          clerk_publishable_key = "pk_test_REPLACE_ME"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = one(azurerm_role_assignment.pull-request-checks-clerk-secret).role_definition_name == "Key Vault Secrets User" && endswith(one(azurerm_role_assignment.pull-request-checks-clerk-secret).scope, "/secrets/CLERK-SECRET-KEY")
+    error_message = "the pull request identity reads the Clerk key and no other secret of the vault"
   }
 }
 

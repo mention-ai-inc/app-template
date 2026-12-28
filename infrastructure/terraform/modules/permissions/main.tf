@@ -123,6 +123,14 @@ locals {
   static_assets_roles = [
     "Storage Blob Data Reader",
   ]
+  pull_request_checks = {
+    roles = {
+      feature = [
+        "Reader",
+      ]
+      clerk_secret = "Key Vault Secrets User"
+    }
+  }
   github_actions = {
     roles = {
       host = [

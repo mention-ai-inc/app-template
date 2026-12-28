@@ -190,13 +190,21 @@ beside `services`, before its first `m deploy-<app>`.
 
 ## 8. CI and production
 
-CI signs in as two identities, neither with a client secret:
+CI signs in as three identities, none with a client secret:
 
 - Set the repository variables `AZURE_CLIENT_ID` to `github_actions_client_id`, and `AZURE_TENANT_ID`
-  and `AZURE_SUBSCRIPTION_ID`. Every workflow job signs in as this `Acme GitHub Actions CI` identity, which
+  and `AZURE_SUBSCRIPTION_ID`. Every job that deploys signs in as this `Acme GitHub Actions CI` identity, which
   holds roles in the production and feature resource groups and a few narrow ones beside them, and
-  nothing on the subscription. Its federated subjects are this repository's `main` branch and its pull
-  requests under `github_subject_prefix` (section 1, step 7), so they match your exact repository.
+  nothing on the subscription. Its one federated subject is this repository's `main` branch under
+  `github_subject_prefix` (section 1, step 7), so it matches your exact repository and a workflow
+  dispatched from another branch cannot sign in.
+- Once demo exists (section 7), set `PULL_REQUEST_CLIENT_ID` to `pull_request_client_id`
+  (`terraform -chdir=infrastructure/terraform/configurations/operations output -raw pull_request_client_id`).
+  The checks of a pull request sign in as this `Acme Pull Request Checks` identity: it reads the feature
+  resource group, its Cosmos DB data and, from demo's services apply on, the feature vault's
+  `CLERK-SECRET-KEY`; it changes nothing in Azure and has no rights in production. Until the variable is set, or while
+  demo does not exist, `validate-schemas` passes with a warning that it checked nothing, so a new
+  product's pull requests are not red. Never give a pull request job `AZURE_CLIENT_ID`.
 - Create a GitHub environment named `operations` with deployment branches limited to `main` and, where
   the plan allows it, required reviewers, and give it the variable `AZURE_OPERATIONS_CLIENT_ID` set to
   `terraform_client_id`. The `Acme Terraform` identity holds Owner on the subscription and federates
@@ -208,12 +216,13 @@ CI signs in as two identities, neither with a client secret:
   `AZURE_OPERATIONS_CLIENT_ID` unset and apply operations from a laptop, or limit who can push to
   `main` with a branch ruleset.
 
-The CI identity also reads production Cosmos DB, through a Data Reader role operations Terraform
-grants, for the pull-request `validate-schemas` check. That check runs the pull request's own code
-with that identity, for branches of this repository only: anyone who can push a branch can read
-production data through it. `PROVIDER.md` describes moving it behind a protected GitHub environment
-with an identity of its own. Backfills do not run as the CI identity: see `backfill_operators` in
-`PROVIDER.md`.
+`validate-schemas` runs `m validate-data` against demo on every pull request of this repository's own
+branches, and fails when documents do not parse and when demo's data could not be read. Nothing in a
+pull request reads production: before a production deploy that changes a stored document, validate
+production yourself with its settings (`m environment-settings`) and its Clerk key. Backfills do not run as
+the CI identity: see `backfill_operators` in `PROVIDER.md`.
+
+Actions are pinned to a commit, with the version after it; raise both together.
 
 The feature-environment workflows read Clerk's secret key from the feature vault's `CLERK-SECRET-KEY`
 as the CI identity, so the repository holds no Clerk secret. The repository holds no Gemini key either:
@@ -222,7 +231,7 @@ loads it with `load_secret` (`infrastructure/cli/provider/helpers/load-secret`),
 tests set a placeholder key of their own. `EXPO_TOKEN` is only needed for enabled
 mobile distribution. Keep all secret values out of the repository.
 
-PR merges into main deploy configured surfaces to demo. They do **not** deploy production. Production uses
+A push to main, which a PR merge is, deploys configured surfaces to demo; the push that creates `main` does not. They do **not** deploy production. Production uses
 an explicit Deployment workflow dispatch: configure the production Clerk publishable key/JWKS URL, create
 production secrets and DNS, and review the requested surfaces before dispatching. The demo environment
 must exist before its first automated update. Operations changes are a separate explicit workflow input.
