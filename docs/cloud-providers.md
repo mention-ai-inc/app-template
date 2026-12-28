@@ -312,8 +312,7 @@ says which to use — set it in CI, where a branch may install a second provider
 database, over an installed one. `LOCAL_STATE_PATH` names that database's file, which every process
 given the same path shares and which survives a restart; without it each process keeps its own in
 memory. It is how to run without a cloud: `m validate-data`, a backend app's image, or a server on
-your machine. Name a feature environment at the same time, because an `m` target that is
-not given one takes it from the branch, and on `main` that is production:
+your machine. Name an environment at the same time:
 `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data`. Without
 `LOCAL_STATE_PATH`, `m validate-data` against the local provider reads an empty store, so it proves
 the hook and the schemas load, not that stored data parses.
@@ -326,6 +325,20 @@ discarded without it. The cache is still a real Redis.
 
 Finished deliveries, messages and tasks are kept, so the state file only grows. To reset it, stop
 every process that uses it and delete it together with its `-wal` and `-shm` files.
+
+Every `m` target that touches an environment resolves it in
+`infrastructure/cli/_helpers/set-feature-environment`, and either gets a valid name or stops:
+
+- `FEATURE_ENVIRONMENT` is used when it is set, with dashes dropped. Unset or empty, the branch name
+  is used the same way, so `issue-12` gives `issue12`.
+- A name is lowercase letters and digits, starting with a letter. Anything else is refused, as are
+  `main`, `default` and a branch named `production`: `main`, `claude/x` and a detached `HEAD` name no
+  environment.
+- `FEATURE_ENVIRONMENT=production` is the only way to name production. Scripts then see
+  `FEATURE_ENVIRONMENT` empty, which is what production is inside scripts, containers and Terraform.
+- `RESOLVED_ENVIRONMENT` carries the result to a script that sources the helper again, which could
+  not otherwise tell production from a missing name. Set `FEATURE_ENVIRONMENT`, never this: `m` drops
+  an inherited value, so a script that calls `m` names the environment again.
 
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops
