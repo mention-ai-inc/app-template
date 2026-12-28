@@ -43,6 +43,15 @@ Code, checks and tests need no **environment variables**. Everyone who can use t
 the ones you set, and so can every command in its sessions. Never put production or cloud provider
 credentials there.
 
+To run the app with `m run-local` and walk it, set these, with development values only:
+
+| Variable | Where it comes from |
+| --- | --- |
+| `CLERK_SECRET_KEY`, `CLERK_JWKS_URL`, `VITE_CLERK_PUBLISHABLE_KEY`, `GEMINI_API_KEY` | `docs/getting-started.md`, Run the whole app on one machine |
+| `WALK_ADMIN_EMAIL`, `WALK_MEMBER_EMAIL`, `WALK_ORGANIZATION` | `apps/web/README.md`, Walk users |
+
+The Gemini key should belong to a separate project with a low spend cap.
+
 ## What works
 
 - `m run-checks`, `m check-api-contract`, `m run-tests-backend` and every other check and test suite.
@@ -50,6 +59,9 @@ credentials there.
 - Committing, pushing and opening a pull request, through the built-in GitHub tools. `gh api` works too;
   `gh pr` and `gh issue` do not, because GitHub's GraphQL API is blocked.
 - Docker, once started, and test suites that need a local container.
+- `m run-local` and, beside it, `FEATURE_ENVIRONMENT=local m run-walk`, with the variables above. Redis and
+  Chrome are already installed, and `CHROME_PATH` points the walk at Chrome. Nobody has tried this in a
+  cloud session yet (`docs/setup-verification.md`).
 
 In this template, start a backend session from a leaf branch such as `python/gcp`, because `main` has no
 backend. A generated product has everything on `main`.
@@ -60,7 +72,7 @@ backend. A generated product has everything on `main`.
 | --- | --- |
 | Deploys, Terraform and production data | The GitHub Actions workflows, or a computer signed in to the cloud provider |
 | Trying a change against its own backend | The `needs-feature-environment` label on the issue, which deploys one from GitHub Actions |
-| Anything behind a sign-in: the web app's signed-in screens, `m run-walk`, provider consoles | A session on your computer |
+| Anything that needs your own sign-ins, such as provider consoles, and the web app's signed-in screens when the variables above are not set | A session on your computer |
 | The iOS Simulator and builds on a device | A Mac, or EAS through the `mobile` pull request label (`docs/mobile.md`) |
 
 ## When something is wrong

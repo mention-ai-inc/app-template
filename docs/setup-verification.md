@@ -35,6 +35,16 @@ main revision `8735520`:
 No cloud resources were provisioned. Live sign-in, summarization, persistence, and cleanup remain as
 previously recorded.
 
+## The whole app on one machine — December 27, 2026
+
+`m run-local`, tried on macOS on `python/gcp` with placeholder Clerk and Gemini keys: every process
+started; the notes health route answered directly and through port 3000; a request without a token got
+401; a stored note went through the trigger, listener and executor pools until Gemini refused the
+key; Ctrl-C, SIGTERM and a failed process each left nothing running.
+
+**Unverified**, for want of development Clerk and Gemini keys and walk users: signing in, a real
+summary, `W-001` and `W-002` against it, and any run in a cloud session.
+
 ## Recording a live walkthrough
 
 After testing, record the source revision, cloud, date, local platform, which surfaces were enabled, whether the published instructions alone were sufficient, and the results of sign-in, organization creation, note creation, summarization, persistence, and cleanup. Record blockers and manual workarounds explicitly. Never record credentials here.

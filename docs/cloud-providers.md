@@ -321,10 +321,14 @@ A server and its pools run together that way as one process each, the entry poin
 deployed, with the same `LOCAL_STATE_PATH` and `FEATURE_ENVIRONMENT`, and `SERVICE` and
 `COMPONENT_TYPE` set for each as a deployment sets them. `PORT` is the port a server binds, 8080
 without it, and `GUNICORN_ERROR_LOG` is where gunicorn writes its errors (`-` for stderr), which are
-discarded without it. The cache is still a real Redis.
+discarded without it. The cache is still a real Redis. On macOS, also set
+`OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES` for a server started by hand: without it a gunicorn worker
+aborts on its first network call. `m run-local` sets all of this and starts everything
+(`docs/getting-started.md`, Run the whole app on one machine).
 
 Finished deliveries, messages and tasks are kept, so the state file only grows. To reset it, stop
-every process that uses it and delete it together with its `-wal` and `-shm` files.
+every process that uses it and delete it together with its `-wal` and `-shm` files;
+`m run-local -- --reset` does that for its own.
 
 Every `m` target that touches an environment resolves it in
 `infrastructure/cli/_helpers/set-feature-environment`, and either gets a valid name or stops:
