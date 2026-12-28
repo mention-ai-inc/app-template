@@ -70,7 +70,9 @@ def check_out(repository: Path, branch: str) -> None:
         subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repository, check=True)
 
 
-def resolve(repository: Path, *, interactive: bool = False, **environment: str) -> subprocess.CompletedProcess[str]:
+def resolve(
+    repository: Path, environment: dict[str, str], *, interactive: bool = False
+) -> subprocess.CompletedProcess[str]:
     executable(repository / "report", f"#!/bin/bash\n{REPORT_ENVIRONMENT}")
     if interactive:
         command = ["bash", "--norc", "--noprofile", "-ic", f"{REPORT_ENVIRONMENT}echo survived"]
@@ -93,7 +95,7 @@ def assert_refused(result: subprocess.CompletedProcess[str]) -> None:
 def test_without_a_name_the_branch_names_the_environment(repository: Path, environment: dict[str, str]) -> None:
     check_out(repository, "issue-12")
 
-    result = resolve(repository, **environment)
+    result = resolve(repository, environment)
 
     assert result.stdout == "[issue12][issue12][issue12]\n", result.stderr
 
@@ -105,7 +107,7 @@ def test_a_branch_that_names_no_environment_is_refused(
 ) -> None:
     check_out(repository, branch)
 
-    result = resolve(repository, **environment)
+    result = resolve(repository, environment)
 
     assert_refused(result)
     assert f"the branch '{branch}' does not name an environment" in result.stderr
@@ -113,14 +115,14 @@ def test_a_branch_that_names_no_environment_is_refused(
 
 
 def test_outside_a_repository_nothing_names_an_environment(repository: Path) -> None:
-    assert_refused(resolve(repository, GIT_CEILING_DIRECTORIES=str(repository.parent)))
+    assert_refused(resolve(repository, {"GIT_CEILING_DIRECTORIES": str(repository.parent)}))
 
 
 @pytest.mark.parametrize("branch", ["main", "issue-12"])
 def test_production_is_named_explicitly_and_empty_inside_scripts(repository: Path, branch: str) -> None:
     check_out(repository, branch)
 
-    result = resolve(repository, FEATURE_ENVIRONMENT="production")
+    result = resolve(repository, {"FEATURE_ENVIRONMENT": "production"})
 
     assert result.stdout == "[][production][]\n", result.stderr
 
@@ -131,7 +133,7 @@ def test_production_is_named_explicitly_and_empty_inside_scripts(repository: Pat
 def test_an_invalid_name_is_refused_even_where_the_branch_is_valid(repository: Path, environment: str) -> None:
     check_out(repository, "issue-12")
 
-    result = resolve(repository, FEATURE_ENVIRONMENT=environment)
+    result = resolve(repository, {"FEATURE_ENVIRONMENT": environment})
 
     assert_refused(result)
     assert f"FEATURE_ENVIRONMENT is '{environment}', which is not an environment name" in result.stderr
@@ -154,7 +156,7 @@ def test_a_nested_script_receives_the_environment(
 
 
 def test_a_name_given_to_a_nested_script_wins(repository: Path) -> None:
-    result = resolve(repository, FEATURE_ENVIRONMENT="demo", RESOLVED_ENVIRONMENT="production")
+    result = resolve(repository, {"FEATURE_ENVIRONMENT": "demo", "RESOLVED_ENVIRONMENT": "production"})
 
     assert result.stdout == "[demo][demo][demo]\n", result.stderr
 
@@ -162,15 +164,15 @@ def test_a_name_given_to_a_nested_script_wins(repository: Path) -> None:
 def test_the_provider_sees_production_as_empty_and_nothing_after_a_refusal(repository: Path) -> None:
     executable(repository / PROVIDER_HOOK, 'echo "provider [$FEATURE_ENVIRONMENT]"\n')
 
-    production = resolve(repository, FEATURE_ENVIRONMENT="production")
-    refused = resolve(repository, FEATURE_ENVIRONMENT="main")
+    production = resolve(repository, {"FEATURE_ENVIRONMENT": "production"})
+    refused = resolve(repository, {"FEATURE_ENVIRONMENT": "main"})
 
     assert production.stdout.splitlines()[0] == "provider []"
     assert refused.stdout == ""
 
 
 def test_a_refusal_does_not_end_an_interactive_shell(repository: Path) -> None:
-    result = resolve(repository, interactive=True, FEATURE_ENVIRONMENT="main")
+    result = resolve(repository, {"FEATURE_ENVIRONMENT": "main"}, interactive=True)
 
     assert "survived" in result.stdout
     assert all(line in result.stderr for line in REFUSAL)
