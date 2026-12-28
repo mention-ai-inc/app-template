@@ -243,8 +243,11 @@ and job executions stay in the process.
 A commit checks the versions it read and writes in one SQLite transaction, so two processes contending
 for a document end with one winner and one `TRANSACTION_CONFLICT`. Documents are JSON with explicit tags
 for `datetime`, `date`, `bytes`, `Decimal` and `set`; any other type is refused by the name of its
-field. The file carries a schema number and there are no migrations: code that reads another schema
+field, and so is a set holding a tuple or another container, which could not be read back. The file carries a schema number and there are no migrations: code that reads another schema
 refuses the file and says to delete it.
+
+Finished deliveries, messages and tasks are kept, so the file only grows. To reset it, stop every
+process that uses it and delete it together with its `-wal` and `-shm` files.
 
 A set or update of a document in a deployable's `events`, `commands` or `audit` collection also queues
 a delivery of `publish_event`, `submit_command` or `publish_audit_event` in the same transaction

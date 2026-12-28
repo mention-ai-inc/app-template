@@ -57,6 +57,39 @@ def test_any_other_type_is_refused_by_the_name_of_its_field(value: object) -> No
     assert type(value).__name__ in exc_info.value.message
 
 
+class HashableList(list[int]):
+    __hash__ = object.__hash__  # type: ignore[assignment]
+
+
+class HashableDict(dict[str, int]):
+    __hash__ = object.__hash__  # type: ignore[assignment]
+
+
+def _documents_by_field(members: set[object], /) -> dict[str, dict[str, Any]]:
+    return {
+        "pairs": {"pairs": members},
+        "parts[0].pairs": {"parts": [{"pairs": members}]},
+        "parts[1]": {"parts": ("a", members)},
+        "value": {"$type": "set", "value": members},
+    }
+
+
+@pytest.mark.parametrize("member", [(1, 2), (), ((1,), 2), HashableList([1]), HashableDict(a=1)])
+@pytest.mark.parametrize("field", _documents_by_field(set()))
+def test_a_set_refuses_a_member_it_could_not_hold_when_read_back(member: object, field: str) -> None:
+    with pytest.raises(InfrastructureError) as exc_info:
+        encode_document(_documents_by_field({"a", member})[field])
+
+    assert exc_info.value.error_type == InfrastructureErrorType.VALIDATION_ERROR
+    assert exc_info.value.message.startswith(f"{field} is a set holding a {type(member).__name__}")
+
+
+def test_a_set_of_every_scalar_comes_back_equal() -> None:
+    members = {None, True, 7, 0.1, "a", b"\x00", Decimal("1.10"), date(2026, 1, 1), datetime(2026, 1, 1, tzinfo=UTC)}
+
+    assert decode_document(encode_document({"in": [{"members": members}]})) == {"in": [{"members": members}]}
+
+
 def test_a_key_that_is_not_text_is_refused() -> None:
     with pytest.raises(InfrastructureError) as exc_info:
         encode_document({"by_position": {1: "a"}})

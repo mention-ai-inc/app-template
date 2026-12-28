@@ -47,7 +47,9 @@ def _tagged(value: Any, /, *, field: str) -> Any:
     if isinstance(value, (list, tuple)):
         return _tagged_items(cast(list[Any], value), field=field)
     if isinstance(value, set):
-        return {TYPE_KEY: SET, VALUE_KEY: _tagged_items(list(cast(set[Any], value)), field=field)}
+        members = list(cast(set[Any], value))
+        _refuse_containers(members, field=field)
+        return {TYPE_KEY: SET, VALUE_KEY: _tagged_items(members, field=field)}
     scalar = _scalar(value)
     if scalar is None:
         raise InfrastructureError(
@@ -60,6 +62,18 @@ def _tagged(value: Any, /, *, field: str) -> Any:
 
 def _tagged_items(items: list[Any], /, *, field: str) -> list[Any]:
     return [_tagged(item, field=f"{field}[{index}]") for index, item in enumerate(items)]
+
+
+def _refuse_containers(members: list[Any], /, *, field: str) -> None:
+    for member in members:
+        if isinstance(member, (dict, list, tuple, set)):
+            raise InfrastructureError(
+                error_type=InfrastructureErrorType.VALIDATION_ERROR,
+                message=(
+                    f"{field} is a set holding a {type(cast(object, member)).__name__}, which the local document "
+                    "store would read back as something no set can hold"
+                ),
+            )
 
 
 def _text_key(key: Any, /, *, field: str) -> str:

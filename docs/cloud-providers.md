@@ -324,6 +324,9 @@ deployed, with the same `LOCAL_STATE_PATH` and `FEATURE_ENVIRONMENT`, and `SERVI
 without it, and `GUNICORN_ERROR_LOG` is where gunicorn writes its errors (`-` for stderr), which are
 discarded without it. The cache is still a real Redis.
 
+Finished deliveries, messages and tasks are kept, so the state file only grows. To reset it, stop
+every process that uses it and delete it together with its `-wal` and `-shm` files.
+
 A cloud branch therefore needs no `CLOUD_PROVIDER` anywhere in its estate: installing its own
 provider package is the whole of the configuration. Every environment that installs Python loops
 over `control-plane/providers/*/pyproject.toml` and installs what it finds, which is nothing on
