@@ -1,0 +1,34 @@
+#!/bin/bash
+set -e
+
+unset VIRTUAL_ENV
+
+if [ $# -ne 2 ]; then
+    echo "Usage: run-component <service> <component>, for example run-component notes run-server-rest" >&2
+    exit 2
+fi
+
+SERVICE_NAME=$1
+COMPONENT=$2
+COMPONENTS=$(infrastructure/cli/language/service-components)
+
+if ! jq -e --arg service "$SERVICE_NAME" 'has($service)' <<<"$COMPONENTS" >/dev/null; then
+    echo "No service named $SERVICE_NAME under services/." >&2
+    exit 2
+fi
+
+if ! jq -e --arg service "$SERVICE_NAME" --arg component "$COMPONENT" \
+    '[.[$service] | to_entries[] | .key as $type | .value[] | "run-\($type)-\(.)"] | index($component) != null' \
+    <<<"$COMPONENTS" >/dev/null; then
+    echo "services/$SERVICE_NAME has no component named $COMPONENT." >&2
+    exit 2
+fi
+
+cd "services/$SERVICE_NAME"
+
+if [ ! -x ".venv/bin/$COMPONENT" ]; then
+    echo "services/$SERVICE_NAME/.venv has no $COMPONENT: run m init first." >&2
+    exit 1
+fi
+
+exec ".venv/bin/$COMPONENT"
