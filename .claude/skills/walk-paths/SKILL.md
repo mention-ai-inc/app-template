@@ -19,6 +19,7 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- --list             # the inventory
 
 - It walks one feature environment: it takes `FEATURE_ENVIRONMENT`, or without it the branch name with dashes dropped (`issue-12` walks `issue12`), and refuses `production` and any name that is not lowercase letters and digits starting with a letter, given or taken from the branch (`main`, `wip/x`, a detached `HEAD`). It starts `pnpm dev` on port 3000, or reuses whatever already serves that port, so stop another worktree's dev server first; `WALK_BASE_URL` points it at a deployed site instead. `apps/web/README.md` lists the variables it reads.
 - It signs in through Clerk's testing helpers as the walk users of that environment; a role whose user does not exist is skipped, not failed.
+- It needs the development Clerk instance's keys, which a cloud session (`CLAUDE_CODE_REMOTE` is `true`) does not have. There, leave the walk to a session on the user's computer and say so; `-- --list` still prints the inventory.
 - One run at a time: every path uses the same users. Never start a second run while one is going.
 - Results: the JSON report `apps/web/e2e/.results/report.json`, the HTML report in `apps/web/e2e/.report`, and per failure a screenshot and a trace under `apps/web/e2e/.results`.
 
@@ -39,8 +40,10 @@ Do not fix a product fault while walking. Walking finds and files; fixing is a s
 Issues carry the label `ux-walk` and a title that starts with the path's id in brackets.
 
 ```
-gh issue list --label ux-walk --state all --json number,title,state --limit 200
+gh api --paginate "repos/{owner}/{repo}/issues?labels=ux-walk&state=all&per_page=100" --jq '.[] | select(.pull_request | not) | {number, title, state}'
 ```
+
+`gh api` fills in `{owner}` and `{repo}` from the checkout's remote. In a cloud session `gh issue` is blocked: list, open, comment on and close issues with the built-in GitHub tools or `gh api`.
 
 - **A failing path with no issue:** open one, titled `[W-001] <what is wrong, in a sentence>`, with the steps, what was expected, what happened, and the failing assertion. Attach nothing that holds a token or a person's real email.
 - **A failing path with an open issue:** comment only if what fails has changed.
