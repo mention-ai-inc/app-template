@@ -199,8 +199,9 @@ eval "$(FEATURE_ENVIRONMENT=demo m environment-settings)"
 FEATURE_ENVIRONMENT=demo m admin -- backfill list
 ```
 
-Name the same environment on both, `production` included. The settings stay in that shell, where an `m`
-command for another environment, or for none, is refused.
+Name the same environment on every command. The settings stay in that shell, which refuses an `m` command
+that names another environment. After `demo`'s settings a command that names none runs on `demo`; after
+`production`'s it never runs on production.
 
 ## 11. Optional surfaces and cleanup
 

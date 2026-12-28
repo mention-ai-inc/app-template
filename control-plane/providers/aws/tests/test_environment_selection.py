@@ -15,6 +15,7 @@ CHOSEN_BY_THE_TEST = {
     "FEATURE_ENVIRONMENT",
     "RESOLVED_ENVIRONMENT",
     "SETTINGS_ENVIRONMENT",
+    "SETTINGS_NAMES",
     "VITE_FEATURE_ENVIRONMENT",
     "MAKEFLAGS",
     "MAKELEVEL",
@@ -189,10 +190,15 @@ def test_production_is_never_deployed_outside_ci(repository: Repository, target:
 
 PRODUCTION_OUTPUT = '{"local_environment": {"value": {"FEATURE_ENVIRONMENT": "", "STORE": "production-store"}}}'
 DEMO_OUTPUT = '{"local_environment": {"value": {"FEATURE_ENVIRONMENT": "demo", "STORE": "demo-store"}}}'
-PUBLISHED = f"""case "$1 $2:$TF_WORKSPACE" in
+PRODUCTION_ADMIN_OUTPUT = (
+    '{"local_environment": {"value": {"FEATURE_ENVIRONMENT": "", "ADMIN_JOBS": "production-jobs"}}}'
+)
+PUBLISHED = f"""case "$1 $2:$TF_WORKSPACE:$(basename "$PWD")" in
     "workspace list:"*) echo "  demo" ;;
-    "output -json:default") echo '{PRODUCTION_OUTPUT}' ;;
-    "output -json:demo") echo '{DEMO_OUTPUT}' ;;
+    "output -json:default:admin") echo '{PRODUCTION_ADMIN_OUTPUT}' ;;
+    "output -json:demo:admin") echo '{{}}' ;;
+    "output -json:default:"*) echo '{PRODUCTION_OUTPUT}' ;;
+    "output -json:demo:"*) echo '{DEMO_OUTPUT}' ;;
 esac
 """
 
@@ -250,4 +256,24 @@ def test_a_shell_can_take_another_environments_settings(settings: Repository) ->
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "store demo-store" in result.stdout
+    assert settings.workspaces() == ["-or-create demo"]
+
+
+def test_taking_another_environments_settings_clears_the_ones_it_does_not_publish(settings: Repository) -> None:
+    result = settings.on("main").shell(
+        PRODUCTION_SETTINGS + ' && echo "before ${ADMIN_JOBS-unset}"'
+        ' && eval "$(FEATURE_ENVIRONMENT=demo m environment-settings)" && echo "after ${ADMIN_JOBS-unset}"'
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "before production-jobs" in result.stdout
+    assert "after unset" in result.stdout
+
+
+def test_a_shell_holding_demo_settings_runs_an_unnamed_command_on_demo(settings: Repository) -> None:
+    result = settings.on("main").shell(
+        'eval "$(FEATURE_ENVIRONMENT=demo m environment-settings)" && m terraform-plan-services'
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
     assert settings.workspaces() == ["-or-create demo"]

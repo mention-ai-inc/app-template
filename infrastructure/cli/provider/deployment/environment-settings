@@ -46,5 +46,10 @@ fi
 ADMIN_ENVIRONMENT=$(jq -c 'if has("local_environment") then .local_environment.value else {} end' <<< "$ADMIN_OUTPUTS")
 
 printf '%s\n%s\n' "$SERVICES_ENVIRONMENT" "$ADMIN_ENVIRONMENT" \
-    | jq -r -s 'add | to_entries[] | "export \(.key)=\(.value | @sh)"' || exit 1
+    | jq -r -s --arg previous "$SETTINGS_NAMES" '
+        add as $settings
+        | (($previous | split(" ")) - ($settings | keys) | .[] | select(test("^[A-Z][A-Z0-9_]*$")) | "unset \(.)"),
+          ($settings | to_entries[] | "export \(.key)=\(.value | @sh)"),
+          "export SETTINGS_NAMES=\($settings | keys | join(" ") | @sh)"
+    ' || exit 1
 echo "export SETTINGS_ENVIRONMENT=${FEATURE_ENVIRONMENT:-production}"
