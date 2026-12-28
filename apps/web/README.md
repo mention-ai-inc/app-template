@@ -30,7 +30,7 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- notes -g W-001    # one file, some ids
 FEATURE_ENVIRONMENT=<env> m run-walk -- --list            # the inventory
 ```
 
-`m run-walk` walks one feature environment: it takes `FEATURE_ENVIRONMENT`, or without it the branch name with dashes dropped (`issue-12` walks `issue12`), and refuses production (an empty value, the `main` branch, or `production`) and any name that is not lowercase letters and digits starting with a letter, such as the `wip/x` a branch named `wip/x` would give. It runs `pnpm run walk` here. It starts `pnpm dev` on port 3000 unless `WALK_BASE_URL` points it at a deployed site. Whatever already answers on port 3000 is reused as it is, even another worktree's dev server or one pointed at another environment: stop it first, or set `WALK_BASE_URL`. Run `pnpm exec playwright install chromium` once per machine.
+`m run-walk` walks one feature environment: it takes `FEATURE_ENVIRONMENT`, or without it the branch name with dashes dropped (`issue-12` walks `issue12`), and refuses `production` and any name that is not lowercase letters and digits starting with a letter, given or taken from the branch (`main`, `wip/x`, a detached `HEAD`). It runs `pnpm run walk` here. It starts `pnpm dev` on port 3000 unless `WALK_BASE_URL` points it at a deployed site. Whatever already answers on port 3000 is reused as it is, even another worktree's dev server or one pointed at another environment: stop it first, or set `WALK_BASE_URL`. Run `pnpm exec playwright install chromium` once per machine.
 
 It signs in through Clerk's testing helpers, so it needs the development Clerk instance's keys and users and an organization that already exist there:
 
