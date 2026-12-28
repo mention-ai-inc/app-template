@@ -6,7 +6,8 @@ import path from "path";
 
 const ENVIRONMENT = process.env.VITE_FEATURE_ENVIRONMENT ?? "";
 
-const API_BASE = `https://${ENVIRONMENT}api.acme.example.com`;
+const API_BASE =
+  process.env.VITE_API_URL || `https://${ENVIRONMENT}api.acme.example.com`;
 
 const NOTES_ROUTE = "/rest/notes/notes";
 

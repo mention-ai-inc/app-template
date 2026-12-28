@@ -20,6 +20,14 @@ if [ ! -x "$WEB_APP/node_modules/.bin/playwright" ]; then
     exit 1
 fi
 
+if [ "$FEATURE_ENVIRONMENT" = local ]; then
+    export VITE_API_URL=http://localhost:3000
+    if ! curl --silent --output /dev/null --noproxy '*' --max-time 10 "$VITE_API_URL"; then
+        echo "Nothing answers at $VITE_API_URL: start \`m run-local\` first." >&2
+        exit 1
+    fi
+fi
+
 export CLERK_PUBLISHABLE_KEY="${CLERK_PUBLISHABLE_KEY:-${VITE_CLERK_PUBLISHABLE_KEY:-}}"
 
 cd "$WEB_APP"

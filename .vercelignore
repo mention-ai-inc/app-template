@@ -7,6 +7,7 @@
 .git
 .github
 .gitignore
+.local
 .project-template.json
 .python-version
 .ruff_cache

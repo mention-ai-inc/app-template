@@ -49,6 +49,17 @@ const noModuleFromAWorkspacePackageInstall = (): Plugin => ({
   },
 });
 
+const localServicePorts: Record<string, number> = JSON.parse(
+  process.env.LOCAL_SERVICE_PORTS || "{}",
+);
+
+const localServiceProxy = Object.fromEntries(
+  Object.entries(localServicePorts).map(([service, port]) => [
+    `^/rest/${service}(/|\\?|$)`,
+    { target: `http://127.0.0.1:${port}` },
+  ]),
+);
+
 export default defineConfig({
   esbuild: {
     supported: {
@@ -68,6 +79,7 @@ export default defineConfig({
   server: {
     host: true,
     port: 3000,
+    proxy: localServiceProxy,
   },
   plugins: [
     tanstackRouter({ autoCodeSplitting: true }),

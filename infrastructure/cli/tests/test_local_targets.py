@@ -11,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = (
+    "infrastructure/cli/local/run-mobile",
     "infrastructure/cli/local/run-walk",
     "infrastructure/cli/local/run-web",
     "infrastructure/cli/local/validate-data",
@@ -309,6 +310,46 @@ def test_the_walk_runs_the_web_apps_script_with_the_arguments(repository: Path) 
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "pnpm run walk --grep sign in in web with pk_test"
+
+
+REPORT_API_URLS = '#!/bin/bash\necho "[$VITE_API_URL][$EXPO_PUBLIC_API_URL]"\n'
+
+
+@pytest.mark.parametrize("environment", ["local", "walk"])
+def test_only_the_local_walk_uses_the_local_api(repository: Path, environment: str) -> None:
+    install_walk(repository)
+    executable(repository.parent / "bin/pnpm", REPORT_API_URLS)
+    executable(repository.parent / "bin/curl", '#!/bin/bash\necho "curl ${@: -1}"\n')
+
+    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT=environment, VITE_API_URL="")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == (
+        ["curl http://localhost:3000", "[http://localhost:3000][]"] if environment == "local" else ["[][]"]
+    )
+
+
+def test_the_local_walk_stops_when_nothing_answers(repository: Path) -> None:
+    install_walk(repository)
+    executable(repository.parent / "bin/curl", "#!/bin/bash\nexit 7\n")
+
+    result = run(repository, "infrastructure/cli/local/run-walk", FEATURE_ENVIRONMENT="local")
+
+    assert result.returncode == 1
+    assert "start `m run-local` first" in result.stderr
+    assert "pnpm" not in result.stdout
+
+
+@pytest.mark.parametrize("address", ["", "http://192.0.2.1:3000"])
+def test_the_mobile_app_gets_the_api_address_it_was_given(repository: Path, address: str) -> None:
+    (repository / "apps/mobile").mkdir()
+    executable(repository.parent / "bin/pnpm", REPORT_API_URLS)
+
+    result = run(
+        repository, "infrastructure/cli/local/run-mobile", EXPO_PUBLIC_API_URL=address, VITE_API_URL="http://web"
+    )
+
+    assert result.stdout == f"[http://web][{address}]\n"
 
 
 def summary(result: subprocess.CompletedProcess[str]) -> dict[str, object]:

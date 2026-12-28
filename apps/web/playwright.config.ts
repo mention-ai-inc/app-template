@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const executablePath = process.env.CHROME_PATH || undefined;
+
 const baseURL = process.env.WALK_BASE_URL ?? "http://localhost:3000";
 
 export default defineConfig({
@@ -21,6 +23,7 @@ export default defineConfig({
     actionTimeout: 20_000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    launchOptions: { executablePath },
   },
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/ },
