@@ -72,7 +72,7 @@ TABLES = (
         UNIQUE (consumer, source_kind, source_id)
     )
     """,
-    "CREATE INDEX deliveries_by_availability ON deliveries (consumer, state, available_at)",
+    "CREATE INDEX deliveries_by_availability ON deliveries (consumer, source_kind, state, available_at)",
     """
     CREATE TABLE blobs (
         bucket TEXT NOT NULL,

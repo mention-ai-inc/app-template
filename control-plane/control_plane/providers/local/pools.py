@@ -88,7 +88,11 @@ class LocalPool:
             return
         now = self._now()
         for delivery in self._deliveries.claim(
-            consumers=self._subscriptions, excluding=self._in_hand, at=now, leased_until=now + LEASE, limit=free
+            consumers={consumer: subscription.source_kind for consumer, subscription in self._subscriptions.items()},
+            excluding=self._in_hand,
+            at=now,
+            leased_until=now + LEASE,
+            limit=free,
         ):
             self._in_hand.add(delivery.sequence)
             handlers.create_task(self.__handle(delivery))

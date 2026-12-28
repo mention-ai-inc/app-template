@@ -302,7 +302,11 @@ class TestLeases:
 
         def claim() -> Delivery:
             (delivery,) = deliveries.claim(
-                consumers=[CONSUMER], excluding=[], at=clock.now, leased_until=clock.now + LEASE, limit=1
+                consumers={CONSUMER: DeliverySource.TASK},
+                excluding=[],
+                at=clock.now,
+                leased_until=clock.now + LEASE,
+                limit=1,
             )
             return delivery
 
@@ -324,7 +328,11 @@ class TestLeases:
             for _ in range(5):
                 clock.advance(LEASE)
                 LocalDeliveries().claim(
-                    consumers=[CONSUMER], excluding=[], at=clock.now, leased_until=clock.now + LEASE, limit=1
+                    consumers={CONSUMER: DeliverySource.TASK},
+                    excluding=[],
+                    at=clock.now,
+                    leased_until=clock.now + LEASE,
+                    limit=1,
                 )
         async with _pool(_executors(handler.__call__), clock) as pool:
             clock.advance(LEASE)
@@ -432,6 +440,24 @@ class TestEvents:
             await _deliver_due(pool)
 
         assert received == ['{"command_id":"mine"}']
+
+    async def test_a_command_and_a_listener_of_one_name_keep_to_their_own_deliveries(self, clock: Clock) -> None:
+        await _publish(_message())
+        await _add_task()
+        received: list[str] = []
+        handler = Handler(500)
+        async with (
+            _pool(listener_pool({ROUTE: _listener(received)}), clock) as listeners,
+            _pool(_executors(handler.__call__), clock) as executors,
+        ):
+            await _deliver_due(executors)
+            clock.advance(timedelta(seconds=1))
+            await _deliver_due(listeners)
+            await _deliver_due(executors)
+
+        assert received == ['{"label":"a"}']
+        assert [await request.json() for request in handler.requests] == [{"a": 1}] * 2
+        assert [delivery.state for delivery in LocalDeliveries().of(consumer=CONSUMER)] == [DeliveryState.DONE] * 2
 
 
 class TestTriggers:

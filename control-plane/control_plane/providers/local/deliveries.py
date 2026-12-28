@@ -1,7 +1,8 @@
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from itertools import chain
 from typing import Any
 
 from control_plane.providers.local.state import LocalState, shared_state
@@ -61,18 +62,20 @@ class LocalDeliveries:
     def claim(
         self,
         *,
-        consumers: Collection[str],
+        consumers: Mapping[str, DeliverySource],
         excluding: Collection[int],
         at: datetime,
         leased_until: datetime,
         limit: int,
     ) -> list[Delivery]:
+        belongs = " OR ".join("(consumer = ? AND source_kind = ?)" for _ in consumers)
+        excluded = ", ".join("?" for _ in excluding)
         due = (
-            f"SELECT sequence FROM deliveries WHERE consumer IN ({_placeholders(consumers)}) AND state = 'pending'"
+            f"SELECT sequence FROM deliveries WHERE ({belongs}) AND state = 'pending'"
             " AND available_at <= ? AND (leased_until IS NULL OR leased_until <= ?)"
-            f" AND sequence NOT IN ({_placeholders(excluding)}) ORDER BY available_at, sequence LIMIT ?"
+            f" AND sequence NOT IN ({excluded}) ORDER BY available_at, sequence LIMIT ?"
         )
-        parameters = (*consumers, at.timestamp(), at.timestamp(), *excluding, limit)
+        parameters = (*chain.from_iterable(consumers.items()), at.timestamp(), at.timestamp(), *excluding, limit)
         with self.open_state().connect() as connection:
             if connection.execute(due, parameters).fetchone() is None:
                 return []
@@ -111,10 +114,6 @@ class LocalDeliveries:
                 " WHERE sequence = ? AND attempts = ? AND state = 'pending'",
                 (state, available_at.timestamp(), delivery.sequence, delivery.attempts),
             )
-
-
-def _placeholders(values: Collection[object], /) -> str:
-    return ", ".join("?" for _ in values)
 
 
 def _delivery(row: tuple[Any, ...], /) -> Delivery:
