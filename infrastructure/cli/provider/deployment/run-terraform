@@ -44,6 +44,10 @@ if [ -z "$FOLDER" ] || [ -z "$OPERATION" ]; then
     exit 1
 fi
 
+if [ "$FOLDER" != "operations" ]; then
+    source infrastructure/cli/_helpers/set-feature-environment
+fi
+
 cd infrastructure/terraform/configurations/$FOLDER
 
 echo "Initializing Terraform..."

@@ -75,7 +75,7 @@ publish-cache-images:
 
 verify-demo-endpoints:
 	@set -euo pipefail
-	feature=$${FEATURE_ENVIRONMENT-demo}
+	feature=$${FEATURE_ENVIRONMENT:-demo}
 	[[ "$$feature" =~ ^[a-z][a-z0-9-]*$$ ]] && [ "$$feature" != production ]
 	domain=$$(jq -er '.domain' project.json)
 	api="https://$${feature}api.$$domain/rest/notes"
@@ -97,7 +97,7 @@ inspect-demo-build:
 
 inspect-demo-serving:
 	@set -euo pipefail
-	feature=$${FEATURE_ENVIRONMENT-demo}
+	feature=$${FEATURE_ENVIRONMENT:-demo}
 	[[ "$$feature" =~ ^[a-z][a-z0-9-]*$$ ]] && [ "$$feature" != production ]
 	domain=$$(jq -er '.domain' project.json)
 	project=$$(jq -er '.cloud_values.feature_project_id' project.json)
@@ -117,7 +117,7 @@ inspect-demo-serving:
 
 inspect-demo-summary-errors:
 	@set -euo pipefail
-	feature=$${FEATURE_ENVIRONMENT-demo}
+	feature=$${FEATURE_ENVIRONMENT:-demo}
 	[[ "$$feature" =~ ^[a-z][a-z0-9-]*$$ ]] && [ "$$feature" != production ]
 	project=$$(jq -er '.cloud_values.feature_project_id' project.json)
 	engineer=$$(jq -er '.cloud_values.engineer_email' project.json)
@@ -126,7 +126,7 @@ inspect-demo-summary-errors:
 
 inspect-demo-summary-queue:
 	@set -euo pipefail
-	feature=$${FEATURE_ENVIRONMENT-demo}
+	feature=$${FEATURE_ENVIRONMENT:-demo}
 	[[ "$$feature" =~ ^[a-z][a-z0-9-]*$$ ]] && [ "$$feature" != production ]
 	project=$$(jq -er '.cloud_values.feature_project_id' project.json)
 	region=$$(jq -er '.cloud_values.region' project.json)

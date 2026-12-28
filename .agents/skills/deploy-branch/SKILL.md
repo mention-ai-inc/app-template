@@ -215,18 +215,16 @@ nightly `purge_notes` job) and wait out the window rather than asking about it.
 Read the plan back from the PR body (`gh pr view <number> --json body`) rather than from memory —
 this step frequently runs in a fresh session.
 
-**Always dispatch from `main`.** `.envrc` derives `FEATURE_ENVIRONMENT` from the current branch and
-blanks it only on `main`, so a `workflow_dispatch` on any other ref silently becomes a *feature*
-deploy: the image builds into the feature project and fails with
-`gcloud.builds.submit NOT_FOUND: Unknown service account`, while the terraform steps still apply
-against production. Pass `--ref main` explicitly.
+**Always dispatch from `main`.** The workflow names the environment itself, `demo` or `production`, and
+deploys the code of the ref it runs on. The identity that deploys accepts runs from `main` only, so a
+dispatch on any other ref fails when it signs in. Pass `--ref main` explicitly.
 
 **Backfills.** `m admin -- backfill run` does **not** work against production, and no amount of
 credential juggling makes it. `iap.tf` builds `iap_accessors` as engineers plus the terraform service
 account *only when not production* (`local.is_production ? [] : [...]`), so impersonation returns
 `403`; and a personal ADC mints its ID token against Google's shared gcloud OAuth client, whose
 `aud` is not in `programmatic_clients`, so it returns a `401` saying the token's `aud` does not match.
-`mint_identity_token` (`internal/admin/admin/client/api.py`) refuses an empty `FEATURE_ENVIRONMENT` up front
+`mint_identity_token` (`internal/admin/admin/client/api.py`) refuses `FEATURE_ENVIRONMENT=production` up front
 for this reason. Do not try these in turn; go straight to the job.
 
 **Execute the Cloud Run job directly.** That is exactly what the admin API does once it has

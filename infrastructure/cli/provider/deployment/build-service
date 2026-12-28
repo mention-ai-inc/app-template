@@ -3,6 +3,8 @@
 build_service_image() {
     SERVICE_NAME=$1
 
+    source infrastructure/cli/_helpers/set-feature-environment
+
     TAG="us-central1-docker.pkg.dev/$GOOGLE_CLOUD_PROJECT/${FEATURE_ENVIRONMENT}services/$SERVICE_NAME:main"
     CACHE_TAG="us-central1-docker.pkg.dev/$OPERATIONS_PROJECT_ID/docker-cache/$SERVICE_NAME:main"
 
