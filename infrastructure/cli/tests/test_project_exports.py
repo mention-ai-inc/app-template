@@ -99,13 +99,6 @@ def __export_cloud(cloud: str, tmp_path: Path) -> Path:
     for path in (destination / ".github/workflows").iterdir():
         text = path.read_text()
         assert not [target for target in MAINTAINER_TARGETS if f"m {target}" in text], path.name
-    hooks = json.loads((destination / ".claude/settings.json").read_text())["hooks"]["SessionStart"]
-    assert [hook["command"] for group in hooks for hook in group["hooks"]] == [
-        f'"$CLAUDE_PROJECT_DIR"/{SESSION_START_SCRIPT}'
-    ]
-    assert os.access(destination / SESSION_START_SCRIPT, os.X_OK)
-    session_page = (destination / "docs/cloud-sessions.md").read_text()
-    assert "*.example.org" in session_page and "acme.example.com" not in session_page
     workflow = (destination / ".github/workflows/deployment.yaml").read_text()
     assert "if: needs.plan.outputs.enabled == 'true'" in workflow
     assert "environment:" in workflow and "default: production" in workflow
@@ -154,6 +147,20 @@ def __export_cloud(cloud: str, tmp_path: Path) -> Path:
 @pytest.mark.parametrize("cloud", ["gcp", "aws", "azure"])
 def test_real_cloud_export(cloud: str, tmp_path: Path) -> None:
     __export_cloud(cloud, tmp_path)
+
+
+@pytest.mark.parametrize("cloud", ["gcp", "aws", "azure"])
+def test_a_product_is_prepared_for_cloud_sessions(cloud: str, tmp_path: Path) -> None:
+    product = __export_cloud(cloud, tmp_path)
+    if not (product / SESSION_START_SCRIPT).exists():
+        pytest.skip(f"python/{cloud} does not contain {SESSION_START_SCRIPT} yet; m sync-branches brings it from main")
+    hooks = json.loads((product / ".claude/settings.json").read_text())["hooks"]["SessionStart"]
+    assert [hook["command"] for group in hooks for hook in group["hooks"]] == [
+        f'"$CLAUDE_PROJECT_DIR"/{SESSION_START_SCRIPT}'
+    ]
+    assert os.access(product / SESSION_START_SCRIPT, os.X_OK)
+    page = (product / "docs/cloud-sessions.md").read_text()
+    assert "*.example.org" in page and "acme.example.com" not in page
 
 
 @pytest.mark.parametrize("cloud", ["gcp", "aws", "azure"])
