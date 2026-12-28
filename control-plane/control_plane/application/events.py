@@ -25,6 +25,10 @@ class MessageParser[DataT: EventPayload]:
         self._deduplication_ttl_ms = deduplication_ttl_ms
         self._cache = cache
 
+    @property
+    def event_names(self) -> frozenset[str]:
+        return frozenset(self._data_models_by_event_name)
+
     async def parse(
         self,
         *,
