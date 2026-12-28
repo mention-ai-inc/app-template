@@ -148,6 +148,10 @@ m test-service-<name>
 m compile-api
 ```
 
+`m run-local` picks the service up with no registration: it starts the REST server and pools of every
+service under `services/` and serves `/rest/<name>` at `http://localhost:3000`
+(`docs/getting-started.md`, Run the whole app on one machine).
+
 Then, on a feature branch with its environment created:
 
 ```
