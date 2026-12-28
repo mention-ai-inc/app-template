@@ -4,11 +4,8 @@
 source infrastructure/cli/_helpers/set-feature-environment
 source infrastructure/cli/provider/helpers/get-feature-instance-ip
 
-# Check if FEATURE_ENVIRONMENT is set
 if [ -z "$FEATURE_ENVIRONMENT" ]; then
-    echo "Error: FEATURE_ENVIRONMENT is not set. Cannot connect to production environment."
-    echo "If you just created a new branch, you may need to allow .envrc to run again via direnv."
-    echo "Run: direnv allow ."
+    echo "Error: cannot connect to the production environment. Name a feature environment, for example FEATURE_ENVIRONMENT=demo"
     exit 1
 fi
 

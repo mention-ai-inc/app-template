@@ -1,7 +1,7 @@
 #!/bin/bash
 
 URL_MAPS=$(gcloud compute url-maps list \
-    --project=$GOOGLE_CLOUD_PROJECT \
+    --project="$FEATURE_PROJECT_ID" \
     --format="get(name)")
 
 for URL_MAP in $URL_MAPS; do

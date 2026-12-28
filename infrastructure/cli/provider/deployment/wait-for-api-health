@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+source infrastructure/cli/_helpers/set-feature-environment
 HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-600}
 HEALTH_POLL_SECONDS=${HEALTH_POLL_SECONDS:-10}
 pushd infrastructure/terraform/configurations/services >/dev/null
