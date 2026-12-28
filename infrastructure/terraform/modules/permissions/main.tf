@@ -81,6 +81,15 @@ locals {
     }
     individual_actions = {}
   }
+  pull_request_checks = {
+    actions = [
+      "dynamodb:BatchGetItem",
+      "dynamodb:DescribeTable",
+      "dynamodb:GetItem",
+      "dynamodb:Query",
+      "secretsmanager:GetSecretValue",
+    ]
+  }
   github_actions = {
     actions = {
       host = [

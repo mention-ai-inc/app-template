@@ -128,20 +128,23 @@ forgotten.
 
 The checks come from three workflows. **Pull Request Checks**: `run-checks`, `vulnerability-scan`,
 and `launcher` once per leg of its matrix (Ubuntu and macOS, Python 3.11 and 3.13, so four).
-**Pull Request Cloud Checks**: `run-backend-tests`, `validate-schemas` (skipped for a fork), and
-`update-feature-environment`, skipped unless the PR carries the `needs-feature-environment` label.
+**Pull Request Cloud Checks**: `run-backend-tests` and `validate-schemas` (skipped for a fork).
 **Mobile Version**: `Mobile Version`, skipped unless the PR carries the `mobile` label. A skipped
 check is a pass. The org-level workflows (Dependency Graph,
 Security Risk Assessment, Dependabot) do not report as PR checks. A `deploy` check appears only
 after merge; that is the demo deploy from section 6, not something to wait on here.
 
-**`validate-schemas` validates *production* data against this branch's schemas.** A branch that adds
-a required field will fail it until the production backfill has run — that is the check working, not
-a flake. Read the PR comment it posts: it names each offending document and field, which is how you
-tell this from an ordinary failure.
+**`validate-schemas` validates *demo's* data against this branch's schemas.** A branch that adds
+a required field will fail it until demo's backfill has run — that is the check working, not
+a flake. Read the PR comment it posts: it names each offending document, which is how you
+tell this from an ordinary failure. With no comment, demo's data could not be read. It passes with a warning,
+having checked nothing, while its `PULL_REQUEST_` variables are unset.
+
+**Nothing in a pull request reads production.** For a branch that changes a stored document, run
+`m validate-data` against production by hand before its production deploy (`docs/bootstrap.md`, section 8).
 
 **This one is expected to stay red through the merge, and that is correct.** The backfill needs the
-migration in the production `backfills` image, which builds from `main` only, so it cannot run before the
+migration in the `backfills` image, which builds from `main` only, so it cannot run before the
 merge. `main` carries no branch protection, so `gh pr merge --squash` goes through with that single
 check red. Merge without stopping: tell the user it is red for this reason, and record the
 reasoning in the PR body. Every other check must be green first.

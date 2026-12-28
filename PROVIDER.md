@@ -143,15 +143,12 @@ never edit the shared file here.
   `CLOUD_PROVIDER=local FEATURE_ENVIRONMENT=local m validate-data -- --organization-id org_x`, and
   `docker run -e CLOUD_PROVIDER=local -e FEATURE_ENVIRONMENT=local <image> run-pool-executors`.
   Nothing on this branch sets `CLOUD_PROVIDER`, so an explicit value always wins.
-- **Schema validation reads production from a pull request.** The `validate-schemas` job in
-  `pull-request-cloud-checks.yaml` runs the pull request's own code with the `terraform` role, which
-  can read (and write) production data. It runs only for branches of this repository, never for
-  forks, so anyone who can push a branch can run code with those credentials. It passes with a
-  warning only when production has not been created yet; settings it cannot read fail it, and so do
-  documents that do not parse, with a comment on the pull request giving counts and document ids.
-  To require an approval first, create a GitHub environment (for example `production-data`) with
-  required reviewers, add `environment: production-data` to the job, and give it a role of its own:
-  a `github-oidc-role` instance whose `subject_patterns` is `["environment:production-data"]`, with
-  read-only DynamoDB, S3 and KMS actions and read access to the Terraform state bucket, its ARN
-  stored as that environment's
-  `TERRAFORM_ROLE_ARN` variable. A job outside the environment then cannot assume it.
+- **A pull request's checks have a role of their own.** GitHub can assume `terraform` and `github-actions`
+  only in a run for `main`. The trust policy names the run's `ref`, because the subject claim of a merged
+  pull request's run, which deploys demo, still says `pull_request`. `validate-schemas` in
+  `pull-request-cloud-checks.yaml` runs the pull request's own code with `pull-request-checks`, which
+  reads demo's table and `feature/CLERK_SECRET_KEY` and nothing in production. Anyone who can push a
+  branch can read those, and the key can change the development Clerk instance; a fork's pull request
+  skips the job. It passes with a warning while `PULL_REQUEST_ROLE_ARN` is unset or demo does not exist,
+  and fails when demo's data cannot be read or does not parse, with a comment giving counts and
+  document ids.

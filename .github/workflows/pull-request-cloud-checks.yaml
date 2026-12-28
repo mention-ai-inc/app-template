@@ -10,91 +10,34 @@ jobs:
   run-backend-tests:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           ref: ${{ github.head_ref }}
+          persist-credentials: false
 
       - name: Install Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: 3.13
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Authenticate to AWS
-        uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
-          role-session-name: pull-request-cloud-checks
-          aws-region: ${{ vars.AWS_REGION }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Initialize environment
         run: ./infrastructure/cli/_bin/m init
 
       - name: Run backend tests
         run: ./infrastructure/cli/_bin/m run-tests-backend
-
-  update-feature-environment:
-    if: (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'needs-feature-environment'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.head_ref }}
-
-      - name: Install Terraform
-        uses: hashicorp/setup-terraform@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: 3.13
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Authenticate to AWS
-        uses: aws-actions/configure-aws-credentials@v5
-        with:
-          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
-          role-session-name: update-feature-environment
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-        with:
-          install: true
-
-      - name: Ensure feature environment exists
-        id: ensure-env
-        continue-on-error: true
-        run: ./infrastructure/cli/_bin/m ensure-feature-environment
-
-      - name: Initialize environment
-        run: ./infrastructure/cli/_bin/m init
-
-      - name: Update feature environment
-        if: steps.ensure-env.outcome == 'success'
-        run: ./infrastructure/cli/_bin/m create-feature-environment
 
   validate-schemas:
     if: github.event.pull_request.head.repo.full_name == github.repository
@@ -104,46 +47,47 @@ jobs:
       id-token: write
       pull-requests: write
     env:
-      FEATURE_ENVIRONMENT: ""
+      FEATURE_ENVIRONMENT: demo
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Look for a language hook
-        id: hook
-        run: |
-          if [ -x infrastructure/cli/language/validate-data ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No backend language is installed, so there are no stored aggregates to validate."
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install Terraform
-        if: steps.hook.outputs.present == 'true'
-        uses: hashicorp/setup-terraform@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          terraform_wrapper: false
+          persist-credentials: false
+
+      - name: Find what to check
+        id: hook
+        env:
+          CHECKS_IDENTITY: ${{ vars.PULL_REQUEST_ROLE_ARN }}
+        run: |
+          if [ ! -x infrastructure/cli/language/validate-data ]; then
+            echo "No backend language is installed, so there is no stored data to validate."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$CHECKS_IDENTITY" ]; then
+            echo "::warning::The stored data of demo was not checked: PULL_REQUEST_ROLE_ARN is not set (docs/bootstrap.md, section 8)."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Python
         if: steps.hook.outputs.present == 'true'
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: 3.13
 
       - name: Install uv
         if: steps.hook.outputs.present == 'true'
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Install pnpm
         if: steps.hook.outputs.present == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Authenticate to AWS
         if: steps.hook.outputs.present == 'true'
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
         with:
-          role-to-assume: ${{ vars.TERRAFORM_ROLE_ARN }}
+          role-to-assume: ${{ vars.PULL_REQUEST_ROLE_ARN }}
           role-session-name: validate-schemas
           aws-region: ${{ vars.AWS_REGION }}
 
@@ -151,23 +95,30 @@ jobs:
         if: steps.hook.outputs.present == 'true'
         run: ./infrastructure/cli/_bin/m init
 
-      - name: Read production's settings
-        id: settings
+      - name: Find demo's table
+        id: table
         if: steps.hook.outputs.present == 'true'
         run: |
-          ./infrastructure/cli/_bin/m environment-settings -- --if-created > "$RUNNER_TEMP/environment-settings.sh"
-          if [ -s "$RUNNER_TEMP/environment-settings.sh" ]; then
-            echo "created=true" >> "$GITHUB_OUTPUT"
+          DYNAMODB_TABLE_NAME="${FEATURE_ENVIRONMENT}acme"
+          if DESCRIPTION=$(aws dynamodb describe-table --table-name "$DYNAMODB_TABLE_NAME" 2>&1); then
+            echo "name=$DYNAMODB_TABLE_NAME" >> "$GITHUB_OUTPUT"
+          elif [[ "$DESCRIPTION" == *ResourceNotFoundException* ]]; then
+            echo "::warning::The stored data of demo was not checked: demo is not created yet."
           else
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Could not validate production: the environment is not created yet."
+            echo "$DESCRIPTION"
+            echo "::error::The stored data of demo could not be checked."
+            exit 1
           fi
 
-      - name: Validate production data against this branch's schemas
+      - name: Validate demo data against this branch's schemas
         id: validate
-        if: steps.settings.outputs.created == 'true'
+        if: steps.table.outputs.name != ''
+        env:
+          DYNAMODB_TABLE_NAME: ${{ steps.table.outputs.name }}
         run: |
-          source "$RUNNER_TEMP/environment-settings.sh"
+          source infrastructure/cli/provider/helpers/load-secret
+          load_secret CLERK_SECRET_KEY feature/CLERK_SECRET_KEY
+          echo "::add-mask::$CLERK_SECRET_KEY"
           ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log || true
           cat validation-report.jsonl
           OUTCOME=$(tail -n 1 validation-report.jsonl | jq -r '.outcome? // empty' 2>/dev/null || true)
@@ -176,12 +127,13 @@ jobs:
             valid) ;;
             invalid) exit 1 ;;
             *) cat validation-diagnostics.log
-               echo "::warning::Could not validate production: the environment is unreachable or not created yet." ;;
+               echo "::error::The stored data of demo could not be checked."
+               exit 1 ;;
           esac
 
       - name: Post the validation report
         if: failure() && steps.validate.outputs.outcome == 'invalid'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');
@@ -198,7 +150,7 @@ jobs:
             const summary = records.find((record) => 'outcome' in record) ?? {};
             const reports = records.filter((record) => Array.isArray(record.errors));
             const lines = [
-              '## Stored production data does not match this branch\'s schemas',
+              '## Stored demo data does not match this branch\'s schemas',
               '',
               `${summary.total_errors ?? 0} of ${summary.total_records_validated ?? 0} documents in ${summary.total_collections ?? 0} collections failed to parse.`,
               '',
@@ -208,7 +160,7 @@ jobs:
             ];
             const failed = reports.flatMap((report) => report.errors.map((error) => `- \`${error.service}\` \`${error.table_name}\` \`${error.document_id}\``));
             if (failed.length > 0) {
-              lines.push('', 'Documents that failed (run `m validate-data` with production\'s settings for the reasons):', '', ...failed.slice(0, 100));
+              lines.push('', 'Documents that failed (run `m validate-data` with demo\'s settings for the reasons):', '', ...failed.slice(0, 100));
               if (failed.length > 100) {
                 lines.push(`- and ${failed.length - 100} more`);
               }
