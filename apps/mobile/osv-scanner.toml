@@ -20,18 +20,13 @@ id = "GHSA-qr28-fpjm-wq7f"
 ignoreUntil = 2027-02-09T00:00:00Z
 reason = "decode-uri-component 0.2 via query-string@7; fixed 0.5.x is ESM-only and breaks query-string's require"
 
-# --- glob 6.x / 7.x / 10.x and minimatch 9.x / 10.x ---
+# --- glob 10.x and minimatch 9.x / 10.x ---
 # Via the Expo config/CLI toolchain, eas-cli, react-native codegen, rimraf and sucrase (build-time only).
-# The fixes are glob 14 and minimatch 11, outside their parents' ranges.
+# The fixes are glob 13.0.7 and minimatch 11, outside their parents' ranges.
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
 ignoreUntil = 2027-02-09T00:00:00Z
 reason = "glob 10 via @expo/config@10, rimraf 5 and sucrase; fix only in 13.0.7+, outside their ranges; build-time only"
-
-[[IgnoredVulns]]
-id = "GHSA-c6wh-w8c3-cv3g"
-ignoreUntil = 2027-02-09T00:00:00Z
-reason = "glob 6/7/10 via rimraf, react-native codegen, test-exclude, @expo/config@10 and sucrase; fix only in 14.x; build-time only"
 
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
