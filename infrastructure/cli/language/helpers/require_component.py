@@ -7,12 +7,13 @@ def find_problem(*, service: str, component: str) -> str | None:
     manifests = {manifest.parent.name: manifest for manifest in SERVICES_ROOT.glob("*/pyproject.toml")}
     if service not in manifests:
         return f"No service named {service} under services/."
-    components = {
-        f"run-{component_type}-{name}"
-        for component_type, names in get_service_components(manifest=manifests[service]).items()
-        for name in names
-    }
-    if component not in components:
+    components = get_service_components(manifest=manifests[service])
+    executables = [
+        *(f"run-server-{name}" for name in components["server"]),
+        *(f"run-pool-{name}" for name in components["pool"]),
+        *(f"run-job-{name}" for name in components["job"]),
+    ]
+    if component not in executables:
         return f"services/{service} has no component named {component}."
     return None
 
