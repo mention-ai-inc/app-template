@@ -78,8 +78,8 @@ never edit the shared file here.
   (`m github-subject-prefix` prints it): `repo:<owner>/<repo>` by default,
   `repo:<owner>@<owner id>/<repo>@<repo id>` for a repository with immutable subject claims (every new
   repository).
-- **Nothing a merge or a pull request runs holds the subscription.** Every job signs in with
-  `AZURE_CLIENT_ID` as the `<display name> GitHub Actions CI` identity, federated for `main` and `pull_request`,
+- **Nothing a merge or a pull request runs holds the subscription.** Every job that deploys signs in with
+  `AZURE_CLIENT_ID` as the `<display name> GitHub Actions CI` identity, federated for `main` alone,
   which holds Contributor, Storage Blob Data Contributor and a conditioned Role Based Access Control
   Administrator on the production and feature resource groups, Key Vault Secrets and Crypto Officer on
   their vaults, Reader on the operations resource group, DNS Zone Contributor on the zone, AcrPush on
@@ -92,21 +92,17 @@ never edit the shared file here.
   Deployment workflow's `operations` job is the one job that declares it. Resource groups, role
   definitions and Entra applications (admin's included) are therefore operations' alone: the
   `operations/README.md` lists every role and how to move a deployment applied before this.
-- **`validate-schemas` runs pull-request code against production data.** The job authenticates as
-  the `<display name> GitHub Actions CI` identity through its `pull_request` federated subject, and that identity holds
-  Cosmos DB Data Reader on the production account (and its other production roles, Contributor and
-  the vaults' Secrets and Crypto Officer among them). Whatever a pull request's branch puts in `m validate-data` or the language hook runs
-  with that reach, so the job runs only for branches of this repository, never forks, and anyone who
-  can push a branch can read production data through it. It warns and passes only when production is
-  not created yet; a credentials or read failure on an existing production fails it, and its comment
-  carries counts and document ids, never field values. To put it behind a reviewer: create a GitHub
-  environment (for example `production-data`) with required reviewers and `main`-only deployment
-  branches off, give the job `environment: production-data`, add a `github-federation` module in
-  operations Terraform with the single subject `<github_subject_prefix>:environment:production-data`
-  holding Reader on the production resource group and Cosmos DB Data Reader on its account, set that
-  environment's `AZURE_CLIENT_ID` to its client id, and then remove
-  `github-actions-production-data-reader` and the `pull_request` subject's production reach from the
-  CI identity.
+- **A pull request's checks have an identity of their own.** `validate-schemas` runs the pull request's
+  own code as `<display name> Pull Request Checks` (`PULL_REQUEST_CLIENT_ID`), the one identity federated for
+  `pull_request`. It holds Reader on the feature resource group, Cosmos DB Data Reader on the feature
+  account and, assigned by demo's services configuration once the key exists, Key Vault Secrets User on
+  `CLERK-SECRET-KEY` alone; nothing in production. Anyone who can push a branch can read those, and the
+  key can change the development Clerk instance; a fork's pull request skips the job. It passes with a
+  warning while the variable is unset or demo does not exist, and fails when demo's data cannot be read
+  or does not parse, with a comment giving counts and document ids.
+- **A merge deploys from a `push` to `main`.** Entra matches a token's subject exactly, and a merged pull
+  request's own run still has the subject `pull_request`, so `deployment.yaml` runs on the push the merge
+  makes. A direct push to `main` deploys demo too; the push that creates `main` does not.
 - **Names are short.** Container Apps caps a name at 32 characters, so `modules/container-app-name`
   truncates and appends a digest. `infrastructure/cli/provider/helpers/container-app-name` mirrors
   that function for the scripts that have to name an app the `deployable_components` output does not

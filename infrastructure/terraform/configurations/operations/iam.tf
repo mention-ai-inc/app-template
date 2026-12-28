@@ -202,9 +202,22 @@ module "github-actions-federation" {
   description  = "Federated identity GitHub Actions deploys with: services, admin, MCP and web Terraform, images, and feature environments, inside the production and feature resource groups."
   subjects = [
     "${var.github_subject_prefix}:ref:refs/heads/main",
-    "${var.github_subject_prefix}:pull_request",
   ]
   role_assignments = local.github_actions_role_assignments
+}
+
+module "pull-request-checks-federation" {
+  source = "../../modules/github-federation"
+
+  display_name = "Acme Pull Request Checks"
+  description  = "Federated identity the checks of an open pull request read demo's stored data with. It changes nothing and reaches nothing in production."
+  subjects = [
+    "${var.github_subject_prefix}:pull_request",
+  ]
+  role_assignments = { for role in module.permissions.pull_request_checks_roles.feature : "feature-${role}" => {
+    role  = role
+    scope = azurerm_resource_group.feature.id
+  } }
 }
 
 module "terraform-federation" {
@@ -227,12 +240,12 @@ resource "azurerm_cosmosdb_sql_role_assignment" "github-actions-feature-data" {
   scope               = azurerm_cosmosdb_account.feature.id
 }
 
-resource "azurerm_cosmosdb_sql_role_assignment" "github-actions-production-data-reader" {
-  resource_group_name = azurerm_resource_group.production.name
-  account_name        = azurerm_cosmosdb_account.production.name
-  role_definition_id  = "${azurerm_cosmosdb_account.production.id}/sqlRoleDefinitions/${module.permissions.cosmos_data_roles.reader}"
-  principal_id        = module.github-actions-federation.service_principal_object_id
-  scope               = azurerm_cosmosdb_account.production.id
+resource "azurerm_cosmosdb_sql_role_assignment" "pull-request-checks-feature-data-reader" {
+  resource_group_name = azurerm_resource_group.feature.name
+  account_name        = azurerm_cosmosdb_account.feature.name
+  role_definition_id  = "${azurerm_cosmosdb_account.feature.id}/sqlRoleDefinitions/${module.permissions.cosmos_data_roles.reader}"
+  principal_id        = module.pull-request-checks-federation.service_principal_object_id
+  scope               = azurerm_cosmosdb_account.feature.id
 }
 
 output "github_actions_client_id" {
@@ -241,6 +254,14 @@ output "github_actions_client_id" {
 
 output "github_actions_service_principal_object_id" {
   value = module.github-actions-federation.service_principal_object_id
+}
+
+output "pull_request_client_id" {
+  value = module.pull-request-checks-federation.client_id
+}
+
+output "pull_request_service_principal_object_id" {
+  value = module.pull-request-checks-federation.service_principal_object_id
 }
 
 output "terraform_client_id" {

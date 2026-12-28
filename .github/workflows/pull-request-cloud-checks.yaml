@@ -10,94 +10,34 @@ jobs:
   run-backend-tests:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
+      contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           ref: ${{ github.head_ref }}
+          persist-credentials: false
 
       - name: Install Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: 3.13
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Authenticate to Azure
-        uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Initialize environment
         run: ./infrastructure/cli/_bin/m init
 
       - name: Run backend tests
         run: ./infrastructure/cli/_bin/m run-tests-backend
-
-  update-feature-environment:
-    if: (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'needs-feature-environment'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.head_ref }}
-
-      - name: Install Terraform
-        uses: hashicorp/setup-terraform@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: 3.13
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Authenticate to Azure
-        uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Install the containerapp extension
-        run: az extension add --name containerapp --only-show-errors
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-        with:
-          install: true
-
-      - name: Ensure feature environment exists
-        id: ensure-env
-        continue-on-error: true
-        run: ./infrastructure/cli/_bin/m ensure-feature-environment
-
-      - name: Initialize environment
-        run: ./infrastructure/cli/_bin/m init
-
-      - name: Update feature environment
-        if: steps.ensure-env.outcome == 'success'
-        run: ./infrastructure/cli/_bin/m create-feature-environment
 
   validate-schemas:
     if: github.event.pull_request.head.repo.full_name == github.repository
@@ -107,41 +47,48 @@ jobs:
       id-token: write
       pull-requests: write
     env:
-      FEATURE_ENVIRONMENT: ""
-      VALIDATED_ENVIRONMENT: production
+      FEATURE_ENVIRONMENT: demo
+      VALIDATED_ENVIRONMENT: demo
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
-      - name: Find the language's data validator
+      - name: Find what to check
         id: hook
+        env:
+          CHECKS_IDENTITY: ${{ vars.PULL_REQUEST_CLIENT_ID }}
         run: |
-          if [ -x infrastructure/cli/language/validate-data ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ ! -x infrastructure/cli/language/validate-data ]; then
             echo "No backend language is installed, so there is no stored data to validate."
             echo "present=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$CHECKS_IDENTITY" ]; then
+            echo "::warning::The stored data of demo was not checked: PULL_REQUEST_CLIENT_ID is not set (docs/bootstrap.md, section 8)."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Python
         if: steps.hook.outputs.present == 'true'
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: 3.13
 
       - name: Install uv
         if: steps.hook.outputs.present == 'true'
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - name: Install pnpm
         if: steps.hook.outputs.present == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
 
       - name: Authenticate to Azure
         if: steps.hook.outputs.present == 'true'
-        uses: azure/login@v2
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          client-id: ${{ vars.PULL_REQUEST_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
@@ -149,7 +96,7 @@ jobs:
         if: steps.hook.outputs.present == 'true'
         run: ./infrastructure/cli/_bin/m init
 
-      - name: Find the production database
+      - name: Find the demo database
         id: environment
         if: steps.hook.outputs.present == 'true'
         run: |
@@ -171,7 +118,7 @@ jobs:
           echo "created=true" >> "$GITHUB_OUTPUT"
           echo "cosmos_account=$COSMOS_ACCOUNT" >> "$GITHUB_OUTPUT"
 
-      - name: Validate production data
+      - name: Validate demo data
         id: validate
         if: steps.environment.outputs.created == 'true'
         env:
@@ -179,7 +126,10 @@ jobs:
         run: |
           source infrastructure/cli/_helpers/set-feature-environment
           source infrastructure/cli/provider/helpers/environment-resources
+          source infrastructure/cli/provider/helpers/load-secret
           load_cosmos_environment
+          load_secret CLERK_SECRET_KEY "$(key_vault_name)" CLERK-SECRET-KEY
+          echo "::add-mask::$CLERK_SECRET_KEY"
           ./infrastructure/cli/_bin/m validate-data > validation-report.jsonl 2> validation-diagnostics.log || true
           cat validation-report.jsonl
           OUTCOME=$(tail -n 1 validation-report.jsonl | jq -r '.outcome? // empty' 2>/dev/null || true)
@@ -194,7 +144,7 @@ jobs:
 
       - name: Post the validation report
         if: failure() && steps.validate.outputs.outcome == 'invalid'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const fs = require('fs');
@@ -215,7 +165,7 @@ jobs:
                 return `| ${service.service} | ${service.errors.length} | ${ids.map((id) => '`' + id + '`').join(', ')} |`;
               });
             const body = [
-              '## Production documents that do not parse against this branch',
+              '## Demo documents that do not parse against this branch',
               '',
               `${summary.total_errors ?? 'Some'} errors in ${summary.total_records_validated ?? 'an unknown number of'} documents validated. The job log has each error.`,
               '',
