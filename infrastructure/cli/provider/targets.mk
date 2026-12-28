@@ -12,6 +12,10 @@ build-backfills:
 list-cache-keys:
 	@infrastructure/cli/provider/deployment/list-cache-keys
 
+# tests
+test-firestore-emulator:
+	@infrastructure/cli/provider/test-firestore-emulator
+
 # deployment
 deploy-admin:
 	@infrastructure/cli/provider/deployment/deploy-admin
