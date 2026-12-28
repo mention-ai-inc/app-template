@@ -64,12 +64,14 @@ def test_a_cloud_session_is_initialized_from_the_project_directory(repository: P
     assert (result.returncode, result.stderr) == (0, "")
     assert len(result.stdout.splitlines()) == 1
     assert "ready" in result.stdout
+    assert "m is on the PATH" in result.stdout
     assert (repository.parent / "trace").read_text() == f"m init in {repository}\n"
 
 
-def test_resuming_keeps_other_hooks_lines_and_repeats_none(repository: Path) -> None:
+@pytest.mark.parametrize("ending", ["\n", ""])
+def test_resuming_keeps_other_hooks_lines_and_repeats_none(repository: Path, ending: str) -> None:
     environment = repository.parent / "session.env"
-    environment.write_text("export OTHER=kept\n")
+    environment.write_text(f"export OTHER=kept{ending}")
 
     start(repository)
     start(repository)
@@ -108,11 +110,19 @@ def test_a_failed_install_reports_the_end_of_its_log_and_still_puts_m_on_the_pat
     assert "_bin:$PATH" in (repository.parent / "session.env").read_text()
 
 
-def test_a_session_without_an_environment_file_is_still_initialized(repository: Path) -> None:
-    result = start(repository, CLAUDE_ENV_FILE="")
+@pytest.mark.parametrize("environment", ["", "missing/session.env", "."])
+@pytest.mark.parametrize(("m", "outcome"), [(WORKING_M, "ready"), (FAILING_M, "failed")])
+def test_without_a_writable_environment_file_the_session_is_told_how_to_call_m(
+    repository: Path, environment: str, m: str, outcome: str
+) -> None:
+    install_m(repository, m)
+
+    result = start(repository, CLAUDE_ENV_FILE=environment and str(repository.parent / environment))
 
     assert (result.returncode, result.stderr) == (0, "")
-    assert "ready" in result.stdout
+    assert outcome in result.stdout
+    assert "m is on the PATH" not in result.stdout
+    assert f"call it as {repository}/infrastructure/cli/_bin/m." in result.stdout
 
 
 def test_the_session_start_hook_runs_the_script() -> None:

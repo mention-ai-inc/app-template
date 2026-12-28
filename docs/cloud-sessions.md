@@ -66,10 +66,11 @@ backend. A generated product has everything on `main`.
 ## When something is wrong
 
 The hook leaves Claude a line that says ready, or failed with its log's path and last 20 lines. After a
-failure `m` is still on the PATH; ask Claude to run `m init` again and read the error.
+failure, ask Claude to run `m init` again and read the error. The line also says whether `m` is on the
+PATH, and how to call it when it is not.
 
 - **`m` is not found and there was no line from the hook.** Claude Code does not run a repository's
-  hooks in a session with several repositories, nor in the cloud threads of a Claude project. Ask Claude
-  to run `./infrastructure/cli/_bin/m init` and to call `m` by that path.
+  hooks in a session with several repositories, in a Claude Tag session, or in the cloud threads of a
+  Claude project. Ask Claude to run `./infrastructure/cli/_bin/m init` and to call `m` by that path.
 - **A download is refused with a 403.** The environment does not allow the host. Add it under **Allowed
   domains**.
