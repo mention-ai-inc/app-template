@@ -37,6 +37,7 @@ def test_a_server_binds_8080_and_discards_gunicorn_errors_by_default(
     pool: FastAPI, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.delenv("GUNICORN_HOST", raising=False)
     monkeypatch.delenv("GUNICORN_ERROR_LOG", raising=False)
     gunicorn = mocker.patch("control_plane.presentation.api.runner.__FastAPIGunicornApplication")
 
@@ -46,9 +47,24 @@ def test_a_server_binds_8080_and_discards_gunicorn_errors_by_default(
     assert _options(gunicorn)["errorlog"] == "/dev/null"
 
 
+@pytest.mark.parametrize(("host", "address"), [("127.0.0.1", "127.0.0.1:8080"), ("", "0.0.0.0:8080")])
+def test_the_environment_names_the_host_unless_it_is_empty(
+    pool: FastAPI, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, host: str, address: str
+) -> None:
+    monkeypatch.setenv("HOST", "shell.example.com")
+    monkeypatch.setenv("GUNICORN_HOST", host)
+    monkeypatch.delenv("PORT", raising=False)
+    gunicorn = mocker.patch("control_plane.presentation.api.runner.__FastAPIGunicornApplication")
+
+    run(app=pool)
+
+    assert _options(gunicorn)["bind"] == address
+
+
 def test_the_environment_names_the_port_and_the_error_log(
     pool: FastAPI, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("GUNICORN_HOST", raising=False)
     monkeypatch.setenv("PORT", "8123")
     monkeypatch.setenv("GUNICORN_ERROR_LOG", "-")
     gunicorn = mocker.patch("control_plane.presentation.api.runner.__FastAPIGunicornApplication")
