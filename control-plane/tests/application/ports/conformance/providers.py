@@ -1,7 +1,8 @@
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from control_plane._testutils.deployables import a_service
@@ -14,6 +15,7 @@ from control_plane.providers.local.events import LocalMessage
 from control_plane.providers.local.messaging import LocalEventBus
 from control_plane.providers.local.operators import LOCAL_OPERATOR_HEADER
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
+from control_plane.providers.local.state import STATE_PATH_VARIABLE
 
 A_SERVICE = a_service()
 
@@ -56,6 +58,7 @@ class ProviderUnderTest:
     factory: Callable[[], ICloudProvider]
     reset: Callable[[], None] | None = None
     skip_reason: str | None = None
+    environment: Callable[[Path], dict[str, str]] | None = None
     supports_presigned_urls: bool = True
     presigned_urls_create_missing_objects: bool = True
     recorded_messages: Callable[[], list[RecordedMessage]] | None = None
@@ -71,7 +74,7 @@ def reset_local() -> None:
     LocalEventBus.clear()
     LOCAL_PROVIDER.job_runner().clear()
     LOCAL_PROVIDER.task_queue().clear()
-    LOCAL_PROVIDER.blob_store(service=CONFORMANCE_SERVICE, bucket=CONFORMANCE_BUCKET).blobs.clear()
+    LOCAL_PROVIDER.blob_store(service=CONFORMANCE_SERVICE, bucket=CONFORMANCE_BUCKET).clear()
 
 
 def local_recorded_messages() -> list[RecordedMessage]:
@@ -92,7 +95,7 @@ def local_delivered_messages() -> list[bytes]:
             data=published.data,
             attributes=published.attributes,
             message_id=published.message_id,
-            publish_time=datetime.now(UTC),
+            publish_time=published.publish_time,
         )
         .model_dump_json()
         .encode()
@@ -149,4 +152,15 @@ LOCAL = ProviderUnderTest(
     expiry_probe=ExpiryProbe(read_stored_expiry=local_stored_expiry, is_native_expiry=local_expiry_is_native),
 )
 
-PROVIDERS_UNDER_TEST: list[ProviderUnderTest] = [LOCAL]
+
+def local_state_file_environment(directory: Path, /) -> dict[str, str]:
+    return {STATE_PATH_VARIABLE: f"{directory / 'state.sqlite3'}"}
+
+
+LOCAL_STATE_FILE = replace(
+    LOCAL,
+    name="local-state-file",
+    environment=local_state_file_environment,
+)
+
+PROVIDERS_UNDER_TEST: list[ProviderUnderTest] = [LOCAL, LOCAL_STATE_FILE]
