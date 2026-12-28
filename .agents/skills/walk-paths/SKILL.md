@@ -18,7 +18,7 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- notes -g W-001     # one file, some ids
 FEATURE_ENVIRONMENT=<env> m run-walk -- --list             # the inventory
 ```
 
-- When the change touches the backend or no feature environment exists, start `m run-local` first and walk `local` (`docs/getting-started.md`, Run the whole app on one machine).
+- When the change touches the backend or no feature environment exists, start `m run-local` first and walk `local`, which ignores `WALK_BASE_URL` (`docs/getting-started.md`, Run the whole app on one machine).
 - It walks one feature environment: it takes `FEATURE_ENVIRONMENT`, or without it the branch name with dashes dropped (`issue-12` walks `issue12`), and refuses `production` and any name that is not lowercase letters and digits starting with a letter, given or taken from the branch (`main`, `wip/x`, a detached `HEAD`). It starts `pnpm dev` on port 3000, or reuses whatever already serves that port, so stop another worktree's dev server first; `WALK_BASE_URL` points it at a deployed site instead. `apps/web/README.md` lists the variables it reads.
 - It signs in through Clerk's testing helpers as the walk users of that environment; a role whose user does not exist is skipped, not failed.
 - It needs the development Clerk instance's keys and walk users (`apps/web/README.md`). A cloud session (`CLAUDE_CODE_REMOTE` is `true`) has them only when its environment sets them (`docs/cloud-sessions.md`). Without them, leave the walk to a session on the user's computer and say so; `-- --list` still prints the inventory.

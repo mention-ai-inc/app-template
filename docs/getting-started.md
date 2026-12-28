@@ -112,7 +112,7 @@ With the development instance set up, `m run-local` runs the web app and the who
 | `CLERK_JWKS_URL` | The instance's Frontend API URL, on the same page, followed by `/.well-known/jwks.json`. |
 | `GEMINI_API_KEY` | A real key; summaries come from Gemini. Use a separate Google project with a low monthly spend cap, set on AI Studio's [Spend page](https://aistudio.google.com/spend). |
 
-It lists everything that is missing before it starts anything, and prints `Ready` with the address when the app answers. Each process's output is also in `.local/logs/`. Ctrl-C stops everything, and so does any process that exits. The web app hot-reloads; restart after a backend edit. Everything listens on `127.0.0.1` only.
+One runs per checkout. It lists everything that is missing before it starts anything, and prints `Ready` with the address when the app answers. Each process's output is also in `.local/logs/`. Ctrl-C stops everything, and so does any process that exits. The web app hot-reloads; restart after a backend edit. Everything listens on `127.0.0.1` only.
 
 Data is kept in `.local/state.sqlite3` between runs. The file only grows; `m run-local -- --reset` deletes it and starts empty.
 

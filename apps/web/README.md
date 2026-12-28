@@ -35,7 +35,7 @@ FEATURE_ENVIRONMENT=<env> m run-walk -- --list            # the inventory
 
 `m run-walk` walks one feature environment: it takes `FEATURE_ENVIRONMENT`, or without it the branch name with dashes dropped (`issue-12` walks `issue12`), and refuses `production` and any name that is not lowercase letters and digits starting with a letter, given or taken from the branch (`main`, `wip/x`, a detached `HEAD`). It runs `pnpm run walk` here. It starts `pnpm dev` on port 3000 unless `WALK_BASE_URL` points it at a deployed site. Whatever already answers on port 3000 is reused as it is, even another worktree's dev server or one pointed at another environment: stop it first, or set `WALK_BASE_URL`. Run `pnpm exec playwright install chromium` once per machine, or set `CHROME_PATH` to an installed Chrome.
 
-To walk the app on your own machine, leave `m run-local` running and use `FEATURE_ENVIRONMENT=local m run-walk`. It stops if nothing answers on port 3000.
+To walk the app on your own machine, leave `m run-local` running and use `FEATURE_ENVIRONMENT=local m run-walk`. It refuses to walk anything on port 3000 other than `m run-local`, always uses `http://localhost:3000`, and ignores `WALK_BASE_URL` and `VITE_API_URL`.
 
 It signs in through Clerk's testing helpers, so it needs the development Clerk instance's keys and users and an organization that already exist there. Unlike `m run-local`, it does not read `.env` itself: direnv loads it, or export the variables.
 
@@ -45,7 +45,7 @@ It signs in through Clerk's testing helpers, so it needs the development Clerk i
 | `CLERK_SECRET_KEY`                      | The development instance's secret key (`sk_test_`).                                                  |
 | `WALK_ADMIN_EMAIL`, `WALK_MEMBER_EMAIL` | The walk users. A role whose user is unset or cannot sign in is skipped, not failed.                 |
 | `WALK_ORGANIZATION`                     | The name of the organization the walk users belong to.                                               |
-| `WALK_BASE_URL`                         | Optional: a deployed site to walk instead of the local dev server.                                   |
+| `WALK_BASE_URL`                         | Optional: a deployed site to walk instead of the local dev server. Ignored for `local`.              |
 
 ### Walk users
 
@@ -59,4 +59,4 @@ Create them once in the [Clerk Dashboard](https://dashboard.clerk.com), in the d
 
 ### What a run leaves
 
-Sign-in state is kept in `e2e/.auth`, results with screenshots and traces in `e2e/.results`, and the HTML report in `e2e/.report`. Shared steps live in `e2e/support/walk.ts`; teardown does too, one helper per kind of data a path makes, called from the spec's `test.afterEach`. `removeNotes` removes the note `W-001` or `W-002` made through the notes remove route, previewing and then confirming with the signed-in page's Clerk token, against `VITE_API_URL`, else `https://${VITE_FEATURE_ENVIRONMENT}api.acme.example.com`. `pnpm run type-check` checks `src/`, and `e2e/` with `playwright.config.ts` through `e2e/tsconfig.json` (Node types); ESLint covers `src/` only.
+Sign-in state is kept in `e2e/.auth`, results with screenshots and traces in `e2e/.results`, and the HTML report in `e2e/.report`. Shared steps live in `e2e/support/walk.ts`; teardown does too, one helper per kind of data a path makes, called from the spec's `test.afterEach`. `removeNotes` removes the note `W-001` or `W-002` made through the notes remove route, previewing and then confirming with the signed-in page's Clerk token, against the walked environment's API. `pnpm run type-check` checks `src/`, and `e2e/` with `playwright.config.ts` through `e2e/tsconfig.json` (Node types); ESLint covers `src/` only.
