@@ -7,11 +7,14 @@ from typing import Any
 import pytest
 
 from control_plane._testutils.users_client import FakeUsersClient
+from control_plane.application.ports.users import Organization
 from control_plane.domain.entities import Entity
 from control_plane.domain.value_objects.users import OrganizationID
 from control_plane.providers.local.database import LocalDatabase
 from control_plane.providers.local.provider import PROVIDER as LOCAL_PROVIDER
+from control_plane.providers.local.provider import LocalProvider
 from control_plane.providers.registry import reset_cloud_provider, set_cloud_provider
+from library.presentation import validate_data
 from library.presentation.validate_data import (
     EXIT_CANNOT_RUN,
     EXIT_INVALID,
@@ -28,6 +31,17 @@ from tests._testutils.shelves_service.stock.domain.shelf import Shelf, ShelfID
 SERVICE = "shelves"
 SECRET = "stored-value-that-must-not-leak"
 FIXTURES = Path(__file__).parent.parent / "_testutils"
+
+
+class _DeployedProvider(LocalProvider):
+    @property
+    def name(self) -> str:
+        return "deployed"
+
+
+class _UnreachableUsersClient(FakeUsersClient):
+    async def list_organizations(self) -> list[Organization]:
+        raise ConnectionError("the identity provider refused")
 
 
 class _StoredShelf(Entity[ShelfID]):
@@ -90,7 +104,7 @@ async def test_validate_service_reads_the_organizations_the_identity_provider_li
     await __store(label=None, organization_id=__other_org())
 
     report = await __validate(
-        organization_ids=[], users_client=FakeUsersClient.with_organization(organization_id=__org())
+        organization_ids=None, users_client=FakeUsersClient.with_organization(organization_id=__org())
     )
 
     assert report.total_records_validated == 1
@@ -158,9 +172,58 @@ def test_main_exits_cannot_run_for_a_service_without_a_registry(capsys: pytest.C
     assert "missing" in captured.err
 
 
+def test_main_validates_no_organization_on_the_local_provider_without_a_clerk_key(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(validate_data, "get_users_client", _UnreachableUsersClient)
+    monkeypatch.delenv("CLERK_SECRET_KEY", raising=False)
+    __store_now(label=None, organization_id=__org())
+
+    exit_code = main(["--service", SERVICE])
+
+    captured = capsys.readouterr()
+    report: dict[str, Any] = json.loads(captured.out)
+    assert exit_code == EXIT_VALID
+    assert (report["total_collections"], report["total_records_validated"], report["errors"]) == (0, 0, [])
+    assert "No organizations validated" in captured.err
+
+
+def test_main_validates_the_organization_named_without_a_clerk_key(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLERK_SECRET_KEY", raising=False)
+    __store_now(label=None, organization_id=__org())
+
+    exit_code = main(["--service", SERVICE, "--organization-id", __org()])
+
+    assert exit_code == EXIT_INVALID
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(("provider", "clerk_key"), [(_DeployedProvider(), None), (LOCAL_PROVIDER, "placeholder")])
+def test_main_cannot_run_when_the_organizations_it_needs_cannot_be_listed(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    provider: LocalProvider,
+    clerk_key: str | None,
+) -> None:
+    monkeypatch.setattr(validate_data, "get_users_client", _UnreachableUsersClient)
+    monkeypatch.delenv("CLERK_SECRET_KEY", raising=False)
+    if clerk_key is not None:
+        monkeypatch.setenv("CLERK_SECRET_KEY", clerk_key)
+    set_cloud_provider(provider)
+
+    exit_code = main(["--service", SERVICE])
+
+    captured = capsys.readouterr()
+    assert exit_code == EXIT_CANNOT_RUN
+    assert captured.out == ""
+    assert "the identity provider refused" in captured.err
+
+
 async def __validate(
     *,
-    organization_ids: list[OrganizationID],
+    organization_ids: list[OrganizationID] | None,
     users_client: FakeUsersClient | None = None,
     feature_environment: str = "",
 ) -> ServiceReport:
