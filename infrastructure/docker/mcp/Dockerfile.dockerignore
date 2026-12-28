@@ -7,6 +7,7 @@
 .claude/
 .cursor/
 .vscode/
+.local/
 .pnpm-store
 internal/
 backfills/

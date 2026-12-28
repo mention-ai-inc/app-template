@@ -78,6 +78,8 @@ compile-api:
 	@infrastructure/cli/local/compile-api
 run-web:
 	@infrastructure/cli/local/run-web
+run-local:
+	@infrastructure/cli/local/run-local $(ARGS)
 run-mobile:
 	@infrastructure/cli/local/run-mobile
 run-mobile-device-%:
